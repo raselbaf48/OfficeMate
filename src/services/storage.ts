@@ -16,6 +16,13 @@ import {
   Signer,
   Template,
 } from '../types/models';
+import {
+  AirmanUpsertPayload,
+  isBanglaScriptText,
+  normalizeBdNo,
+  toEnglishRank,
+  toEnglishTrade,
+} from '../utils/airmenDatabase';
 
 export interface OfficeMateBackupPayload {
   version: number;
@@ -36,6 +43,10 @@ export interface StorageService {
 
   getPeople(): Promise<Person[]>;
   savePerson(person: Person): Promise<void>;
+  upsertPersonByBdNo(
+    input: AirmanUpsertPayload,
+    settings?: Pick<AppSettings, 'ranks' | 'ranksBn' | 'trades' | 'tradesBn' | 'defaultUnit'>,
+  ): Promise<Person | null>;
   bulkSavePeople(people: Person[]): Promise<void>;
   deletePerson(id: string): Promise<void>;
 
@@ -182,6 +193,77 @@ class DexieStorageService implements StorageService {
       ...person,
       updatedAt: new Date().toISOString(),
     });
+  }
+
+  async upsertPersonByBdNo(
+    input: AirmanUpsertPayload,
+    settings?: Pick<AppSettings, 'ranks' | 'ranksBn' | 'trades' | 'tradesBn' | 'defaultUnit'>,
+  ): Promise<Person | null> {
+    await this.seedInitialData();
+    const normBd = normalizeBdNo(input.bd_no);
+    if (!normBd || normBd.length < 3) return null;
+
+    const all = await db.personnel.toArray();
+    const existing = all.find((p) => normalizeBdNo(p.bd_no) === normBd);
+
+    const incomingRank = toEnglishRank(input.rank, settings?.ranks, settings?.ranksBn);
+    const incomingTrade = toEnglishTrade(input.trade, settings?.trades, settings?.tradesBn);
+    const rawName = (input.name ?? '').trim();
+    const incomingNameEn = rawName && !isBanglaScriptText(rawName) ? rawName : '';
+    const rawNameBn = (input.name_bn ?? '').trim();
+    const incomingNameBn = rawNameBn || (isBanglaScriptText(rawName) ? rawName : '');
+    const incomingUnit = (input.unit ?? '').trim();
+    const now = new Date().toISOString();
+
+    if (!existing) {
+      if (!incomingNameEn && !incomingNameBn) return null;
+      const created: Person = {
+        id: `person-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        bd_no: normBd,
+        rank: incomingRank,
+        name: incomingNameEn || incomingNameBn,
+        name_bn: incomingNameBn || undefined,
+        unit: incomingUnit || settings?.defaultUnit || DEFAULT_SETTINGS.defaultUnit,
+        trade: incomingTrade,
+        phone: '',
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.personnel.put(created);
+      return created;
+    }
+
+    const nextRank = incomingRank || existing.rank;
+    const nextName = incomingNameEn || existing.name;
+    const nextNameBn = incomingNameBn || existing.name_bn;
+    const nextTrade = incomingTrade || existing.trade;
+    const nextUnit = incomingUnit || existing.unit || settings?.defaultUnit || DEFAULT_SETTINGS.defaultUnit;
+    const nextBd = existing.bd_no || normBd;
+
+    if (
+      nextBd === existing.bd_no &&
+      nextRank === existing.rank &&
+      nextName === existing.name &&
+      (nextNameBn ?? '') === (existing.name_bn ?? '') &&
+      nextTrade === existing.trade &&
+      nextUnit === existing.unit
+    ) {
+      return existing;
+    }
+
+    const updated: Person = {
+      ...existing,
+      bd_no: nextBd,
+      rank: nextRank,
+      name: nextName,
+      name_bn: nextNameBn,
+      trade: nextTrade,
+      unit: nextUnit,
+      updatedAt: now,
+    };
+    await db.personnel.put(updated);
+    return updated;
   }
 
   async bulkSavePeople(people: Person[]): Promise<void> {

@@ -1,19 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Building2,
   Check,
   ChevronRight,
+  Database,
   Download,
+  FileSpreadsheet,
   HardDriveDownload,
   Lock,
   Monitor,
   Moon,
   Palette,
+  Pencil,
   PenTool,
   Plus,
   RotateCcw,
   Save,
+  Search,
   Sun,
   Trash2,
   Upload,
@@ -32,14 +36,23 @@ import {
   AnimationPace,
   AppSettings,
   DateFormatOption,
+  Person,
   Signer,
   ThemeMode,
 } from '../types/models';
+import { normalizeBdNo } from '../utils/airmenDatabase';
+import { filterEnglishOnlyInput, filterNumericOnlyInput } from '../utils/bengaliPhonetic';
+import {
+  exportPersonnelToCsv,
+  parseSpreadsheetPasteOrCsv,
+} from '../utils/exporters';
 import { BACKDROP_TRANSITION, modalPanelVariants } from '../utils/motionConfig';
 import { formatDateByPattern } from '../utils/placeholderEngine';
+import { sortBySeniority } from '../utils/porCombinedRenderer';
 
 type SettingsSectionId =
   | 'theme'
+  | 'database'
   | 'unit'
   | 'ranks'
   | 'trades'
@@ -51,9 +64,13 @@ interface SettingsPageProps {
   settings: AppSettings;
   resolvedTheme: 'light' | 'dark';
   signers: Signer[];
+  personnel: Person[];
   onSaveSettings: (s: AppSettings) => Promise<void>;
   onSaveSigner: (signer: Signer) => Promise<void>;
   onDeleteSigner: (signer: Signer) => void;
+  onSavePerson: (person: Person) => Promise<void>;
+  onBulkImport: (people: Person[]) => Promise<void>;
+  onDeletePerson: (person: Person) => void;
   onBackupDownload: () => Promise<void>;
   onRestoreBackup: (payload: OfficeMateBackupPayload) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
@@ -125,9 +142,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   settings,
   resolvedTheme,
   signers,
+  personnel,
   onSaveSettings,
   onSaveSigner,
   onDeleteSigner,
+  onSavePerson,
+  onBulkImport,
+  onDeletePerson,
   onBackupDownload,
   onRestoreBackup,
   onNotify,
@@ -139,6 +160,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [newTrade, setNewTrade] = useState('');
   const [newTradeBn, setNewTradeBn] = useState('');
   const [editingSigner, setEditingSigner] = useState<Signer | null>(null);
+  const [dbSearch, setDbSearch] = useState('');
+  const [editingPerson, setEditingPerson] = useState<Person | null>(null);
+  const [showDbImport, setShowDbImport] = useState(false);
+  const [dbPasteText, setDbPasteText] = useState('');
+  const dbCsvInputRef = useRef<HTMLInputElement>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -164,6 +190,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       tradesBn: settings.tradesBn?.length ? settings.tradesBn : [...DEFAULT_BAF_TRADES_BN],
     });
     setEditingSigner(null);
+    setEditingPerson(null);
+    setShowDbImport(false);
+    setDbPasteText('');
+    setDbSearch('');
     setNewRank('');
     setNewRankBn('');
     setNewTrade('');
@@ -174,10 +204,140 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const closeSection = () => {
     setActiveSection(null);
     setEditingSigner(null);
+    setEditingPerson(null);
+    setShowDbImport(false);
+    setDbPasteText('');
+    setDbSearch('');
     setNewRank('');
     setNewRankBn('');
     setNewTrade('');
     setNewTradeBn('');
+  };
+
+  const sortedDatabase = useMemo(
+    () =>
+      sortBySeniority(personnel).map((person, index) => ({
+        serNo: String(index + 1).padStart(2, '0'),
+        person,
+      })),
+    [personnel],
+  );
+
+  const filteredDatabase = useMemo(() => {
+    const q = dbSearch.trim().toLowerCase();
+    if (!q) return sortedDatabase;
+    return sortedDatabase.filter(({ person }) =>
+      `${person.bd_no} ${person.rank} ${person.name} ${person.name_bn ?? ''} ${person.trade} ${person.unit}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [sortedDatabase, dbSearch]);
+
+  const dbParsedPreview = useMemo(() => {
+    if (!dbPasteText.trim()) return [];
+    return parseSpreadsheetPasteOrCsv(dbPasteText);
+  }, [dbPasteText]);
+
+  const handleOpenNewAirman = () => {
+    const now = new Date().toISOString();
+    setShowDbImport(false);
+    setEditingPerson({
+      id: `person-${Date.now()}`,
+      bd_no: '',
+      rank: settings.ranks[0] ?? 'LAC',
+      name: '',
+      name_bn: '',
+      trade: '',
+      unit: settings.defaultUnit,
+      phone: '',
+      notes: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+  };
+
+  const handleSaveAirmanForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPerson) return;
+    const cleanBd = normalizeBdNo(editingPerson.bd_no);
+    if (!cleanBd || !editingPerson.name.trim()) {
+      onNotify('error', 'BD No and Name are required.');
+      return;
+    }
+    const now = new Date().toISOString();
+    const existingByBd = personnel.find(
+      (p) => normalizeBdNo(p.bd_no) === cleanBd && p.id !== editingPerson.id,
+    );
+    const recordToSave: Person = existingByBd
+      ? {
+          ...existingByBd,
+          bd_no: cleanBd,
+          rank: editingPerson.rank.trim() || existingByBd.rank,
+          name: editingPerson.name.trim(),
+          name_bn: editingPerson.name_bn?.trim() || existingByBd.name_bn,
+          trade: editingPerson.trade.trim() || existingByBd.trade,
+          unit: editingPerson.unit.trim() || existingByBd.unit || settings.defaultUnit,
+          updatedAt: now,
+        }
+      : {
+          ...editingPerson,
+          bd_no: cleanBd,
+          name: editingPerson.name.trim(),
+          name_bn: editingPerson.name_bn?.trim() || undefined,
+          unit: editingPerson.unit.trim() || settings.defaultUnit,
+          updatedAt: now,
+        };
+
+    await onSavePerson(recordToSave);
+    setEditingPerson(null);
+    onNotify('success', `Saved BD/${recordToSave.bd_no} ${recordToSave.rank} ${recordToSave.name}.`);
+  };
+
+  const handleConfirmDbImport = async () => {
+    if (dbParsedPreview.length === 0) {
+      onNotify('error', 'No valid rows detected.');
+      return;
+    }
+    const now = new Date().toISOString();
+    const existingByBd = new Map<string, Person>();
+    for (const p of personnel) {
+      const k = normalizeBdNo(p.bd_no);
+      if (k) existingByBd.set(k, p);
+    }
+
+    const mapped: Person[] = dbParsedPreview
+      .filter((r) => (r.bd_no && r.bd_no.trim()) || (r.name && r.name.trim()))
+      .map((r, idx) => {
+        const normBd = normalizeBdNo(r.bd_no) || (r.bd_no ?? '').trim();
+        const prev = normBd ? existingByBd.get(normBd) : undefined;
+        return {
+          id: prev?.id ?? `person-${Date.now()}-${idx}`,
+          bd_no: normBd,
+          rank: (r.rank ?? '').trim() || prev?.rank || '',
+          name: (r.name ?? '').trim() || prev?.name || '',
+          name_bn: prev?.name_bn,
+          unit: (r.unit ?? '').trim() || prev?.unit || settings.defaultUnit,
+          trade: (r.trade ?? '').trim() || prev?.trade || '',
+          phone: (r.phone ?? '').trim() || prev?.phone || '',
+          notes: (r.notes ?? '').trim() || prev?.notes || '',
+          createdAt: prev?.createdAt ?? now,
+          updatedAt: now,
+        };
+      });
+
+    await onBulkImport(mapped);
+    setDbPasteText('');
+    setShowDbImport(false);
+    onNotify('success', `Imported ${mapped.length} airmen record(s) into Database.`);
+  };
+
+  const handleDbCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    setDbPasteText(text);
+    setShowDbImport(true);
   };
 
   const currentThemeMode: ThemeMode = form.themeMode ?? settings.themeMode ?? 'system';
@@ -338,6 +498,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       icon: Palette,
     },
     {
+      id: 'database',
+      title: 'Database',
+      description: 'Airmen nominal database (Ser No, BD No, Rank, Name, Trade, Unit) for BD/No autofill across all forms.',
+      statusText: `${personnel.length} saved airm${personnel.length === 1 ? 'an' : 'en'}`,
+      icon: Database,
+    },
+    {
       id: 'unit',
       title: 'Unit Defaults & Formatting',
       description: 'Configure default unit name, date format, font family, and font size.',
@@ -461,7 +628,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               animate="animate"
               exit="exit"
               onClick={(e) => e.stopPropagation()}
-              className="bg-[#0C1526] border border-slate-700/80 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
+              className={`bg-[#0C1526] border border-slate-700/80 rounded-2xl shadow-2xl w-full ${
+                activeSection === 'database' ? 'max-w-4xl' : 'max-w-2xl'
+              } max-h-[88vh] flex flex-col overflow-hidden`}
             >
               {/* Window Header */}
               <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0 bg-[#091220]">
@@ -620,6 +789,391 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         className="px-4 py-2 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors"
                       >
                         Done
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* 1b. Airmen Database */}
+                {activeSection === 'database' ? (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="relative flex-1 min-w-[220px]">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={dbSearch}
+                          onChange={(e) => setDbSearch(e.target.value)}
+                          placeholder="Search by BD No, Rank, Name, Trade, or Unit..."
+                          className="w-full pl-9 pr-8 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+                        />
+                        {dbSearch ? (
+                          <button
+                            type="button"
+                            onClick={() => setDbSearch('')}
+                            aria-label="Clear search"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <input
+                          ref={dbCsvInputRef}
+                          type="file"
+                          accept=".csv,.tsv,.txt"
+                          onChange={handleDbCsvFile}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => exportPersonnelToCsv(sortedDatabase.map((d) => d.person))}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export CSV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPerson(null);
+                            setShowDbImport((v) => !v);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Import CSV / Excel</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenNewAirman}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Airman</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>
+                        Any airman entered across POR or document forms is automatically saved here and autofills by BD No.
+                      </span>
+                      <span className="tabular-nums shrink-0 ml-2 text-emerald-400 font-medium">
+                        {filteredDatabase.length} of {personnel.length}
+                      </span>
+                    </div>
+
+                    {editingPerson ? (
+                      <form
+                        onSubmit={handleSaveAirmanForm}
+                        className="border border-emerald-500/35 bg-emerald-500/5 rounded-xl p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-white">
+                            {personnel.some((p) => p.id === editingPerson.id)
+                              ? 'Edit Airman Record'
+                              : 'Add Airman Record'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPerson(null)}
+                            className="text-slate-400 hover:text-white"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                              BD No *
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              required
+                              placeholder="e.g. 466823"
+                              value={editingPerson.bd_no}
+                              onChange={(e) =>
+                                setEditingPerson({
+                                  ...editingPerson,
+                                  bd_no: filterNumericOnlyInput(e.target.value, 'en'),
+                                })
+                              }
+                              className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white font-mono"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                              Rank *
+                            </label>
+                            {(() => {
+                              const rankOpts =
+                                editingPerson.rank &&
+                                !settings.ranks.some(
+                                  (r) => r.toLowerCase() === editingPerson.rank.trim().toLowerCase(),
+                                )
+                                  ? [...settings.ranks, editingPerson.rank.trim()]
+                                  : settings.ranks;
+                              return (
+                                <select
+                                  value={editingPerson.rank}
+                                  onChange={(e) =>
+                                    setEditingPerson({ ...editingPerson, rank: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                                >
+                                  <option value="">Select Rank...</option>
+                                  {rankOpts.map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                              );
+                            })()}
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                              Name *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Full Name"
+                              value={editingPerson.name}
+                              onChange={(e) =>
+                                setEditingPerson({
+                                  ...editingPerson,
+                                  name: filterEnglishOnlyInput(e.target.value),
+                                })
+                              }
+                              className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                              Trade
+                            </label>
+                            {(() => {
+                              const baseTrades = settings.trades?.length
+                                ? settings.trades
+                                : DEFAULT_BAF_TRADES;
+                              const curTrade = (editingPerson.trade ?? '').trim();
+                              const matchedTrade =
+                                baseTrades.find(
+                                  (t) => t.toLowerCase() === curTrade.toLowerCase(),
+                                ) ?? curTrade;
+                              const tradeOpts =
+                                matchedTrade && !baseTrades.includes(matchedTrade)
+                                  ? [...baseTrades, matchedTrade]
+                                  : baseTrades;
+                              return (
+                                <select
+                                  value={matchedTrade}
+                                  onChange={(e) =>
+                                    setEditingPerson({ ...editingPerson, trade: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                                >
+                                  <option value="">Select Trade...</option>
+                                  {tradeOpts.map((t) => (
+                                    <option key={t} value={t}>
+                                      {t}
+                                    </option>
+                                  ))}
+                                </select>
+                              );
+                            })()}
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                              Unit
+                            </label>
+                            <input
+                              type="text"
+                              placeholder={settings.defaultUnit}
+                              value={editingPerson.unit}
+                              onChange={(e) =>
+                                setEditingPerson({
+                                  ...editingPerson,
+                                  unit: filterEnglishOnlyInput(e.target.value),
+                                })
+                              }
+                              className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                              Name (Bangla, Optional)
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="বাংলা নাম (ঐচ্ছিক)"
+                              value={editingPerson.name_bn ?? ''}
+                              onChange={(e) =>
+                                setEditingPerson({ ...editingPerson, name_bn: e.target.value })
+                              }
+                              className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingPerson(null)}
+                            className="px-3 py-1.5 bg-[#111C31] border border-slate-700 rounded-lg text-slate-200"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-500 text-slate-950 rounded-lg font-semibold hover:bg-emerald-400"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>Save Airman</span>
+                          </button>
+                        </div>
+                      </form>
+                    ) : null}
+
+                    {showDbImport ? (
+                      <div className="border border-slate-700 bg-[#091220] rounded-xl p-4 space-y-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">
+                            Import Airmen from CSV or Excel Paste
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => dbCsvInputRef.current?.click()}
+                            className="inline-flex items-center gap-1 text-emerald-400 font-medium hover:underline"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Load .csv file</span>
+                          </button>
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={dbPasteText}
+                          onChange={(e) => setDbPasteText(e.target.value)}
+                          placeholder={`BD/No\tRank\tName\tTrade\tUnit\n466823\tSgt\tA G M Musa\tMTOF\t155 UASU BAF`}
+                          className="w-full px-3 py-2 text-xs font-mono bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-emerald-400">
+                            {dbParsedPreview.length > 0
+                              ? `${dbParsedPreview.length} row(s) detected`
+                              : 'Paste tab-separated Excel rows or CSV'}
+                          </span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowDbImport(false)}
+                              className="px-3 py-1.5 bg-[#111C31] border border-slate-700 rounded-lg text-slate-200"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={dbParsedPreview.length === 0}
+                              onClick={() => void handleConfirmDbImport()}
+                              className="px-3.5 py-1.5 bg-emerald-500 text-slate-950 rounded-lg font-semibold disabled:opacity-50"
+                            >
+                              Import {dbParsedPreview.length} Row(s)
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="border border-slate-800 rounded-xl bg-[#091220] overflow-hidden">
+                      {filteredDatabase.length === 0 ? (
+                        <div className="px-4 py-10 text-center text-xs text-slate-400">
+                          {personnel.length === 0
+                            ? 'No airmen records saved yet. Enter an airman in any form or click Add Airman.'
+                            : 'No matching airmen found.'}
+                        </div>
+                      ) : (
+                        <div className="max-h-[46vh] overflow-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead className="sticky top-0 z-10 bg-[#0F1B2E] border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wide text-slate-300">
+                              <tr>
+                                <th className="py-2.5 px-3 text-center w-16">Ser No</th>
+                                <th className="py-2.5 px-3 text-center w-24">BD No</th>
+                                <th className="py-2.5 px-3 text-center w-20">Rank</th>
+                                <th className="py-2.5 px-3">Name</th>
+                                <th className="py-2.5 px-3">Trade</th>
+                                <th className="py-2.5 px-3">Unit</th>
+                                <th className="py-2.5 px-3 text-right w-20">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/70">
+                              {filteredDatabase.map(({ serNo, person: p }) => (
+                                <tr key={p.id} className="hover:bg-[#111C31]/80 transition-colors">
+                                  <td className="py-2 px-3 text-center text-slate-400 tabular-nums">
+                                    {serNo}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-mono text-emerald-400 tabular-nums">
+                                    {p.bd_no}
+                                  </td>
+                                  <td className="py-2 px-3 text-center font-medium text-slate-200">
+                                    {p.rank || '—'}
+                                  </td>
+                                  <td className="py-2 px-3 text-white">
+                                    <div>{p.name}</div>
+                                    {p.name_bn && p.name_bn !== p.name ? (
+                                      <div className="text-[11px] text-slate-400">{p.name_bn}</div>
+                                    ) : null}
+                                  </td>
+                                  <td className="py-2 px-3 text-slate-300">{p.trade || '—'}</td>
+                                  <td className="py-2 px-3 text-slate-400">{p.unit || '—'}</td>
+                                  <td className="py-2 px-3 text-right">
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setShowDbImport(false);
+                                          setEditingPerson({ ...p });
+                                        }}
+                                        className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+                                        title="Edit airman"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onDeletePerson(p)}
+                                        className="p-1 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded"
+                                        title="Delete airman"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-800 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={closeSection}
+                        className="px-4 py-2 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                      >
+                        Close
                       </button>
                     </div>
                   </div>

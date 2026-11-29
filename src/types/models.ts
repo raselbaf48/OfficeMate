@@ -88,6 +88,7 @@ export interface Person {
   bd_no: string;
   rank: string;
   name: string;
+  name_bn?: string;
   unit: string;
   trade: string;
   phone?: string;

@@ -619,6 +619,23 @@ body::-webkit-scrollbar {
   vertical-align: top;
 }
 
+.a4-paper table.om-form-grid.om-por-compact {
+  table-layout: fixed;
+  box-sizing: border-box;
+}
+
+.a4-paper table.om-form-grid.om-por-compact td,
+.a4-paper table.om-form-grid.om-por-compact th {
+  padding: 1.5px 4px;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.a4-paper table.om-form-grid.om-por-compact th {
+  font-weight: 700;
+}
+
 .a4-paper table.om-form-grid.om-heavy-box {
   border: 2px solid #000000;
 }

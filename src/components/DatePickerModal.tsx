@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DateFormatOption } from '../types/models';
@@ -35,7 +36,7 @@ interface DatePickerModalProps {
   value: string;
   onSelect: (formattedDate: string, isoDate: string) => void;
   onClose: () => void;
-  dateFormat?: DateFormatOption;
+  dateFormat?: DateFormatOption | string;
   lockDayMonth?: { day: number; monthZeroBased: number };
 }
 
@@ -116,7 +117,7 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   for (let i = 0; i < firstDayOfMonth; i++) cells.push(null);
   for (let day = 1; day <= daysInMonth; day++) cells.push(day);
 
-  return (
+  const modalNode = (
     <AnimatePresence>
       {open ? (
         <motion.div
@@ -287,14 +288,20 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
       ) : null}
     </AnimatePresence>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };
 
 interface DatePickerFieldProps {
   value: string;
   onChange: (formattedDate: string, isoDate: string) => void;
   placeholder?: string;
-  dateFormat?: DateFormatOption;
+  dateFormat?: DateFormatOption | string;
   allowClear?: boolean;
+  compact?: boolean;
   lockDayMonth?: { day: number; monthZeroBased: number };
   className?: string;
   ariaLabel?: string;
@@ -306,6 +313,7 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
   placeholder = 'Select date',
   dateFormat = 'DD Mon YY',
   allowClear = true,
+  compact = false,
   lockDayMonth,
   className = '',
   ariaLabel,
@@ -325,14 +333,18 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
             setOpen(true);
           }
         }}
-        className={`w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] border border-slate-700 rounded-lg flex items-center justify-between gap-1.5 sm:gap-2 cursor-pointer hover:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${className}`}
+        className={`w-full min-w-0 ${
+          compact
+            ? 'px-2 py-1 text-xs rounded-md gap-1'
+            : 'px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm rounded-lg gap-1.5 sm:gap-2'
+        } bg-[#111C31] border border-slate-700 flex items-center justify-between cursor-pointer hover:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${className}`}
       >
         <span className={`min-w-0 truncate ${value ? 'text-white font-medium tabular-nums' : 'text-slate-500'}`}>
           {value || placeholder}
         </span>
 
-        <span className="flex items-center gap-1.5 shrink-0">
-          {allowClear && value ? (
+        <span className="flex items-center gap-1 shrink-0">
+          {allowClear && value && !compact ? (
             <span
               role="button"
               tabIndex={-1}
@@ -346,7 +358,7 @@ export const DatePickerField: React.FC<DatePickerFieldProps> = ({
               <X className="w-3.5 h-3.5" />
             </span>
           ) : null}
-          <Calendar className="w-4 h-4 text-indigo-400" />
+          <Calendar className={compact ? 'w-3.5 h-3.5 text-indigo-400' : 'w-4 h-4 text-indigo-400'} />
         </span>
       </div>
 

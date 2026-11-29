@@ -6,6 +6,8 @@ import {
   Calendar,
   CalendarRange,
   ChevronUp,
+  Eye,
+  EyeOff,
   FilePenLine,
   FileText,
   RotateCcw,
@@ -16,6 +18,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
 import { ConfirmModal } from '../components/CommonModals';
 import { DatePickerField } from '../components/DatePickerModal';
+import { PorCombinedEditor } from '../components/PorCombinedEditor';
 import {
   DEFAULT_BAF_RANKS_BN,
   DEFAULT_BAF_TRADES,
@@ -55,6 +58,12 @@ import {
   normalizeMonthLabel,
 } from '../utils/bengaliPhonetic';
 import { PANEL_TRANSITION, SMOOTH_EASE } from '../utils/motionConfig';
+import {
+  DEFAULT_POR_COMBINED_DATA,
+  EMPTY_POR_COMBINED_DATA,
+  PorCombinedData,
+  parsePorCombinedData,
+} from '../utils/porCombinedRenderer';
 
 const CLERK_MEMORY_KEY = 'officemate_clerk_memory_v1';
 const CYCLE_MEMORY_KEY = 'officemate_cycle_start_memory_v1';
@@ -161,6 +170,7 @@ interface SectionConfig {
 
 const TEMPLATE_SUBTITLES: Record<string, string> = {
   'tpl-por': 'Personnel Occurrence Reports · BAF : Airmen (HRA Allowance & Marriage)',
+  'tpl-por-combined': 'Combined POR · Multi-Page Personnel Occurrence Reports (TJRA, MLR, Rec Allce, HRA, Leave, L/M/N/W)',
   'tpl-jsi-8-80': 'JSI-8/80 · Official Format (Arial 12pt / SutonnyMJ 14pt)',
   'tpl-statement-bn': 'Bangla Official Statement · গোপনীয় · SutonnyMJ 14pt',
   'tpl-baf-295': 'BAF Form 295 (1978) · 2-Page Leave / Pass Counterfoil & Address',
@@ -402,6 +412,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     switch (tplId) {
       case 'tpl-por':
         return 'por_header';
+      case 'tpl-por-combined':
+        return 'porc_header';
       case 'tpl-statement-bn':
         return 'st_body';
       case 'tpl-baf-295':
@@ -789,6 +801,61 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             subtitle: (vals) => vals.signer_name || 'Signatory Details',
           },
         ];
+
+      case 'tpl-por-combined': {
+        const parsedPorc = parsePorCombinedData(rawValues.por_combined_json, rawValues);
+        const totalAllowances =
+          (parsedPorc.tjra_enabled ? parsedPorc.tjra_rows.length : 0) +
+          (parsedPorc.mlr_auth_enabled ? parsedPorc.mlr_auth_rows.length : 0) +
+          (parsedPorc.mlr_cont_enabled ? parsedPorc.mlr_cont_rows.length : 0) +
+          (parsedPorc.rec_allce_enabled ? parsedPorc.rec_allce_rows.length : 0) +
+          (parsedPorc.hra_enabled ? parsedPorc.hra_rows.length : 0);
+        const totalOcc =
+          parsedPorc.marriage_entries.length +
+          parsedPorc.child_entries.length +
+          parsedPorc.name_change_entries.length +
+          parsedPorc.punishment_entries.length;
+        return [
+          {
+            id: 'porc_header',
+            title: 'Header & Signatory',
+            keys: new Set([
+              'unit',
+              'serial_no',
+              'por_date',
+              'part2_text',
+              'signer_name',
+              'signer_rank',
+              'signer_appt',
+            ]),
+            icon: 'building',
+            subtitle: (vals) =>
+              `Ser ${vals.serial_no || parsedPorc.serial_no || '—'} · ${vals.por_date || parsedPorc.por_date || 'Date'}`,
+          },
+          {
+            id: 'porc_leave',
+            title: "'K' Leave",
+            keys: new Set(),
+            icon: 'calendar',
+            subtitle: () =>
+              parsedPorc.leave_enabled ? `${parsedPorc.leave_rows.length} leave rows` : 'Disabled',
+          },
+          {
+            id: 'porc_allowances',
+            title: "'C' Allowances",
+            keys: new Set(['por_combined_json']),
+            icon: 'file',
+            subtitle: () => `${totalAllowances} allowance rows`,
+          },
+          {
+            id: 'porc_occurrences',
+            title: "'L/M/N/W' Entries",
+            keys: new Set(),
+            icon: 'badge',
+            subtitle: () => `${totalOcc} occurrence entries`,
+          },
+        ];
+      }
 
       case 'tpl-statement-bn':
         return [
@@ -1496,14 +1563,63 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     }
   };
 
+  const parsedPorCombinedForTabs = useMemo(() => {
+    if (activeTemplate?.id !== 'tpl-por-combined') return null;
+    return parsePorCombinedData(rawValues.por_combined_json, rawValues);
+  }, [activeTemplate?.id, rawValues]);
+
   const sectionCards = sectionConfigs.map((cfg) => {
     const flds = sectionFields[cfg.id] ?? [];
+    let visibilityToggle:
+      | { isVisible: boolean; onToggle: () => void; label: string }
+      | undefined;
+
+    if (parsedPorCombinedForTabs) {
+      if (cfg.id === 'porc_leave') {
+        const isVisible = parsedPorCombinedForTabs.leave_enabled;
+        visibilityToggle = {
+          isVisible,
+          label: isVisible ? "Hide 'K' Leave from document" : "Show 'K' Leave in document",
+          onToggle: () =>
+            updateFieldValue(
+              'por_combined_json',
+              JSON.stringify({ ...parsedPorCombinedForTabs, leave_enabled: !isVisible }),
+            ),
+        };
+      } else if (cfg.id === 'porc_allowances') {
+        const isVisible = parsedPorCombinedForTabs.c_allce_enabled !== false;
+        visibilityToggle = {
+          isVisible,
+          label: isVisible ? "Hide 'C' Allowances from document" : "Show 'C' Allowances in document",
+          onToggle: () =>
+            updateFieldValue(
+              'por_combined_json',
+              JSON.stringify({ ...parsedPorCombinedForTabs, c_allce_enabled: !isVisible }),
+            ),
+        };
+      } else if (cfg.id === 'porc_occurrences') {
+        const isVisible = parsedPorCombinedForTabs.occurrences_enabled !== false;
+        visibilityToggle = {
+          isVisible,
+          label: isVisible
+            ? "Hide 'L/M/N/W' Entries from document"
+            : "Show 'L/M/N/W' Entries in document",
+          onToggle: () =>
+            updateFieldValue(
+              'por_combined_json',
+              JSON.stringify({ ...parsedPorCombinedForTabs, occurrences_enabled: !isVisible }),
+            ),
+        };
+      }
+    }
+
     return {
       id: cfg.id,
       title: cfg.title,
       subtitle: cfg.subtitle(computedValues, flds),
       icon: renderSectionIcon(cfg.icon),
       hasError: showErrors && flds.some((f) => Boolean(validationErrors[f.key])),
+      visibilityToggle,
     };
   });
 
@@ -2005,6 +2121,31 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
 
   const handleClearFields = () => {
     setRawValues((prev) => {
+      if (activeTemplate.id === 'tpl-por-combined') {
+        const emptyData: PorCombinedData = {
+          ...EMPTY_POR_COMBINED_DATA,
+          unit: prev.unit || DEFAULT_POR_COMBINED_DATA.unit,
+          serial_no: '',
+          por_date: '',
+          part2_text: 'Nil',
+          signer_name: prev.signer_name || DEFAULT_POR_COMBINED_DATA.signer_name,
+          signer_rank: prev.signer_rank || DEFAULT_POR_COMBINED_DATA.signer_rank,
+          signer_appt: prev.signer_appt || DEFAULT_POR_COMBINED_DATA.signer_appt,
+        };
+        const next: Record<string, string> = {
+          ...prev,
+          unit: emptyData.unit,
+          serial_no: '',
+          por_date: '',
+          part2_text: 'Nil',
+          signer_name: emptyData.signer_name,
+          signer_rank: emptyData.signer_rank,
+          signer_appt: emptyData.signer_appt,
+          por_combined_json: JSON.stringify(emptyData),
+        };
+        writeStoredTemplateMemory(activeTemplate.id, next);
+        return next;
+      }
       const next = { ...prev };
       const runningMonth = getRunningMonthLabel();
       for (const f of activeTemplate.fields) {
@@ -2053,7 +2194,9 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       ? 'Clears Applicant & Leave fields while keeping Cycle & Document Clerk'
       : activeTemplate.id === 'tpl-ration-cert-leave'
         ? 'Clears Airman & Leave fields while keeping Base Header & Authority Stamp'
-        : 'Clear all form inputs for blank template printing';
+        : activeTemplate.id === 'tpl-por-combined'
+          ? 'Clears all POR rows and serial/date while keeping Unit & Signatory'
+          : 'Clear all form inputs for blank template printing';
 
   const clearButtonLabel = isStatement
     ? 'Clear Applicant & বিবৃতি'
@@ -2061,7 +2204,9 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       ? 'Clear Applicant & Leave'
       : activeTemplate.id === 'tpl-ration-cert-leave'
         ? 'Clear Airman & Leave'
-        : 'Clear All Fields';
+        : activeTemplate.id === 'tpl-por-combined'
+          ? 'Clear POR Entries'
+          : 'Clear All Fields';
 
   return (
     <>
@@ -2077,32 +2222,94 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             >
               {sectionCards.map((sec) => {
                 const isActive = formExpanded && activeSection === sec.id;
-                return (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    onClick={() => handleSectionClick(sec.id)}
-                    aria-expanded={isActive}
-                    title={`${sec.title}: ${sec.subtitle}`}
-                    className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 lg:min-w-0 ${
-                      isActive
-                        ? 'bg-emerald-500/15 border-emerald-500/60 text-white'
-                        : sec.hasError
-                          ? 'bg-red-950/20 border-red-500/40 text-slate-200 hover:bg-[#111C31]'
-                          : 'bg-[#111C31] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
-                    }`}
-                  >
-                    <span
-                      className={`shrink-0 ${
-                        isActive ? 'text-emerald-400' : 'text-emerald-400/80'
+                const vis = sec.visibilityToggle;
+                const isHidden = vis ? !vis.isVisible : false;
+                if (!vis) {
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => handleSectionClick(sec.id)}
+                      aria-expanded={isActive}
+                      title={`${sec.title}: ${sec.subtitle}`}
+                      className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 lg:min-w-0 ${
+                        isActive
+                          ? 'bg-emerald-500/15 border-emerald-500/60 text-white'
+                          : sec.hasError
+                            ? 'bg-red-950/20 border-red-500/40 text-slate-200 hover:bg-[#111C31]'
+                            : 'bg-[#111C31] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
                       }`}
                     >
-                      {sec.icon}
-                    </span>
-                    <span className="text-[11px] sm:text-xs font-semibold truncate">
-                      {sec.title}
-                    </span>
-                  </button>
+                      <span
+                        className={`shrink-0 ${
+                          isActive ? 'text-emerald-400' : 'text-emerald-400/80'
+                        }`}
+                      >
+                        {sec.icon}
+                      </span>
+                      <span className="text-[11px] sm:text-xs font-semibold truncate">
+                        {sec.title}
+                      </span>
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    key={sec.id}
+                    className={`rounded-lg border flex items-stretch overflow-hidden whitespace-nowrap shrink-0 lg:min-w-0 transition-colors ${
+                      isActive
+                        ? isHidden
+                          ? 'bg-amber-500/10 border-amber-500/50 text-amber-100'
+                          : 'bg-emerald-500/15 border-emerald-500/60 text-white'
+                        : isHidden
+                          ? 'bg-[#0D1628] border-slate-800/80 text-slate-500'
+                          : sec.hasError
+                            ? 'bg-red-950/20 border-red-500/40 text-slate-200 hover:bg-[#111C31]'
+                            : 'bg-[#111C31] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSectionClick(sec.id)}
+                      aria-expanded={isActive}
+                      title={`${sec.title}: ${sec.subtitle}${isHidden ? ' (Hidden)' : ''}`}
+                      className="px-2.5 py-1.5 text-left flex items-center gap-1.5 min-w-0 flex-1"
+                    >
+                      <span
+                        className={`shrink-0 ${
+                          isHidden
+                            ? 'text-amber-400/70'
+                            : isActive
+                              ? 'text-emerald-400'
+                              : 'text-emerald-400/80'
+                        }`}
+                      >
+                        {sec.icon}
+                      </span>
+                      <span
+                        className={`text-[11px] sm:text-xs font-semibold truncate ${
+                          isHidden ? 'line-through opacity-75' : ''
+                        }`}
+                      >
+                        {sec.title}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={vis.onToggle}
+                      title={vis.label}
+                      aria-label={vis.label}
+                      className={`px-2 flex items-center justify-center border-l transition-colors shrink-0 ${
+                        isActive ? 'border-emerald-500/30' : 'border-slate-800'
+                      } ${
+                        vis.isVisible
+                          ? 'text-emerald-400 hover:bg-emerald-500/15'
+                          : 'text-amber-400 hover:bg-amber-500/15'
+                      }`}
+                    >
+                      {vis.isVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -2174,57 +2381,125 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                     </div>
                   </div>
                   <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                      key={activeSection}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.3, ease: SMOOTH_EASE }}
-                      className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3"
-                    >
-                      {(sectionFields[activeSection] ?? []).map((field) => (
-                        <React.Fragment key={field.id}>
-                          {isStatement && activeSection === 'st_person' && field.key === 'to_name_bn' ? (
-                            <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
-                                Application To (প্রতি)
-                              </span>
-                              <span className="text-[10px] text-slate-400">
-                                Optional · খালি রাখা যাবে
-                              </span>
-                            </div>
-                          ) : null}
-                          {activeTemplate.id === 'tpl-living-out-bn' &&
-                          activeSection === 'lo_person' &&
-                          field.key === 'to_designation_bn' ? (
-                            <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
-                                প্রতিঃ (Application To)
-                              </span>
-                            </div>
-                          ) : null}
-                          {activeTemplate.id === 'tpl-por' &&
-                          activeSection === 'por_marriage' &&
-                          field.key === 'wife_name' ? (
-                            <div className="col-span-2 lg:col-span-4 pb-0.5 flex items-center justify-between gap-2">
-                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
-                                PART-I · Marriage Particulars (&apos;L&apos;)
-                              </span>
-                            </div>
-                          ) : null}
-                          {activeTemplate.id === 'tpl-por' &&
-                          activeSection === 'por_marriage' &&
-                          field.key === 'part2_text' ? (
-                            <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
-                                PART-II
-                              </span>
-                            </div>
-                          ) : null}
-                          {renderStandardField(field)}
-                        </React.Fragment>
-                      ))}
-                    </motion.div>
+                    {activeTemplate.id === 'tpl-por-combined' ? (
+                      <motion.div
+                        key={activeSection}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.3, ease: SMOOTH_EASE }}
+                      >
+                        <PorCombinedEditor
+                          activeSection={activeSection}
+                          data={parsePorCombinedData(rawValues.por_combined_json, rawValues)}
+                          ranks={settings.ranks ?? []}
+                          trades={settings.trades ?? DEFAULT_BAF_TRADES}
+                          onChange={(nextData) => {
+                            setRawValues((prev) => {
+                              const next: Record<string, string> = {
+                                ...prev,
+                                unit: nextData.unit,
+                                serial_no: nextData.serial_no,
+                                por_date: nextData.por_date,
+                                part2_text: nextData.part2_text,
+                                signer_name: nextData.signer_name,
+                                signer_rank: nextData.signer_rank,
+                                signer_appt: nextData.signer_appt,
+                                por_combined_json: JSON.stringify(nextData),
+                              };
+                              writeStoredTemplateMemory(activeTemplate.id, next);
+                              return next;
+                            });
+                          }}
+                          onHeaderFieldChange={(key, val) => {
+                            setRawValues((prev) => {
+                              const cur = parsePorCombinedData(prev.por_combined_json, prev);
+                              const updatedData: PorCombinedData = {
+                                ...cur,
+                                [key]: val,
+                              };
+                              const next: Record<string, string> = {
+                                ...prev,
+                                [key]: val,
+                                por_combined_json: JSON.stringify(updatedData),
+                              };
+                              writeStoredTemplateMemory(activeTemplate.id, next);
+                              return next;
+                            });
+                          }}
+                          onLoadSample={() => {
+                            setRawValues((prev) => {
+                              const next: Record<string, string> = {
+                                ...prev,
+                                unit: DEFAULT_POR_COMBINED_DATA.unit,
+                                serial_no: DEFAULT_POR_COMBINED_DATA.serial_no,
+                                por_date: DEFAULT_POR_COMBINED_DATA.por_date,
+                                part2_text: DEFAULT_POR_COMBINED_DATA.part2_text,
+                                signer_name: DEFAULT_POR_COMBINED_DATA.signer_name,
+                                signer_rank: DEFAULT_POR_COMBINED_DATA.signer_rank,
+                                signer_appt: DEFAULT_POR_COMBINED_DATA.signer_appt,
+                                por_combined_json: JSON.stringify(DEFAULT_POR_COMBINED_DATA),
+                              };
+                              writeStoredTemplateMemory(activeTemplate.id, next);
+                              return next;
+                            });
+                            onNotify('info', 'Loaded POR 72 sample entries');
+                          }}
+                        />
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key={activeSection}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.3, ease: SMOOTH_EASE }}
+                        className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3"
+                      >
+                        {(sectionFields[activeSection] ?? []).map((field) => (
+                          <React.Fragment key={field.id}>
+                            {isStatement && activeSection === 'st_person' && field.key === 'to_name_bn' ? (
+                              <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                                <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                  Application To (প্রতি)
+                                </span>
+                                <span className="text-[10px] text-slate-400">
+                                  Optional · খালি রাখা যাবে
+                                </span>
+                              </div>
+                            ) : null}
+                            {activeTemplate.id === 'tpl-living-out-bn' &&
+                            activeSection === 'lo_person' &&
+                            field.key === 'to_designation_bn' ? (
+                              <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                                <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                  প্রতিঃ (Application To)
+                                </span>
+                              </div>
+                            ) : null}
+                            {activeTemplate.id === 'tpl-por' &&
+                            activeSection === 'por_marriage' &&
+                            field.key === 'wife_name' ? (
+                              <div className="col-span-2 lg:col-span-4 pb-0.5 flex items-center justify-between gap-2">
+                                <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                  PART-I · Marriage Particulars (&apos;L&apos;)
+                                </span>
+                              </div>
+                            ) : null}
+                            {activeTemplate.id === 'tpl-por' &&
+                            activeSection === 'por_marriage' &&
+                            field.key === 'part2_text' ? (
+                              <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                                <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                  PART-II
+                                </span>
+                              </div>
+                            ) : null}
+                            {renderStandardField(field)}
+                          </React.Fragment>
+                        ))}
+                      </motion.div>
+                    )}
                   </AnimatePresence>
                 </div>
               </motion.div>

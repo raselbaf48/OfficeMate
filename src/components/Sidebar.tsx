@@ -68,14 +68,9 @@ const MARRIAGE_SUB_ITEMS = [
     label: "Marriage Form (ক্রোড়পত্র 'ক')",
     icon: FileSignature,
   },
-  {
-    id: 'tpl-por',
-    label: 'POR',
-    icon: FileSpreadsheet,
-  },
 ];
 
-const MARRIAGE_IDS = new Set(['tpl-baf-10097-marriage', 'tpl-marriage-form-bn']);
+const MARRIAGE_IDS = new Set(MARRIAGE_SUB_ITEMS.map((item) => item.id));
 
 const LEAVE_SUB_ITEMS = [
   {
@@ -151,17 +146,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const isLight = resolvedTheme === 'light';
 
-  const [activeDupGroup, setActiveDupGroup] = useState<'docs' | 'marriage' | null>(null);
-
   const isLivingOutChildActive =
     activeRoute === 'generate' && Boolean(activeTemplateId && LIVING_OUT_IDS.has(activeTemplateId));
   const isMarriageChildActive =
-    activeRoute === 'generate' &&
-    Boolean(
-      activeTemplateId &&
-        (MARRIAGE_IDS.has(activeTemplateId) ||
-          (activeTemplateId === 'tpl-por' && activeDupGroup === 'marriage')),
-    );
+    activeRoute === 'generate' && Boolean(activeTemplateId && MARRIAGE_IDS.has(activeTemplateId));
   const isGeneralAppChildActive = isLivingOutChildActive || isMarriageChildActive;
   const [generalAppOpen, setGeneralAppOpen] = useState<boolean>(true);
   const [livingOutOpen, setLivingOutOpen] = useState<boolean>(true);
@@ -205,18 +193,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onCloseMobile();
   };
 
-  const handleSelectDoc = (templateId: string, group?: 'docs' | 'marriage') => {
-    setActiveDupGroup(group ?? null);
+  const handleSelectDoc = (templateId: string) => {
     onSelectDocument(templateId);
     onCloseMobile();
   };
 
   const docItems = [
-    {
-      id: 'tpl-por',
-      label: 'POR',
-      icon: FileSpreadsheet,
-    },
     {
       id: 'tpl-statement-bn',
       label: 'Statement (বিবৃতি)',
@@ -357,17 +339,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : null}
 
+        {/* Direct POR Button (Combined POR) */}
+        {(() => {
+          const isPorActive = activeRoute === 'generate' && activeTemplateId === 'tpl-por-combined';
+          return (
+            <button
+              type="button"
+              onClick={() => handleSelectDoc('tpl-por-combined')}
+              title="POR"
+              className={`w-full flex items-center rounded-lg text-[13px] font-medium transition-colors ${
+                isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'
+              } ${isPorActive ? activeLeafClass : idleLeafClass}`}
+            >
+              <FileSpreadsheet
+                className={`w-4 h-4 shrink-0 ${isPorActive ? activeIconClass : idleIconClass}`}
+              />
+              {!isCollapsed ? <span className="truncate">POR</span> : null}
+            </button>
+          );
+        })()}
+
         {docItems.map((item) => {
           const Icon = item.icon;
-          const isActive =
-            activeRoute === 'generate' &&
-            activeTemplateId === item.id &&
-            (item.id !== 'tpl-por' || activeDupGroup !== 'marriage');
+          const isActive = activeRoute === 'generate' && activeTemplateId === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => handleSelectDoc(item.id, 'docs')}
+              onClick={() => handleSelectDoc(item.id)}
               title={item.label}
               className={`w-full flex items-center rounded-lg text-[13px] font-medium transition-colors ${
                 isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'
@@ -544,14 +543,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {MARRIAGE_SUB_ITEMS.map((sub) => {
                             const SubIcon = sub.icon;
                             const isSubActive =
-                              activeRoute === 'generate' &&
-                              activeTemplateId === sub.id &&
-                              (sub.id !== 'tpl-por' || activeDupGroup === 'marriage');
+                              activeRoute === 'generate' && activeTemplateId === sub.id;
                             return (
                               <button
                                 key={sub.id}
                                 type="button"
-                                onClick={() => handleSelectDoc(sub.id, 'marriage')}
+                                onClick={() => handleSelectDoc(sub.id)}
                                 title={sub.label}
                                 className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors ${
                                   isSubActive ? activeLeafClass : idleLeafClass

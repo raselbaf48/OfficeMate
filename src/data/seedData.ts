@@ -159,7 +159,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Personnel Occurrence Reports (BAF : Airmen) covering Allowances Auth/Ceased, Leave, and Marriage/Divorce/Death of Wife.',
     isBuiltIn: true,
     createdAt: '2026-11-29T03:00:00.000Z',
-    updatedAt: '2026-11-29T03:18:00.000Z',
+    updatedAt: '2026-11-29T03:35:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 18, right: 16, bottom: 16, left: 16 },
@@ -203,11 +203,11 @@ export const INITIAL_TEMPLATES: Template[] = [
     bodyHtml: `<table class="om-layout-table" style="width: 100%; margin: 0 0 8px 0;">
   <tbody>
     <tr>
-      <td style="width: 73%; text-align: left; vertical-align: top; padding: 0;">{{unit}}</td>
-      <td style="width: 27%; text-align: left; vertical-align: top; padding: 0; line-height: 1.18;">
+      <td style="width: 78.5%; text-align: left; vertical-align: top; padding: 0;">{{unit}}</td>
+      <td style="width: 21.5%; text-align: left; vertical-align: top; padding: 0; line-height: 1.18;">
         <div class="om-por-meta-row" data-dots="1" style="display: flex; align-items: baseline; width: 100%;"><span style="white-space: nowrap;">Serial No</span><span style="flex: 1; border-bottom: 1.5px dotted #000000; margin: 0 2px 2px 2px;"></span><span style="white-space: nowrap;">{{serial_no}}</span></div>
         <div class="om-por-meta-row" data-dots="1" style="display: flex; align-items: baseline; width: 100%;"><span style="white-space: nowrap;">Page No</span><span style="flex: 1; border-bottom: 1.5px dotted #000000; margin: 0 2px 2px 2px;"></span><span style="white-space: nowrap;">{{page_no}}</span></div>
-        <div class="om-por-meta-row" style="display: flex; align-items: baseline; justify-content: space-between; width: 100%;"><span style="white-space: nowrap;">Date:</span><span style="white-space: nowrap;">{{por_date}}</span></div>
+        <div class="om-por-meta-row" data-date-align="1" style="display: flex; align-items: baseline; width: 100%;"><span style="display: inline-block; width: 4.15em; flex-shrink: 0; white-space: nowrap;">Date:</span><span style="white-space: nowrap;">{{por_date}}</span></div>
       </td>
     </tr>
   </tbody>
@@ -245,7 +245,7 @@ export const INITIAL_TEMPLATES: Template[] = [
   <tbody>
     <tr>
       <td style="width: 31%; text-align: left;">2. &nbsp; BD/{{bd_no}} {{rank}} {{name}}, {{trade}} {{trade_group}}</td>
-      <td style="width: 69%; text-align: left;">Married to <strong>'{{wife_name}}'</strong> D/O {{wife_father}} &amp; {{wife_mother}}, Vill: {{wife_vill}} PO: {{wife_po}}, PS: {{wife_ps}}, Dist: {{wife_dist}} on <strong>{{marriage_date}}</strong> according to the {{marriage_rites}}. Auth: {{marriage_auth}}.</td>
+      <td style="width: 69%; text-align: left;">Married to <strong>'{{wife_name | upper}}'</strong> D/O {{wife_father}} &amp; {{wife_mother}}, Vill: {{wife_vill}} PO: {{wife_po}}, PS: {{wife_ps}}, Dist: {{wife_dist}} on <strong>{{marriage_date}}</strong> according to the {{marriage_rites}}. Auth: {{marriage_auth}}.</td>
     </tr>
   </tbody>
 </table>
@@ -302,6 +302,38 @@ export const INITIAL_TEMPLATES: Template[] = [
     </tr>
   </tbody>
 </table>`,
+  },
+  {
+    id: 'tpl-por-combined',
+    name: 'Combined POR (Personnel Occurrence Report)',
+    category: 'Other',
+    description:
+      'Multi-page Combined Personnel Occurrence Reports (BAF : Airmen) covering TJRA/LRA, MLR, Recreation Allce, HRA, Leave, Marriage, Child Birth, Change of Name & Punishment.',
+    isBuiltIn: true,
+    createdAt: '2026-11-29T04:05:00.000Z',
+    updatedAt: '2026-11-29T04:05:00.000Z',
+    pageSettings: {
+      size: 'A4',
+      margins: { top: 15, right: 14, bottom: 15, left: 14 },
+      fontFamily: 'Arial',
+      fontSize: 10.5,
+      lineHeight: 1.18,
+      headerText: 'RESTRICTED',
+      footerText: 'RESTRICTED',
+      showSignatureBlock: false,
+      showCountersigned: false,
+    },
+    fields: [
+      { id: 'fporc-unit', key: 'unit', label: 'Unit / Base', type: 'text', required: true, defaultValue: 'BAF Base Zahurul Haque' },
+      { id: 'fporc-ser', key: 'serial_no', label: 'Serial No', type: 'text', required: true, defaultValue: '72' },
+      { id: 'fporc-date', key: 'por_date', label: 'Date', type: 'text', required: true, defaultValue: '04.11.26' },
+      { id: 'fporc-part2', key: 'part2_text', label: 'PART-II', type: 'text', required: false, defaultValue: 'Nil' },
+      { id: 'fporc-sname', key: 'signer_name', label: 'Signatory Name', type: 'text', required: false, defaultValue: 'SHAMIM AHMED' },
+      { id: 'fporc-srank', key: 'signer_rank', label: 'Signatory Rank', type: 'text', required: false, defaultValue: 'MWO' },
+      { id: 'fporc-sappt', key: 'signer_appt', label: 'Appointment', type: 'text', required: false, defaultValue: 'For AOC' },
+      { id: 'fporc-json', key: 'por_combined_json', label: 'Combined POR Entries', type: 'textarea', required: false, defaultValue: '' },
+    ],
+    bodyHtml: `<div>{{por_combined_json}}</div>`,
   },
   {
     id: 'tpl-jsi-8-80',

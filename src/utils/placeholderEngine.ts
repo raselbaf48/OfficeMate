@@ -1,6 +1,7 @@
 import { DateFormatOption, Template, TemplateField } from '../types/models';
 import { isSutonnyMJAvailable, unicodeToBijoy } from './bijoyConverter';
 import { getRunningMonthLabel } from './bengaliPhonetic';
+import { parsePorCombinedData, renderPorCombinedHtml } from './porCombinedRenderer';
 
 const MONTHS_SHORT = [
   'Jan',
@@ -125,8 +126,8 @@ export function parseFlexibleDate(input: string): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
-  // DD/MM/YYYY or DD-MM-YYYY
-  const dmySlash = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(trimmed);
+  // DD/MM/YYYY, DD-MM-YYYY, or DD.MM.YYYY (also 2-digit year)
+  const dmySlash = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(trimmed);
   if (dmySlash) {
     const day = Number(dmySlash[1]);
     const month = Number(dmySlash[2]) - 1;
@@ -203,6 +204,10 @@ export function formatDateByPattern(
       return `${dd} ${mon} ${yyyy}`;
     case 'DD/MM/YYYY':
       return `${dd}/${mm}/${yyyy}`;
+    case 'DD.MM.YY':
+      return `${dd}.${mm}.${yy}`;
+    case 'DD.MM.YYYY':
+      return `${dd}.${mm}.${yyyy}`;
     case 'YYYY-MM-DD':
       return `${yyyy}-${mm}-${dd}`;
     default:
@@ -539,6 +544,17 @@ export function renderTemplateBody(
   dateFormat: DateFormatOption,
   options: { highlightUnfilled?: boolean; blankDotted?: boolean } = { highlightUnfilled: true },
 ): RenderResult {
+  if (template.id === 'tpl-por-combined') {
+    const data = parsePorCombinedData(values.por_combined_json, values);
+    const missing: string[] = [];
+    if (!data.unit.trim()) missing.push('unit');
+    if (!data.serial_no.trim()) missing.push('serial_no');
+    if (!data.por_date.trim()) missing.push('por_date');
+    return {
+      html: renderPorCombinedHtml(data),
+      unfilledKeys: missing,
+    };
+  }
   let safeHtml = sanitizeDocumentHtml(template.bodyHtml);
   if (safeHtml.includes('data-jco-only') && !isJcoOrAboveRank(values.rank ?? values.rank_bn)) {
     const parser = new DOMParser();

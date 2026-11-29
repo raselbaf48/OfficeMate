@@ -663,7 +663,20 @@ function htmlToDocxChildren(
     const isBoxGrid10097 = tableEl.classList.contains('om-10097-box');
     const isBoxGrid10096 = tableEl.classList.contains('om-10096-box') || isBoxGrid10097;
     const isStrictly10096 = Boolean(tableEl.closest('.om-10096-page1'));
-    const tableLineSpacing = isStrictly10096 ? Math.min(lineSpacing, 252) : lineSpacing;
+    const isPorCompact = tableEl.classList.contains('om-por-compact');
+    const tablePtMatch = /^(\d+(?:\.\d+)?)pt$/i.exec(tableEl.style.fontSize.trim());
+    const tableBaseStyle: InlineRunStyle = tablePtMatch
+      ? {
+          ...activeStyle,
+          fontSizeHalfPt: Math.round(Number(tablePtMatch[1]) * 2),
+          explicitFontSizeHalfPt: Math.round(Number(tablePtMatch[1]) * 2),
+        }
+      : activeStyle;
+    const tableLineSpacing = isStrictly10096
+      ? Math.min(lineSpacing, 252)
+      : isPorCompact
+        ? Math.min(lineSpacing, 240)
+        : lineSpacing;
     const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
     const dottedBorder = { style: BorderStyle.DOTTED, size: 4, color: '000000' };
     const solidBorder = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
@@ -757,7 +770,7 @@ function htmlToDocxChildren(
           cellTwipsEst - Math.round((padLeftPx + padRightPx) * 15) - 90,
         );
 
-        const cellStyle: InlineRunStyle = { ...activeStyle };
+        const cellStyle: InlineRunStyle = { ...tableBaseStyle };
         if (
           htmlCell.style.fontWeight === 'bold' ||
           Number(htmlCell.style.fontWeight) >= 600
@@ -966,18 +979,33 @@ function htmlToDocxChildren(
               const labelEl = spans[0];
               const valEl = spans[spans.length - 1];
               const hasDots = rowEl.dataset.dots === '1';
+              const isDateAlign = rowEl.dataset.dateAlign === '1';
               const labelRuns = labelEl ? collectTextRuns(labelEl, cellStyle) : [];
               const valRuns = valEl ? collectTextRuns(valEl, cellStyle) : [];
+              const serialNoEndTwips =
+                measureTextWidthTwips(
+                  'Serial No',
+                  cellStyle.fontFamily,
+                  (cellStyle.fontSizeHalfPt || 24) / 2,
+                  false,
+                ) + 20;
               cellChildren.push(
                 new Paragraph({
                   alignment: AlignmentType.LEFT,
-                  tabStops: [
-                    {
-                      type: TabStopType.RIGHT,
-                      position: Math.max(600, cellTwipsEst - 20),
-                      leader: hasDots ? LeaderType.DOT : undefined,
-                    },
-                  ],
+                  tabStops: isDateAlign
+                    ? [
+                        {
+                          type: TabStopType.LEFT,
+                          position: serialNoEndTwips,
+                        },
+                      ]
+                    : [
+                        {
+                          type: TabStopType.RIGHT,
+                          position: Math.max(600, cellTwipsEst - 20),
+                          leader: hasDots ? LeaderType.DOT : undefined,
+                        },
+                      ],
                   spacing: { before: 0, after: 0, line: 230 },
                   children: [
                     ...labelRuns,
@@ -1110,8 +1138,8 @@ function htmlToDocxChildren(
                     ? 0
                     : isLayoutTable
                       ? 10
-                      : isStrictly10096
-                        ? 15
+                      : isStrictly10096 || isPorCompact
+                        ? 10
                         : 40,
                 line: tableLineSpacing,
               },
@@ -1169,7 +1197,9 @@ function htmlToDocxChildren(
               ? { top: 15, bottom: 0, left: isStrictly10096 ? 45 : 60, right: isStrictly10096 ? 45 : 60 }
               : isStrictly10096
                 ? { top: 35, bottom: 35, left: 55, right: 55 }
-                : { top: 60, bottom: 60, left: 95, right: 95 },
+                : isPorCompact
+                  ? { top: 20, bottom: 20, left: 55, right: 55 }
+                  : { top: 60, bottom: 60, left: 95, right: 95 },
           children: cellChildren,
         });
       });
@@ -1184,8 +1214,19 @@ function htmlToDocxChildren(
       );
     }
 
+    const indentContainer = tableEl.closest('.om-por-indented-table') as HTMLElement | null;
+    const indentPx =
+      parseFloat(tableEl.style.marginLeft || '') ||
+      parseFloat(indentContainer?.style.paddingLeft || '') ||
+      0;
+    const indentTwips = indentPx > 0 ? Math.round(indentPx * 15) : 0;
+
     return new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
+      width:
+        indentTwips > 0
+          ? { size: Math.max(1200, parentTwips - indentTwips), type: WidthType.DXA }
+          : { size: 100, type: WidthType.PERCENTAGE },
+      indent: indentTwips > 0 ? { size: indentTwips, type: WidthType.DXA } : undefined,
       borders:
         isLayoutTable || isBoxGrid10096
           ? {
@@ -1870,11 +1911,21 @@ function htmlToDocxChildren(
     }
 
     if (el.classList.contains('om-por-title-sub')) {
+      const subFontPt = (activeStyle.fontSizeHalfPt || 24) / 2;
+      const isSubBold =
+        el.style.fontWeight === 'bold' || Number(el.style.fontWeight) >= 600 || activeStyle.bold;
+      const isSubUnderline =
+        el.style.textDecoration.includes('underline') || activeStyle.underline;
+      const subStyle: InlineRunStyle = {
+        ...activeStyle,
+        bold: isSubBold || undefined,
+        underline: isSubUnderline || undefined,
+      };
       const titleWidth = measureTextWidthTwips(
         'PERSONNEL OCCURRENCE REPORTS',
         activeStyle.fontFamily,
-        (activeStyle.fontSizeHalfPt || 24) / 2,
-        false,
+        subFontPt,
+        Boolean(isSubBold),
       );
       const halfPad = Math.max(0, Math.round((printableTwipsGlobal - titleWidth) / 2));
       const leftPos = halfPad;
@@ -1891,11 +1942,11 @@ function htmlToDocxChildren(
           spacing: { before: 0, after: 40, line: Math.min(lineSpacing, 260) },
           children: [
             new TextRun({ text: '\t', font: activeStyle.fontFamily, size: activeStyle.fontSizeHalfPt }),
-            ...createScriptAwareTextRuns('BAF', activeStyle),
+            ...createScriptAwareTextRuns('BAF', subStyle),
             new TextRun({ text: '\t', font: activeStyle.fontFamily, size: activeStyle.fontSizeHalfPt }),
-            ...createScriptAwareTextRuns(':', activeStyle),
+            ...createScriptAwareTextRuns(':', subStyle),
             new TextRun({ text: '\t', font: activeStyle.fontFamily, size: activeStyle.fontSizeHalfPt }),
-            ...createScriptAwareTextRuns('AIRMEN', activeStyle),
+            ...createScriptAwareTextRuns('AIRMEN', subStyle),
           ],
         }),
       );

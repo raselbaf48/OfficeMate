@@ -28,6 +28,7 @@ import {
   Signer,
   Template,
 } from './types/models';
+import { AirmanUpsertPayload } from './utils/airmenDatabase';
 import { triggerFileDownload } from './utils/exporters';
 import { SMOOTH_EASE, drawerVariants, pageVariants } from './utils/motionConfig';
 
@@ -237,6 +238,22 @@ export default function App() {
     await storage.savePerson(person);
     setPersonnel(await storage.getPeople());
   };
+
+  const handleUpsertAirman = useCallback(
+    async (entry: AirmanUpsertPayload) => {
+      const saved = await storage.upsertPersonByBdNo(entry, settings);
+      if (!saved) return;
+      setPersonnel((prev) => {
+        const idx = prev.findIndex((p) => p.id === saved.id);
+        if (idx === -1) return [...prev, saved];
+        if (prev[idx].updatedAt === saved.updatedAt) return prev;
+        const copy = [...prev];
+        copy[idx] = saved;
+        return copy;
+      });
+    },
+    [settings],
+  );
 
   const handleBulkImportPeople = async (people: Person[]) => {
     await storage.bulkSavePeople(people);
@@ -600,6 +617,7 @@ export default function App() {
               onExportingChange={setExportingKind}
               onSaveToHistory={handleSaveDocumentToHistory}
               onSaveSettings={handleSaveSettings}
+              onUpsertAirman={handleUpsertAirman}
               onNotify={notify}
             />
           ) : null}
@@ -643,9 +661,13 @@ export default function App() {
               settings={settings}
               resolvedTheme={resolvedTheme}
               signers={signers}
+              personnel={personnel}
               onSaveSettings={handleSaveSettings}
               onSaveSigner={handleSaveSigner}
               onDeleteSigner={handleDeleteSigner}
+              onSavePerson={handleSavePerson}
+              onBulkImport={handleBulkImportPeople}
+              onDeletePerson={handleDeletePerson}
               onBackupDownload={handleBackupDownload}
               onRestoreBackup={handleRestoreBackup}
               onNotify={notify}
