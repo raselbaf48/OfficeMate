@@ -1,7 +1,9 @@
 import Dexie, { Table } from 'dexie';
 import {
   DEFAULT_BAF_RANKS,
+  DEFAULT_BAF_RANKS_BN,
   DEFAULT_BAF_TRADES,
+  DEFAULT_BAF_TRADES_BN,
   DEFAULT_SETTINGS,
   INITIAL_PERSONNEL,
   INITIAL_SIGNERS,
@@ -100,8 +102,16 @@ class DexieStorageService implements StorageService {
           patched.ranks = [...DEFAULT_BAF_RANKS];
           changed = true;
         }
+        if (!Array.isArray(patched.ranksBn) || patched.ranksBn.length === 0) {
+          patched.ranksBn = [...DEFAULT_BAF_RANKS_BN];
+          changed = true;
+        }
         if (!Array.isArray(patched.trades) || patched.trades.length === 0) {
           patched.trades = [...DEFAULT_BAF_TRADES];
+          changed = true;
+        }
+        if (!Array.isArray(patched.tradesBn) || patched.tradesBn.length === 0) {
+          patched.tradesBn = [...DEFAULT_BAF_TRADES_BN];
           changed = true;
         }
         if (changed) {
@@ -219,7 +229,9 @@ class DexieStorageService implements StorageService {
       ...DEFAULT_SETTINGS,
       ...s,
       ranks: s.ranks?.length ? s.ranks : DEFAULT_BAF_RANKS,
+      ranksBn: s.ranksBn?.length ? s.ranksBn : DEFAULT_BAF_RANKS_BN,
       trades: s.trades?.length ? s.trades : DEFAULT_BAF_TRADES,
+      tradesBn: s.tradesBn?.length ? s.tradesBn : DEFAULT_BAF_TRADES_BN,
     };
   }
 

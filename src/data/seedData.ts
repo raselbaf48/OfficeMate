@@ -11,6 +11,17 @@ export const DEFAULT_BAF_RANKS: string[] = [
   'AC-2',
 ];
 
+export const DEFAULT_BAF_RANKS_BN: string[] = [
+  'মাঃ ওঃ অঃ',
+  'সিঃ ওঃ অঃ',
+  'ওঃ অঃ',
+  'সার্জেন্ট',
+  'কর্পোর্যাল',
+  'এলএসি',
+  'এসি-১',
+  'এসি-২',
+];
+
 export const DEFAULT_BAF_TRADES: string[] = [
   'Afr Fitt',
   'Eng Fitt',
@@ -24,6 +35,19 @@ export const DEFAULT_BAF_TRADES: string[] = [
   'Admin Asst',
 ];
 
+export const DEFAULT_BAF_TRADES_BN: string[] = [
+  'এয়ারফ্রেম ফিটার',
+  'ইঞ্জিন ফিটার',
+  'ই এন্ড আই ফিটার',
+  'রেডিও ফিটার',
+  'আর্মামেন্ট ফিটার',
+  'জিএস',
+  'লগ অ্যাসিঃ',
+  'সেক অ্যাসিঃ (জিডি)',
+  'অ্যাডমিন অ্যাসিঃ',
+  'এটিসি অ্যাসিঃ',
+];
+
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
   defaultUnit: '155 UASU BAF',
@@ -31,7 +55,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultFont: 'Arial',
   defaultFontSize: 12,
   ranks: DEFAULT_BAF_RANKS,
+  ranksBn: DEFAULT_BAF_RANKS_BN,
   trades: DEFAULT_BAF_TRADES,
+  tradesBn: DEFAULT_BAF_TRADES_BN,
   pinEnabled: false,
   pinCode: '',
   backupReminderDays: 7,
@@ -125,6 +151,158 @@ export const INITIAL_PERSONNEL: Person[] = [
 ];
 
 export const INITIAL_TEMPLATES: Template[] = [
+  {
+    id: 'tpl-por',
+    name: 'POR (Personnel Occurrence Report)',
+    category: 'Other',
+    description:
+      'Personnel Occurrence Reports (BAF : Airmen) covering Allowances Auth/Ceased, Leave, and Marriage/Divorce/Death of Wife.',
+    isBuiltIn: true,
+    createdAt: '2026-11-29T03:00:00.000Z',
+    updatedAt: '2026-11-29T03:18:00.000Z',
+    pageSettings: {
+      size: 'A4',
+      margins: { top: 18, right: 16, bottom: 16, left: 16 },
+      fontFamily: 'Arial',
+      fontSize: 12,
+      lineHeight: 1.28,
+      headerText: 'RESTRICTED',
+      footerText: 'RESTRICTED',
+      showSignatureBlock: false,
+      showCountersigned: false,
+    },
+    fields: [
+      { id: 'fpor-unit', key: 'unit', label: 'Unit', type: 'text', required: true, defaultValue: '155 UASU BAF' },
+      { id: 'fpor-ser', key: 'serial_no', label: 'Serial No', type: 'text', required: true, defaultValue: '03' },
+      { id: 'fpor-page', key: 'page_no', label: 'Page No', type: 'text', required: true, defaultValue: '01' },
+      { id: 'fpor-date', key: 'por_date', label: 'Date', type: 'date', required: true, defaultValue: '24 Nov 26' },
+      { id: 'fpor-bd', key: 'bd_no', label: 'Service / BD No', type: 'person', personProperty: 'bd_no', required: true, defaultValue: '474455', validation: { kind: 'bd_no' } },
+      { id: 'fpor-rk', key: 'rank', label: 'Rank', type: 'rank', personProperty: 'rank', required: true, defaultValue: 'LAC' },
+      { id: 'fpor-name', key: 'name', label: 'Name & Initial', type: 'person', personProperty: 'name', required: true, defaultValue: 'Md Rasel Hossen' },
+      { id: 'fpor-trade', key: 'trade', label: 'Trade', type: 'person', personProperty: 'trade', required: true, defaultValue: 'E&I Fitt' },
+      { id: 'fpor-tgrp', key: 'trade_group', label: 'Group', type: 'text', required: false, defaultValue: '(03)' },
+      { id: 'fpor-hra-old', key: 'hra_old_pct', label: 'Ceased HRA %', type: 'text', required: false, defaultValue: '20' },
+      { id: 'fpor-hra-new', key: 'hra_new_pct', label: 'New HRA % Options', type: 'text', required: false, defaultValue: '45%/ 50%/55%/60%' },
+      { id: 'fpor-hra-wef', key: 'hra_wef_date', label: 'HRA WEF Date', type: 'date', required: false, defaultValue: '21 Oct 26' },
+      { id: 'fpor-hra-auth', key: 'hra_auth', label: 'HRA Auth', type: 'text', required: false, defaultValue: 'JSI-01/16 and OC Unit' },
+      { id: 'fpor-wname', key: 'wife_name', label: 'Wife Name', type: 'text', required: false, defaultValue: 'Sharmin Akter' },
+      { id: 'fpor-wfather', key: 'wife_father', label: 'Father Name', type: 'text', required: false, defaultValue: 'Md Sowkat Miah' },
+      { id: 'fpor-wmother', key: 'wife_mother', label: 'Mother Name', type: 'text', required: false, defaultValue: 'Mst Shilpi Begum' },
+      { id: 'fpor-wvill', key: 'wife_vill', label: 'Village', type: 'text', required: false, defaultValue: 'Katora Uzanbari' },
+      { id: 'fpor-wpo', key: 'wife_po', label: 'Post Office (PO)', type: 'text', required: false, defaultValue: 'Jamurki' },
+      { id: 'fpor-wps', key: 'wife_ps', label: 'Police Station (PS)', type: 'text', required: false, defaultValue: 'Mirzapur' },
+      { id: 'fpor-wdist', key: 'wife_dist', label: 'District', type: 'text', required: false, defaultValue: 'Tangail' },
+      { id: 'fpor-mdate', key: 'marriage_date', label: 'Marriage Date', type: 'date', required: false, defaultValue: '21 Oct 26' },
+      { id: 'fpor-mrites', key: 'marriage_rites', label: 'Rites', type: 'text', required: false, defaultValue: 'Islamic rites' },
+      { id: 'fpor-mauth', key: 'marriage_auth', label: 'Marriage Auth', type: 'text', required: false, defaultValue: 'Nikahnama and OC Unit' },
+      { id: 'fpor-part2', key: 'part2_text', label: 'PART-II', type: 'text', required: false, defaultValue: 'Nil' },
+      { id: 'fpor-sname', key: 'signer_name', label: 'Signatory Name', type: 'text', required: false, defaultValue: 'FARHAN KAMAL HOSSIAN' },
+      { id: 'fpor-srank', key: 'signer_rank', label: 'Signatory Rank', type: 'text', required: false, defaultValue: 'Flt Lt' },
+      { id: 'fpor-sappt', key: 'signer_appt', label: 'Appointment', type: 'text', required: false, defaultValue: 'For OC' },
+    ],
+    bodyHtml: `<table class="om-layout-table" style="width: 100%; margin: 0 0 8px 0;">
+  <tbody>
+    <tr>
+      <td style="width: 73%; text-align: left; vertical-align: top; padding: 0;">{{unit}}</td>
+      <td style="width: 27%; text-align: left; vertical-align: top; padding: 0; line-height: 1.18;">
+        <div class="om-por-meta-row" data-dots="1" style="display: flex; align-items: baseline; width: 100%;"><span style="white-space: nowrap;">Serial No</span><span style="flex: 1; border-bottom: 1.5px dotted #000000; margin: 0 2px 2px 2px;"></span><span style="white-space: nowrap;">{{serial_no}}</span></div>
+        <div class="om-por-meta-row" data-dots="1" style="display: flex; align-items: baseline; width: 100%;"><span style="white-space: nowrap;">Page No</span><span style="flex: 1; border-bottom: 1.5px dotted #000000; margin: 0 2px 2px 2px;"></span><span style="white-space: nowrap;">{{page_no}}</span></div>
+        <div class="om-por-meta-row" style="display: flex; align-items: baseline; justify-content: space-between; width: 100%;"><span style="white-space: nowrap;">Date:</span><span style="white-space: nowrap;">{{por_date}}</span></div>
+      </td>
+    </tr>
+  </tbody>
+</table>
+<div style="text-align: center; margin: 0 0 4px 0; line-height: 1.22;">
+  <div style="display: inline-block; text-align: center;">
+    <div style="text-align: center;"><u>PERSONNEL OCCURRENCE REPORTS</u></div>
+    <div class="om-por-title-sub" style="display: flex; justify-content: space-between; width: 100%;"><span>BAF</span><span>:</span><span>AIRMEN</span></div>
+  </div>
+</div>
+<table class="om-form-grid" style="width: 100%; border-collapse: collapse; margin: 4px 0 8px 0; text-align: center;">
+  <tbody>
+    <tr>
+      <td style="width: 8%; text-align: center;">Entry<br>No</td>
+      <td style="width: 11%; text-align: center;">Service<br>No</td>
+      <td style="width: 8%; text-align: center;">Rank</td>
+      <td style="width: 15%; text-align: center;">Name &amp;<br>Initial</td>
+      <td style="width: 13%; text-align: center;">Trade &amp;<br>Group</td>
+      <td style="width: 45%; text-align: center;">Nature of Occurrences<br>Dt of Effect &amp; Auth</td>
+    </tr>
+  </tbody>
+</table>
+<p style="text-align: center; margin: 4px 0 6px 0;"><strong><u>PART-I</u></strong></p>
+<p style="text-align: left; margin: 0 0 6px 0;"><strong><u>'C'- ALLOWANCES AUTH/CEASED</u></strong></p>
+<table class="om-form-grid" style="width: 100%; border-collapse: collapse; margin: 0 0 12px 0;">
+  <tbody>
+    <tr>
+      <td style="width: 31%; text-align: left;">1. &nbsp; BD/{{bd_no}} {{rank}} {{name}}, {{trade}} {{trade_group}}</td>
+      <td style="width: 69%; text-align: left;">Ceased to draw house rent allce @Tk {{hra_old_pct}}% pm &amp; auth to draw @Tk {{hra_new_pct}} (as admissible) of his basic pay wef <strong>{{hra_wef_date}}</strong>. Certified that, the airman have got married and not occupying svc married accn. Auth: {{hra_auth}}.</td>
+    </tr>
+  </tbody>
+</table>
+<p style="text-align: left; margin: 0 0 6px 0;"><strong><u>'L'- MARRIAGE/DIVORCE AND DEATH OF WIFE</u></strong></p>
+<table class="om-form-grid" style="width: 100%; border-collapse: collapse; margin: 0 0 14px 0;">
+  <tbody>
+    <tr>
+      <td style="width: 31%; text-align: left;">2. &nbsp; BD/{{bd_no}} {{rank}} {{name}}, {{trade}} {{trade_group}}</td>
+      <td style="width: 69%; text-align: left;">Married to <strong>'{{wife_name}}'</strong> D/O {{wife_father}} &amp; {{wife_mother}}, Vill: {{wife_vill}} PO: {{wife_po}}, PS: {{wife_ps}}, Dist: {{wife_dist}} on <strong>{{marriage_date}}</strong> according to the {{marriage_rites}}. Auth: {{marriage_auth}}.</td>
+    </tr>
+  </tbody>
+</table>
+<p style="text-align: center; margin: 0 0 8px 0; line-height: 1.25;"><u>PART- II</u><br>{{part2_text}}</p>
+<table class="om-layout-table" style="width: 100%; margin: 0 0 8px 0;">
+  <tbody>
+    <tr>
+      <td style="width: 52%;"></td>
+      <td style="width: 48%; text-align: right; vertical-align: top;">
+        <div class="om-right-stamp" style="display: inline-block; text-align: left;">
+          <p style="text-align: left; margin: 36px 0 0 0; line-height: 1.3;"><strong>{{signer_name | upper}}</strong><br><span class="om-sig-sub">{{signer_rank}}<br>{{signer_appt}}</span></p>
+        </div>
+      </td>
+    </tr>
+  </tbody>
+</table>
+<p style="margin: 0 0 2px 0;">Distr:</p>
+<table class="om-layout-table" style="width: 100%; margin: 0;">
+  <tbody>
+    <tr>
+      <td style="width: 5%;">1.</td>
+      <td style="width: 24%;">BAF Record Office</td>
+      <td style="width: 4%; text-align: center;">-</td>
+      <td style="width: 15%;">08 Copies</td>
+      <td style="width: 52%;"></td>
+    </tr>
+    <tr>
+      <td>2.</td>
+      <td>SFC (Air)</td>
+      <td style="text-align: center;">-</td>
+      <td>04 Copies</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>3.</td>
+      <td>Accts Sqn</td>
+      <td style="text-align: center;">-</td>
+      <td>01 Copy</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>4.</td>
+      <td>LAO (Air)</td>
+      <td style="text-align: center;">-</td>
+      <td>01 Copy</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>5.</td>
+      <td>File Copy</td>
+      <td style="text-align: center;">-</td>
+      <td>01 Copy</td>
+      <td></td>
+    </tr>
+  </tbody>
+</table>`,
+  },
   {
     id: 'tpl-jsi-8-80',
     name: 'Recreation Allowance Certificate',
@@ -370,7 +548,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         label: 'পদবী',
         type: 'text',
         required: true,
-        defaultValue: 'কর্পোর‍্যাল',
+        defaultValue: 'কর্পোর্যাল',
       },
       {
         id: 'fst-name',
@@ -1375,10 +1553,10 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Monthly Ration Certificate with self/family/self & family selection, strength breakdown boxes, batman count, and signature block.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-29T01:25:00.000Z',
+    updatedAt: '2026-11-29T02:45:00.000Z',
     pageSettings: {
       size: 'A4',
-      margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      margins: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 },
       fontFamily: 'Arial',
       fontSize: 12,
       lineHeight: 1.4,
@@ -1473,10 +1651,10 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Leave Certificate for Ration (BAF ZHR) with Annual/Recreation/Sick leave strike-out options, date line, and JCOIC Orderly Room authority block.',
     isBuiltIn: true,
     createdAt: '2026-11-28T22:35:00.000Z',
-    updatedAt: '2026-11-29T01:25:00.000Z',
+    updatedAt: '2026-11-29T02:55:00.000Z',
     pageSettings: {
       size: 'A4',
-      margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      margins: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 },
       fontFamily: 'Arial',
       fontSize: 12,
       lineHeight: 1.45,
@@ -1486,6 +1664,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       showCountersigned: false,
     },
     fields: [
+      { id: 'frcl-por', key: 'por_no', label: 'POR No', type: 'text', required: false, defaultValue: '' },
       { id: 'frcl-bd', key: 'bd_no', label: 'BD / No', type: 'person', personProperty: 'bd_no', required: true, defaultValue: '', validation: { kind: 'bd_no' } },
       { id: 'frcl-rank', key: 'rank', label: 'Rank', type: 'rank', personProperty: 'rank', required: true, defaultValue: '' },
       { id: 'frcl-name', key: 'name', label: 'Full Name', type: 'person', personProperty: 'name', required: true, defaultValue: '' },
@@ -1517,7 +1696,8 @@ export const INITIAL_TEMPLATES: Template[] = [
       { id: 'frcl-adesig', key: 'auth_designation', label: 'Appointment', type: 'text', required: false, defaultValue: 'JCOIC Orderly Room' },
       { id: 'frcl-aunit', key: 'auth_unit', label: 'Unit', type: 'text', required: false, defaultValue: '155 UASU BAF' },
     ],
-    bodyHtml: `<p style="text-align: center; margin: 0 0 24px 0; line-height: 1.35;">LEAVE CERTIFICATE FOR RATION<br>({{cert_base}})</p>
+    bodyHtml: `<p style="text-align: right; margin: 0 0 12px 0;">POR NO <span class="om-line-fill om-w-lg"><strong>{{por_no}}</strong></span></p>
+<p style="text-align: center; margin: 0 0 22px 0; line-height: 1.35; font-size: 14pt;"><strong>LEAVE CERTIFICATE FOR RATION<br>({{cert_base}})</strong></p>
 <p style="text-align: left; margin: 0 0 68px 0; line-height: 1.55;">BD/<span class="om-line-fill om-w-sm"><strong>{{bd_no}}</strong></span> Rank<span class="om-line-fill om-w-xs"><strong>{{rank}}</strong></span> Name<span class="om-line-fill om-w-lg"><strong>{{name}}</strong></span> Trade<span class="om-line-fill om-w-md"><strong>{{trade}}</strong></span> From<span class="om-line-fill om-w-md"><strong>{{leave_from}}</strong></span> To<span class="om-line-fill om-w-md"><strong>{{leave_to}}</strong></span> Total <span class="om-line-fill om-w-xs"><strong>{{total_days}}</strong></span> days {{leave_type | strike_opts_spaced:Annual|Recreation|Sick}} leave is granted.</p>
 <table class="om-layout-table" style="width: 100%; margin: 0;">
   <tbody>
@@ -1540,10 +1720,10 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Ration Authorization Chit authorizing a representative to draw monthly ration with applicant signature and countersign.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-29T01:25:00.000Z',
+    updatedAt: '2026-11-29T02:45:00.000Z',
     pageSettings: {
       size: 'A4',
-      margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      margins: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 },
       fontFamily: 'Arial',
       fontSize: 12,
       lineHeight: 1.4,
@@ -1594,10 +1774,10 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Certificate declaring no gas facilities in residence for fuel ration entitlement with residential address and countersign.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-29T01:25:00.000Z',
+    updatedAt: '2026-11-29T02:45:00.000Z',
     pageSettings: {
       size: 'A4',
-      margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      margins: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 },
       fontFamily: 'Arial',
       fontSize: 12,
       lineHeight: 1.4,
@@ -1825,7 +2005,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Self-explanatory Bangla Living Out application (নিজ ব্যবস্থায় স্ব-পরিবারে অস্থায়ী বহির্বাসের জন্য আবেদন) with family & distance particulars.',
     isBuiltIn: true,
     createdAt: '2026-11-26T04:00:00.000Z',
-    updatedAt: '2026-11-29T01:25:00.000Z',
+    updatedAt: '2026-11-29T02:23:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 22, right: 25, bottom: 22, left: 25 },
@@ -1854,8 +2034,15 @@ export const INITIAL_TEMPLATES: Template[] = [
       { id: 'flo-rank', key: 'rank_bn', label: 'পদবী', type: 'text', required: true, defaultValue: '' },
       { id: 'flo-name', key: 'name_bn', label: 'নাম', type: 'text', required: true, defaultValue: '' },
       { id: 'flo-trade', key: 'trade_bn', label: 'পেশা / ট্রেড', type: 'text', required: true, defaultValue: '' },
-      { id: 'flo-jdt', key: 'join_date_bn', label: 'যোগদানের তারিখ', type: 'text', required: true, defaultValue: '' },
-      { id: 'flo-cunit', key: 'current_unit_bn', label: 'বর্তমান কর্মস্থল / ইউনিট', type: 'text', required: true, defaultValue: '' },
+      {
+        id: 'flo-p1',
+        key: 'intro_para_bn',
+        label: '১। সূচনা',
+        type: 'textarea',
+        required: true,
+        defaultValue:
+          'যথাবিহীত সম্মান প্রদর্শন পূর্বক বিনীত নিবেদন এই যে, আমি গত ১০ জুন ২০২০ ইং তারিখে বাংলাদেশ বিমান বাহিনীতে যোগদান করে বর্তমানে ১৫৫ ইউএএসইউ, বি বা এ কর্মরত আছি। বহির্বাসের নিমিত্তে আমার নিম্নে উল্লিখিত সমস্যাগুলো মহোদয়ের সদয় সুবিবেচনার জন্য উপস্থাপন করিলামঃ',
+      },
       { id: 'flo-rk', key: 'reason_k_bn', label: 'কারণ (ক)', type: 'textarea', required: true, defaultValue: '' },
       { id: 'flo-rkh', key: 'reason_kh_bn', label: 'কারণ (খ)', type: 'textarea', required: false, defaultValue: '' },
       {
@@ -1883,13 +2070,13 @@ export const INITIAL_TEMPLATES: Template[] = [
   <div class="om-lo-heading-row1">{{subject_bn | lo_subject_split}}</div>
   <div class="om-lo-heading-row2"><span>বিডি/{{bd_no_bn}} {{rank_bn}} {{name_bn}},</span><span>{{trade_bn}}</span></div>
 </div>
-<div class="om-st-item"><span class="om-st-num">১।</span><span class="om-st-text">যথাবিহীত সম্মান প্রদর্শন পূর্বক বিনীত নিবেদন এই যে, আমি গত {{join_date_bn}} ইং তারিখে বাংলাদেশ বিমান বাহিনীতে যোগদান করে বর্তমানে {{current_unit_bn}} এ কর্মরত আছি। বহির্বাসের নিমিত্তে আমার নিম্নে উল্লিখিত সমস্যাগুলো মহোদয়ের সদয় সুবিবেচনার জন্য উপস্থাপন করিলামঃ</span></div>
+<div class="om-st-item"><span class="om-st-num">১।</span><span class="om-st-text">{{intro_para_bn}}</span></div>
 <div class="om-lo-subitem"><span class="om-st-num">ক।</span><span class="om-st-text">{{reason_k_bn}}</span></div>
 <div class="om-lo-subitem"><span class="om-st-num">খ।</span><span class="om-st-text">{{reason_kh_bn}}</span></div>
 <div class="om-st-item"><span class="om-st-num">২।</span><span class="om-st-text">{{closing_para_bn}}</span></div>
 <div class="om-lo-sign-section">
   <div class="om-lo-addr-col">
-    <p style="margin: 26px 0 0 0; line-height: 1.3;"><strong><u>বাসার সম্ভাব্য ঠিকানা ঃ</u></strong><br>{{living_address_bn}}</p>
+    <p style="margin: 26px 0 0 0; line-height: 1.3;"><u>বাসার সম্ভাব্য ঠিকানা ঃ</u><br>{{living_address_bn}}</p>
   </div>
   <div class="om-lo-sign-col">
     <p style="margin: 0;">বিনীত নিবেদক,</p>

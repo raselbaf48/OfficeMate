@@ -172,6 +172,12 @@ export default function App() {
     }
   }, [resolvedTheme]);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [route, selectedTemplateId]);
+
   const handleUseTemplate = (templateId: string) => {
     setSelectedTemplateId(templateId);
     setReopenValues(null);
@@ -516,7 +522,15 @@ export default function App() {
             route === 'generate' ? 'p-1.5 sm:p-3 lg:p-4' : 'p-4 sm:p-6 lg:p-7'
           }`}
         >
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence
+            mode="wait"
+            initial={false}
+            onExitComplete={() => {
+              window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+              document.documentElement.scrollTop = 0;
+              document.body.scrollTop = 0;
+            }}
+          >
             <motion.div
               key={activeViewKey}
               variants={pageVariants}

@@ -5,6 +5,7 @@ import {
   Footer,
   Header,
   HeightRule,
+  LeaderType,
   LevelFormat,
   Packer,
   PageBreak,
@@ -959,6 +960,36 @@ function htmlToDocxChildren(
               cellChildren.push(
                 buildDocxDottedRowParagraph(child as HTMLElement, usableCellTwips, cellStyle),
               );
+            } else if ((child as HTMLElement).classList.contains('om-por-meta-row')) {
+              const rowEl = child as HTMLElement;
+              const spans = Array.from(rowEl.children) as HTMLElement[];
+              const labelEl = spans[0];
+              const valEl = spans[spans.length - 1];
+              const hasDots = rowEl.dataset.dots === '1';
+              const labelRuns = labelEl ? collectTextRuns(labelEl, cellStyle) : [];
+              const valRuns = valEl ? collectTextRuns(valEl, cellStyle) : [];
+              cellChildren.push(
+                new Paragraph({
+                  alignment: AlignmentType.LEFT,
+                  tabStops: [
+                    {
+                      type: TabStopType.RIGHT,
+                      position: Math.max(600, cellTwipsEst - 20),
+                      leader: hasDots ? LeaderType.DOT : undefined,
+                    },
+                  ],
+                  spacing: { before: 0, after: 0, line: 230 },
+                  children: [
+                    ...labelRuns,
+                    new TextRun({
+                      text: '\t',
+                      font: cellStyle.fontFamily,
+                      size: cellStyle.fontSizeHalfPt,
+                    }),
+                    ...valRuns,
+                  ],
+                }),
+              );
             } else if ((child as HTMLElement).classList.contains('om-right-stamp')) {
               const stampDiv = child as HTMLElement;
               const innerParas = Array.from(stampDiv.children).filter(
@@ -1550,14 +1581,14 @@ function htmlToDocxChildren(
       const row2Right = (row2El?.children[1]?.textContent || '').replace(/\u00A0/g, ' ').trim();
       const headingStyle: InlineRunStyle = {
         ...activeStyle,
-        bold: true,
+        bold: false,
         underline: true,
       };
       const measuredRow1Twips =
-        measureTextWidthTwips(`${row1Left}${row1Right ? ` ${row1Right}` : ''}`, 'SutonnyMJ', 14, true) +
+        measureTextWidthTwips(`${row1Left}${row1Right ? ` ${row1Right}` : ''}`, 'SutonnyMJ', 14, false) +
         (row1Right ? 180 : 0);
       const measuredRow2MinTwips =
-        measureTextWidthTwips(`${row2Left} ${row2Right}`, 'SutonnyMJ', 14, true) + 260;
+        measureTextWidthTwips(`${row2Left} ${row2Right}`, 'SutonnyMJ', 14, false) + 260;
       const rightEdgeTwips = Math.min(
         printableTwipsGlobal,
         Math.max(4200, measuredRow1Twips, measuredRow2MinTwips),
@@ -1573,7 +1604,7 @@ function htmlToDocxChildren(
                 ...createScriptAwareTextRuns(row1Left, headingStyle),
                 new TextRun({
                   text: '\t',
-                  bold: true,
+                  bold: false,
                   underline: { type: UnderlineType.SINGLE },
                   font: 'SutonnyMJ',
                   size: 28,
@@ -1592,7 +1623,7 @@ function htmlToDocxChildren(
             ...createScriptAwareTextRuns(row2Left, headingStyle),
             new TextRun({
               text: '\t',
-              bold: true,
+              bold: false,
               underline: { type: UnderlineType.SINGLE },
               font: 'SutonnyMJ',
               size: 28,
@@ -1838,7 +1869,40 @@ function htmlToDocxChildren(
       return;
     }
 
-    if (tag === 'div' && el.querySelector('p, ol, ul, table, h1, h2, h3, h4, hr, .om-295-row, .om-mf-sec, .om-mf-sub, .om-mf-sig-wrap')) {
+    if (el.classList.contains('om-por-title-sub')) {
+      const titleWidth = measureTextWidthTwips(
+        'PERSONNEL OCCURRENCE REPORTS',
+        activeStyle.fontFamily,
+        (activeStyle.fontSizeHalfPt || 24) / 2,
+        false,
+      );
+      const halfPad = Math.max(0, Math.round((printableTwipsGlobal - titleWidth) / 2));
+      const leftPos = halfPad;
+      const centerPos = Math.round(printableTwipsGlobal / 2);
+      const rightPos = leftPos + titleWidth;
+      blocks.push(
+        new Paragraph({
+          alignment: AlignmentType.LEFT,
+          tabStops: [
+            { type: TabStopType.LEFT, position: leftPos },
+            { type: TabStopType.CENTER, position: centerPos },
+            { type: TabStopType.RIGHT, position: rightPos },
+          ],
+          spacing: { before: 0, after: 40, line: Math.min(lineSpacing, 260) },
+          children: [
+            new TextRun({ text: '\t', font: activeStyle.fontFamily, size: activeStyle.fontSizeHalfPt }),
+            ...createScriptAwareTextRuns('BAF', activeStyle),
+            new TextRun({ text: '\t', font: activeStyle.fontFamily, size: activeStyle.fontSizeHalfPt }),
+            ...createScriptAwareTextRuns(':', activeStyle),
+            new TextRun({ text: '\t', font: activeStyle.fontFamily, size: activeStyle.fontSizeHalfPt }),
+            ...createScriptAwareTextRuns('AIRMEN', activeStyle),
+          ],
+        }),
+      );
+      return;
+    }
+
+    if (tag === 'div' && el.querySelector('p, ol, ul, table, h1, h2, h3, h4, hr, .om-295-row, .om-mf-sec, .om-mf-sub, .om-mf-sig-wrap, .om-por-title-sub, div')) {
       for (const child of Array.from(el.children)) {
         processBlockElement(child as HTMLElement, activeStyle);
       }

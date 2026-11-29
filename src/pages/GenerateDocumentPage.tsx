@@ -16,7 +16,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
 import { ConfirmModal } from '../components/CommonModals';
 import { DatePickerField } from '../components/DatePickerModal';
-import { DEFAULT_BAF_TRADES } from '../data/seedData';
+import {
+  DEFAULT_BAF_RANKS_BN,
+  DEFAULT_BAF_TRADES,
+  DEFAULT_BAF_TRADES_BN,
+} from '../data/seedData';
 import {
   AppSettings,
   GeneratedDocument,
@@ -129,6 +133,8 @@ const STRICT_NUMERIC_FIELD_KEYS = new Set([
   'prev_spouse_nid_bn',
   'bride_nid_bn',
   'bprev_nid_bn',
+  'serial_no',
+  'page_no',
 ]);
 
 const ENGLISH_ONLY_OVERRIDE_KEYS = new Set([
@@ -154,6 +160,7 @@ interface SectionConfig {
 }
 
 const TEMPLATE_SUBTITLES: Record<string, string> = {
+  'tpl-por': 'Personnel Occurrence Reports · BAF : Airmen (HRA Allowance & Marriage)',
   'tpl-jsi-8-80': 'JSI-8/80 · Official Format (Arial 12pt / SutonnyMJ 14pt)',
   'tpl-statement-bn': 'Bangla Official Statement · গোপনীয় · SutonnyMJ 14pt',
   'tpl-baf-295': 'BAF Form 295 (1978) · 2-Page Leave / Pass Counterfoil & Address',
@@ -393,6 +400,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
 
   const getDefaultSectionForTemplate = (tplId: string | undefined): string => {
     switch (tplId) {
+      case 'tpl-por':
+        return 'por_header';
       case 'tpl-statement-bn':
         return 'st_body';
       case 'tpl-baf-295':
@@ -408,7 +417,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       case 'tpl-ration-cert':
         return 'rcert_person';
       case 'tpl-ration-cert-leave':
-        return 'rcert_leave_person';
+        return 'rcert_leave_por';
       case 'tpl-auth-chit':
         return 'achit_person';
       case 'tpl-ration-fuel':
@@ -719,6 +728,68 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       `${fields.filter((f) => (vals[f.key] ?? '').trim() !== '').length}/${fields.length} filled`;
 
     switch (activeTemplate?.id) {
+      case 'tpl-por':
+        return [
+          {
+            id: 'por_header',
+            title: 'Header & Airman',
+            keys: new Set([
+              'unit',
+              'serial_no',
+              'page_no',
+              'por_date',
+              'bd_no',
+              'rank',
+              'name',
+              'trade',
+              'trade_group',
+            ]),
+            icon: 'user',
+            subtitle: (vals) =>
+              vals.name
+                ? `Ser ${vals.serial_no || '03'} · ${vals.rank ? `${vals.rank} ` : ''}${vals.name}`
+                : 'Serial, Date, BD/No, Rank & Name',
+          },
+          {
+            id: 'por_allowances',
+            title: "Allowances ('C')",
+            keys: new Set([
+              'hra_old_pct',
+              'hra_new_pct',
+              'hra_wef_date',
+              'hra_auth',
+            ]),
+            icon: 'file',
+            subtitle: (vals) => `HRA WEF: ${vals.hra_wef_date || '...'}`,
+          },
+          {
+            id: 'por_marriage',
+            title: 'Marriage Info',
+            keys: new Set([
+              'wife_name',
+              'wife_father',
+              'wife_mother',
+              'wife_vill',
+              'wife_po',
+              'wife_ps',
+              'wife_dist',
+              'marriage_date',
+              'marriage_rites',
+              'marriage_auth',
+              'part2_text',
+            ]),
+            icon: 'badge',
+            subtitle: (vals) => vals.wife_name || 'Part-I Marriage & Part-II',
+          },
+          {
+            id: 'por_sign',
+            title: 'Signature',
+            keys: new Set(['signer_name', 'signer_rank', 'signer_appt']),
+            icon: 'file',
+            subtitle: (vals) => vals.signer_name || 'Signatory Details',
+          },
+        ];
+
       case 'tpl-statement-bn':
         return [
           {
@@ -991,6 +1062,13 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       case 'tpl-ration-cert-leave':
         return [
           {
+            id: 'rcert_leave_por',
+            title: 'POR',
+            keys: new Set(['por_no']),
+            icon: 'file',
+            subtitle: (vals) => vals.por_no || 'POR NO',
+          },
+          {
             id: 'rcert_leave_person',
             title: 'Airman Info',
             keys: new Set(['bd_no', 'rank', 'name', 'trade']),
@@ -1131,33 +1209,40 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           {
             id: 'lo_unit',
             title: 'ইউনিট ও তারিখ',
-            keys: new Set(['unit_line1_bn', 'unit_line2_bn', 'phone_line_bn', 'date_bn', 'subject_bn']),
+            keys: new Set(['unit_line1_bn', 'unit_line2_bn', 'phone_line_bn', 'date_bn']),
             icon: 'building',
             subtitle: (vals) => vals.unit_line1_bn || vals.date_bn || 'ইউনিট, ফোন ও তারিখ',
           },
           {
             id: 'lo_person',
             title: 'আবেদনকারী',
-            keys: new Set(['bd_no_bn', 'rank_bn', 'name_bn', 'trade_bn', 'join_date_bn', 'current_unit_bn']),
+            keys: new Set([
+              'bd_no_bn',
+              'rank_bn',
+              'name_bn',
+              'trade_bn',
+              'to_designation_bn',
+              'to_unit_bn',
+            ]),
             icon: 'user',
             subtitle: (vals) =>
               vals.name_bn
                 ? `${vals.rank_bn ? `${vals.rank_bn} ` : ''}${vals.name_bn}`
-                : 'বিডি, পদবী, নাম ও যোগদান',
+                : 'আবেদনকারী ও প্রতিঃ',
           },
           {
             id: 'lo_reasons',
-            title: 'কারণ ও ঠিকানা',
-            keys: new Set(['reason_k_bn', 'reason_kh_bn', 'living_address_bn']),
+            title: 'বিষয়, কারণ ও সমাপনী',
+            keys: new Set([
+              'subject_bn',
+              'intro_para_bn',
+              'reason_k_bn',
+              'reason_kh_bn',
+              'closing_para_bn',
+              'living_address_bn',
+            ]),
             icon: 'file',
             subtitle: countFilled,
-          },
-          {
-            id: 'lo_closing',
-            title: 'স্বাক্ষর ও প্রতি',
-            keys: new Set(['closing_para_bn', 'to_designation_bn', 'to_unit_bn']),
-            icon: 'badge',
-            subtitle: (vals) => vals.to_unit_bn || 'সমাপনী ও প্রতিঃ',
           },
         ];
 
@@ -1489,7 +1574,10 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     }
 
     const isEnglishOverride = ENGLISH_ONLY_OVERRIDE_KEYS.has(field.key);
-    const isBanglaField = (isBanglaTemplate && !isEnglishOverride) || /[\u0980-\u09FF]/.test(field.label);
+    const hasBanglaLabel = /[\u0980-\u09FF]/.test(field.label);
+    const isBanglaField = (isBanglaTemplate && !isEnglishOverride) || hasBanglaLabel;
+    const isBanglaRankField = field.key === 'rank_bn' && hasBanglaLabel;
+    const isBanglaTradeField = field.key === 'trade_bn' && hasBanglaLabel;
     const isStrengthNilField =
       activeTemplate?.id === 'tpl-ration-cert' && STRENGTH_NIL_KEYS.has(field.key);
     const isNumericField =
@@ -1531,7 +1619,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       <div
         key={field.id}
         className={
-          field.type === 'textarea'
+          field.type === 'textarea' || field.key === 'subject_bn'
             ? isBanglaTemplate
               ? 'col-span-2 lg:col-span-4 min-w-0'
               : 'col-span-2 min-w-0'
@@ -1576,6 +1664,128 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                   {m}
                 </option>
               ))}
+            </select>
+          );
+        })() : isBanglaRankField ? (() => {
+          const baseRanksBn = settings.ranksBn?.length ? settings.ranksBn : DEFAULT_BAF_RANKS_BN;
+          const normBn = (s: string) => s.trim().replace(/[\u200c\u200d]/g, '');
+          const matchedRankBn =
+            baseRanksBn.find((r) => normBn(r) === normBn(value)) ?? value.trim();
+          const rankBnOptions =
+            matchedRankBn && !baseRanksBn.includes(matchedRankBn)
+              ? [...baseRanksBn, matchedRankBn]
+              : baseRanksBn;
+          return (
+            <select
+              id={`field-${field.key}`}
+              value={matchedRankBn}
+              onChange={(e) => updateFieldValue(field.key, e.target.value)}
+              style={banglaInputStyle}
+              className="w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-sm sm:text-[15px] bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">পদবী নির্বাচন করুন...</option>
+              {rankBnOptions.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          );
+        })() : isBanglaTradeField ? (() => {
+          const baseTradesBn = settings.tradesBn?.length ? settings.tradesBn : DEFAULT_BAF_TRADES_BN;
+          const normBn = (s: string) => s.trim().replace(/[\u200c\u200d]/g, '');
+          const matchedTradeBn =
+            baseTradesBn.find((t) => normBn(t) === normBn(value)) ?? value.trim();
+          const tradeBnOptions =
+            matchedTradeBn && !baseTradesBn.includes(matchedTradeBn)
+              ? [...baseTradesBn, matchedTradeBn]
+              : baseTradesBn;
+          const isAddingCustom = customTradeFieldKey === field.key;
+
+          const commitCustomTradeBn = async () => {
+            const trimmed = customTradeDraft.trim();
+            if (!trimmed) return;
+            const existing = baseTradesBn.find((t) => normBn(t) === normBn(trimmed));
+            const finalTrade = existing ?? trimmed;
+            if (!existing && onSaveSettings) {
+              await onSaveSettings({
+                ...settings,
+                tradesBn: [...baseTradesBn, finalTrade],
+              });
+              onNotify('success', `ট্রেড তালিকায় "${finalTrade}" যোগ করা হয়েছে।`);
+            }
+            updateFieldValue(field.key, finalTrade);
+            setCustomTradeFieldKey(null);
+            setCustomTradeDraft('');
+          };
+
+          return isAddingCustom ? (
+            <div className="flex items-center gap-1.5">
+              <input
+                id={`field-${field.key}`}
+                type="text"
+                autoFocus
+                value={customTradeDraft}
+                onChange={(e) =>
+                  setCustomTradeDraft(
+                    bnInputLang === 'bn'
+                      ? applyBanglaPhoneticChange(customTradeDraft, e.target.value)
+                      : filterEnglishOnlyInput(e.target.value),
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void commitCustomTradeBn();
+                  } else if (e.key === 'Escape') {
+                    setCustomTradeFieldKey(null);
+                    setCustomTradeDraft('');
+                  }
+                }}
+                style={banglaInputStyle}
+                placeholder="কাস্টম ট্রেড লিখুন..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-sm sm:text-[15px] bg-[#111C31] text-white border border-emerald-500/70 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => void commitCustomTradeBn()}
+                className="px-2.5 py-1.5 sm:py-2 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 shrink-0"
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomTradeFieldKey(null);
+                  setCustomTradeDraft('');
+                }}
+                className="px-2 py-1.5 sm:py-2 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white shrink-0"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <select
+              id={`field-${field.key}`}
+              value={matchedTradeBn}
+              onChange={(e) => {
+                if (e.target.value === '__custom__') {
+                  setCustomTradeFieldKey(field.key);
+                  setCustomTradeDraft('');
+                } else {
+                  updateFieldValue(field.key, e.target.value);
+                }
+              }}
+              style={banglaInputStyle}
+              className="w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-sm sm:text-[15px] bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">ট্রেড নির্বাচন করুন...</option>
+              {tradeBnOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+              <option value="__custom__">+ Custom...</option>
             </select>
           );
         })() : field.type === 'rank' ? (() => {
@@ -1706,7 +1916,15 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         ) : field.type === 'textarea' ? (
           <textarea
             id={`field-${field.key}`}
-            rows={isStatement ? (field.key === 'statement_para1' ? 4 : 3) : 2}
+            rows={
+              isStatement
+                ? field.key === 'statement_para1'
+                  ? 4
+                  : 3
+                : field.key === 'intro_para_bn' || field.key === 'closing_para_bn'
+                  ? 3
+                  : 2
+            }
             value={value}
             onChange={(e) => handleTypedInputChange(e.target.value)}
             style={banglaInputStyle}
@@ -1811,6 +2029,12 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             'auth_unit',
           ]);
           if (!preserved.has(f.key)) {
+            next[f.key] = '';
+          }
+        } else if (activeTemplate.id === 'tpl-living-out-bn') {
+          if (f.key === 'subject_bn' || f.key === 'intro_para_bn' || f.key === 'closing_para_bn') {
+            next[f.key] = f.defaultValue || '';
+          } else {
             next[f.key] = '';
           }
         } else {
@@ -1967,6 +2191,33 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                               </span>
                               <span className="text-[10px] text-slate-400">
                                 Optional · খালি রাখা যাবে
+                              </span>
+                            </div>
+                          ) : null}
+                          {activeTemplate.id === 'tpl-living-out-bn' &&
+                          activeSection === 'lo_person' &&
+                          field.key === 'to_designation_bn' ? (
+                            <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                প্রতিঃ (Application To)
+                              </span>
+                            </div>
+                          ) : null}
+                          {activeTemplate.id === 'tpl-por' &&
+                          activeSection === 'por_marriage' &&
+                          field.key === 'wife_name' ? (
+                            <div className="col-span-2 lg:col-span-4 pb-0.5 flex items-center justify-between gap-2">
+                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                PART-I · Marriage Particulars (&apos;L&apos;)
+                              </span>
+                            </div>
+                          ) : null}
+                          {activeTemplate.id === 'tpl-por' &&
+                          activeSection === 'por_marriage' &&
+                          field.key === 'part2_text' ? (
+                            <div className="col-span-2 lg:col-span-4 pt-1.5 mt-0.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                              <span className="text-[11px] sm:text-xs font-semibold text-emerald-400">
+                                PART-II
                               </span>
                             </div>
                           ) : null}

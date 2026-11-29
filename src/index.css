@@ -302,6 +302,12 @@ body::-webkit-scrollbar {
   word-wrap: break-word;
 }
 
+.a4-paper b,
+.a4-paper strong,
+.a4-paper th {
+  font-weight: 700;
+}
+
 .a4-paper.om-page-legal {
   width: 215.9mm;
   min-height: 355.6mm;
@@ -801,7 +807,7 @@ body::-webkit-scrollbar {
   flex-direction: column;
   width: max-content;
   max-width: 100%;
-  font-weight: 700;
+  font-weight: 400;
   margin: 10px 0 18px 0;
 }
 

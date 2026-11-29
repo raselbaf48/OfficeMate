@@ -21,7 +21,12 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { DEFAULT_BAF_RANKS, DEFAULT_BAF_TRADES } from '../data/seedData';
+import {
+  DEFAULT_BAF_RANKS,
+  DEFAULT_BAF_RANKS_BN,
+  DEFAULT_BAF_TRADES,
+  DEFAULT_BAF_TRADES_BN,
+} from '../data/seedData';
 import { OfficeMateBackupPayload } from '../services/storage';
 import {
   AnimationPace,
@@ -130,7 +135,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
   const [form, setForm] = useState<AppSettings>({ ...settings });
   const [newRank, setNewRank] = useState('');
+  const [newRankBn, setNewRankBn] = useState('');
   const [newTrade, setNewTrade] = useState('');
+  const [newTradeBn, setNewTradeBn] = useState('');
   const [editingSigner, setEditingSigner] = useState<Signer | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
@@ -150,10 +157,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   }, [activeSection]);
 
   const openSection = (id: SettingsSectionId) => {
-    setForm({ ...settings, trades: settings.trades?.length ? settings.trades : [...DEFAULT_BAF_TRADES] });
+    setForm({
+      ...settings,
+      ranksBn: settings.ranksBn?.length ? settings.ranksBn : [...DEFAULT_BAF_RANKS_BN],
+      trades: settings.trades?.length ? settings.trades : [...DEFAULT_BAF_TRADES],
+      tradesBn: settings.tradesBn?.length ? settings.tradesBn : [...DEFAULT_BAF_TRADES_BN],
+    });
     setEditingSigner(null);
     setNewRank('');
+    setNewRankBn('');
     setNewTrade('');
+    setNewTradeBn('');
     setActiveSection(id);
   };
 
@@ -161,7 +175,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setActiveSection(null);
     setEditingSigner(null);
     setNewRank('');
+    setNewRankBn('');
     setNewTrade('');
+    setNewTradeBn('');
   };
 
   const currentThemeMode: ThemeMode = form.themeMode ?? settings.themeMode ?? 'system';
@@ -237,6 +253,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setNewRank('');
   };
 
+  const handleAddRankBn = () => {
+    const trimmed = newRankBn.trim();
+    if (!trimmed) return;
+    const currentRanksBn = form.ranksBn?.length ? form.ranksBn : DEFAULT_BAF_RANKS_BN;
+    if (currentRanksBn.includes(trimmed)) {
+      onNotify('info', 'Bangla rank already exists in the list.');
+      return;
+    }
+    setForm((p) => ({ ...p, ranksBn: [...currentRanksBn, trimmed] }));
+    setNewRankBn('');
+  };
+
   const handleAddTrade = () => {
     const trimmed = newTrade.trim();
     if (!trimmed) return;
@@ -247,6 +275,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
     setForm((p) => ({ ...p, trades: [...currentTrades, trimmed] }));
     setNewTrade('');
+  };
+
+  const handleAddTradeBn = () => {
+    const trimmed = newTradeBn.trim();
+    if (!trimmed) return;
+    const currentTradesBn = form.tradesBn?.length ? form.tradesBn : DEFAULT_BAF_TRADES_BN;
+    if (currentTradesBn.includes(trimmed)) {
+      onNotify('info', 'Bangla trade already exists in the list.');
+      return;
+    }
+    setForm((p) => ({ ...p, tradesBn: [...currentTradesBn, trimmed] }));
+    setNewTradeBn('');
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -748,6 +788,77 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       </button>
                     </div>
 
+                    {(() => {
+                      const activeRanksBn = form.ranksBn?.length ? form.ranksBn : DEFAULT_BAF_RANKS_BN;
+                      return (
+                        <div className="pt-4 border-t border-slate-800 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Bangla Ranks / পদবী তালিকা ({activeRanksBn.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm({ ...form, ranksBn: [...DEFAULT_BAF_RANKS_BN] })
+                              }
+                              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Reset Bangla defaults</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 p-3.5 rounded-xl bg-[#091220] border border-slate-800 max-h-48 overflow-y-auto">
+                            {activeRanksBn.map((r) => (
+                              <span
+                                key={r}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[#111C31] text-slate-100 rounded-md border border-slate-700"
+                              >
+                                <span>{r}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm({
+                                      ...form,
+                                      ranksBn: activeRanksBn.filter((x) => x !== r),
+                                    })
+                                  }
+                                  className="text-slate-400 hover:text-red-400 leading-none"
+                                  aria-label={`Remove ${r}`}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newRankBn}
+                              onChange={(e) => setNewRankBn(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddRankBn();
+                                }
+                              }}
+                              placeholder="নতুন বাংলা পদবী লিখুন (যেমন: এলএসি)"
+                              className="flex-1 px-3 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddRankBn}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-100 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-2.5">
                       <button
                         type="button"
@@ -838,6 +949,77 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             </button>
                           </div>
                         </>
+                      );
+                    })()}
+
+                    {(() => {
+                      const activeTradesBn = form.tradesBn?.length ? form.tradesBn : DEFAULT_BAF_TRADES_BN;
+                      return (
+                        <div className="pt-4 border-t border-slate-800 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Bangla Trades / বাংলা ট্রেড তালিকা ({activeTradesBn.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm({ ...form, tradesBn: [...DEFAULT_BAF_TRADES_BN] })
+                              }
+                              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Reset Bangla defaults</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 p-3.5 rounded-xl bg-[#091220] border border-slate-800 max-h-48 overflow-y-auto">
+                            {activeTradesBn.map((t) => (
+                              <span
+                                key={t}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[#111C31] text-slate-100 rounded-md border border-slate-700"
+                              >
+                                <span>{t}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm({
+                                      ...form,
+                                      tradesBn: activeTradesBn.filter((x) => x !== t),
+                                    })
+                                  }
+                                  className="text-slate-400 hover:text-red-400 leading-none"
+                                  aria-label={`Remove ${t}`}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newTradeBn}
+                              onChange={(e) => setNewTradeBn(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddTradeBn();
+                                }
+                              }}
+                              placeholder="নতুন বাংলা ট্রেড লিখুন..."
+                              className="flex-1 px-3 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddTradeBn}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-100 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        </div>
                       );
                     })()}
 

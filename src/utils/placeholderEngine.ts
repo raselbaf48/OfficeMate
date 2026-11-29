@@ -675,6 +675,9 @@ export function renderTemplateBody(
     }
 
     const escapedHtml = escapeHtml(formatted).replace(/\n/g, '<br>');
+    if (template.id === 'tpl-living-out-bn') {
+      return escapedHtml;
+    }
     return `<strong data-om-val="1">${escapedHtml}</strong>`;
   })
     .replace(/(?:<br\s+data-opt-br="1"\s*\/?>)+(?=<\/(?:p|div)>)/gi, '')
@@ -684,7 +687,8 @@ export function renderTemplateBody(
     const parser = new DOMParser();
     const doc = parser.parseFromString(rendered, 'text/html');
     doc.querySelectorAll('strong[data-om-val]').forEach((el) => {
-      if (el.closest('.om-sig-sub')) {
+      const parentBold = el.parentElement?.closest('strong, b, th');
+      if (el.closest('.om-sig-sub') || parentBold) {
         const frag = doc.createDocumentFragment();
         while (el.firstChild) {
           frag.appendChild(el.firstChild);

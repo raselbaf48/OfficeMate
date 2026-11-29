@@ -140,7 +140,9 @@ export interface AppSettings {
   defaultFont: string;
   defaultFontSize: number;
   ranks: string[];
+  ranksBn?: string[];
   trades?: string[];
+  tradesBn?: string[];
   pinEnabled: boolean;
   pinCode: string;
   backupReminderDays: number;
