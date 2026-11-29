@@ -982,11 +982,17 @@ function htmlToDocxChildren(
               );
               for (const sp of targetParas) {
                 const spRuns = collectTextRuns(sp, cellStyle);
+                const spMarginTopPx = parseFloat(sp.style.marginTop || '0') || 0;
+                const spMarginBottomPx = parseFloat(sp.style.marginBottom || '0') || 0;
                 cellChildren.push(
                   new Paragraph({
                     alignment: AlignmentType.LEFT,
                     indent: stampLeftIndent > 0 ? { left: stampLeftIndent } : undefined,
-                    spacing: { before: 0, after: 0, line: tableLineSpacing },
+                    spacing: {
+                      before: spMarginTopPx > 0 ? Math.round(spMarginTopPx * 15) : 0,
+                      after: spMarginBottomPx > 0 ? Math.round(spMarginBottomPx * 15) : 0,
+                      line: tableLineSpacing,
+                    },
                     children: spRuns.length > 0 ? spRuns : [new TextRun('')],
                   }),
                 );

@@ -303,7 +303,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Bangla official statement (বিবৃতি) formatted in SutonnyMJ 14pt matching BAF layout.',
     isBuiltIn: true,
     createdAt: '2026-11-25T09:15:00.000Z',
-    updatedAt: '2026-11-27T04:30:00.000Z',
+    updatedAt: '2026-11-28T23:10:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -453,10 +453,9 @@ export const INITIAL_TEMPLATES: Template[] = [
 </div>
 <div class="om-st-item"><span class="om-st-num">১।</span><span class="om-st-text">{{statement_para1}}</span></div>
 <div class="om-st-item"><span class="om-st-num">২।</span><span class="om-st-text">{{statement_para2}}</span></div>
-<p style="margin: 0; line-height: 1.2;"><br></p>
 <div class="om-st-right-wrap">
   <div class="om-st-right-block">
-    <p style="margin: 0;"><strong>{{name_bn}}</strong><br>{{rank_bn}}</p>
+    <p style="margin: 44px 0 0 0;"><strong>{{name_bn}}</strong><br>{{rank_bn}}</p>
   </div>
 </div>
 <p style="margin: 10px 0 0 0;">প্রতি</p>
@@ -1376,7 +1375,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Monthly Ration Certificate with self/family/self & family selection, strength breakdown boxes, batman count, and signature block.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-28T22:45:00.000Z',
+    updatedAt: '2026-11-28T23:10:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1421,7 +1420,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       },
       { id: 'frcert-mob', key: 'signer_mobile', label: 'Mobile No', type: 'text', required: false, defaultValue: '01678072477' },
     ],
-    bodyHtml: `<p style="text-align: center; margin: 0 0 18px 0;"><strong><u>Ration Certificate</u></strong></p>
+    bodyHtml: `<p style="text-align: center; margin: 0 0 18px 0; font-size: 14pt;"><strong><u>RATION CERTIFICATE</u></strong></p>
 <p style="text-align: justify; margin: 0 0 14px 0;">Certified that, BD/ <span class="om-line-fill om-solid om-w-sm"><strong>{{bd_no}}</strong></span> Rank: <span class="om-line-fill om-solid om-w-xs"><strong>{{rank}}</strong></span> Name: <span class="om-line-fill om-solid om-w-lg"><strong>{{name}}</strong></span>, Branch/Trade: <span class="om-line-fill om-solid om-w-md"><strong>{{trade}}</strong></span> Section : <span class="om-line-fill om-solid om-w-md"><strong>{{section}}</strong></span> will withdraw {{ration_for | strike_opts:self|family|self & family}} ration for the month of <span class="om-line-fill om-solid om-w-sm"><strong>{{month_label}}</strong></span>.</p>
 <p style="margin: 0 0 10px 0;">Strength :</p>
 <table class="om-layout-table" style="width: 100%; border-collapse: collapse; margin: 0 0 14px 0;">
@@ -1444,12 +1443,16 @@ export const INITIAL_TEMPLATES: Template[] = [
     </tr>
   </tbody>
 </table>
-<p data-jco-only="1" style="margin: 0 0 22px 0;">Batman : {{batman_cnt}}</p>
+<p data-jco-only="1" style="margin: 0 0 8px 0;">Batman : {{batman_cnt}}</p>
 <table class="om-layout-table" style="width: 100%; margin: 0;">
   <tbody>
     <tr>
-      <td style="width: 68%;"></td>
-      <td style="width: 32%; text-align: left; line-height: 1.35;">Signature<br>{{signer_type | strike_opts:Self|OIC|WOIC|UWO}}<br>{{signer_mobile}}</td>
+      <td style="width: 48%;"></td>
+      <td style="width: 52%; text-align: right; vertical-align: top;">
+        <div class="om-right-stamp" style="display: inline-block; text-align: left;">
+          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;">Signature<br>{{signer_type | strike_opts:Self|OIC|WOIC|UWO}}<br>{{signer_mobile}}</p>
+        </div>
+      </td>
     </tr>
   </tbody>
 </table>`,
@@ -1462,7 +1465,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Leave Certificate for Ration (BAF ZHR) with Annual/Recreation/Sick leave strike-out options, date line, and JCOIC Orderly Room authority block.',
     isBuiltIn: true,
     createdAt: '2026-11-28T22:35:00.000Z',
-    updatedAt: '2026-11-28T22:50:00.000Z',
+    updatedAt: '2026-11-28T23:10:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1507,7 +1510,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       { id: 'frcl-aunit', key: 'auth_unit', label: 'Unit', type: 'text', required: false, defaultValue: '155 UASU BAF' },
     ],
     bodyHtml: `<p style="text-align: center; margin: 0 0 24px 0; line-height: 1.35;">LEAVE CERTIFICATE FOR RATION<br>({{cert_base}})</p>
-<p style="text-align: left; margin: 0 0 58px 0; line-height: 1.55;">BD/<span class="om-line-fill om-w-sm"><strong>{{bd_no}}</strong></span> Rank<span class="om-line-fill om-w-xs"><strong>{{rank}}</strong></span> Name<span class="om-line-fill om-w-lg"><strong>{{name}}</strong></span> Trade<span class="om-line-fill om-w-md"><strong>{{trade}}</strong></span> From<span class="om-line-fill om-w-md"><strong>{{leave_from}}</strong></span> To<span class="om-line-fill om-w-md"><strong>{{leave_to}}</strong></span> Total <span class="om-line-fill om-w-xs"><strong>{{total_days}}</strong></span> days {{leave_type | strike_opts_spaced:Annual|Recreation|Sick}} leave is granted.</p>
+<p style="text-align: left; margin: 0 0 68px 0; line-height: 1.55;">BD/<span class="om-line-fill om-w-sm"><strong>{{bd_no}}</strong></span> Rank<span class="om-line-fill om-w-xs"><strong>{{rank}}</strong></span> Name<span class="om-line-fill om-w-lg"><strong>{{name}}</strong></span> Trade<span class="om-line-fill om-w-md"><strong>{{trade}}</strong></span> From<span class="om-line-fill om-w-md"><strong>{{leave_from}}</strong></span> To<span class="om-line-fill om-w-md"><strong>{{leave_to}}</strong></span> Total <span class="om-line-fill om-w-xs"><strong>{{total_days}}</strong></span> days {{leave_type | strike_opts_spaced:Annual|Recreation|Sick}} leave is granted.</p>
 <table class="om-layout-table" style="width: 100%; margin: 0;">
   <tbody>
     <tr>
@@ -1529,7 +1532,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Ration Authorization Chit authorizing a representative to draw monthly ration with applicant signature and countersign.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-25T21:30:00.000Z',
+    updatedAt: '2026-11-28T23:10:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1560,12 +1563,16 @@ export const INITIAL_TEMPLATES: Template[] = [
       { id: 'fachit-mon', key: 'month_label', label: 'For Month', type: 'text', required: true, defaultValue: 'Nov’26' },
     ],
     bodyHtml: `<p style="text-align: center; margin: 0 0 18px 0;"><strong><u>AUTHORIZATION CHIT</u></strong></p>
-<p style="text-align: justify; margin: 0 0 42px 0;">I am BD/ <span class="om-line-fill om-solid om-w-sm"><strong>{{bd_no}}</strong></span> Rank: <span class="om-line-fill om-solid om-w-xs"><strong>{{rank}}</strong></span> Name: <span class="om-line-fill om-solid om-w-md"><strong>{{name}}</strong></span> Trade: <span class="om-line-fill om-solid om-w-md"><strong>{{trade}}</strong></span>, {{unit}} give this state that, <span class="om-line-fill om-solid om-w-xl">{{authorized_person}}</span>, he is authorized to draw {{ration_for | strike_opts_spaced:myself|family|myself & family}} ration for the month of <span class="om-line-fill om-solid om-w-sm"><strong>{{month_label}}</strong></span>.</p>
-<table class="om-layout-table" style="width: 100%; margin: 0 0 26px 0;">
+<p style="text-align: justify; margin: 0 0 16px 0;">I am BD/ <span class="om-line-fill om-solid om-w-sm"><strong>{{bd_no}}</strong></span> Rank: <span class="om-line-fill om-solid om-w-xs"><strong>{{rank}}</strong></span> Name: <span class="om-line-fill om-solid om-w-md"><strong>{{name}}</strong></span> Trade: <span class="om-line-fill om-solid om-w-md"><strong>{{trade}}</strong></span>, {{unit}} give this state that, <span class="om-line-fill om-solid om-w-xl">{{authorized_person}}</span>, he is authorized to draw {{ration_for | strike_opts_spaced:myself|family|myself & family}} ration for the month of <span class="om-line-fill om-solid om-w-sm"><strong>{{month_label}}</strong></span>.</p>
+<table class="om-layout-table" style="width: 100%; margin: 0 0 28px 0;">
   <tbody>
     <tr>
-      <td style="width: 64%;"></td>
-      <td style="width: 36%; text-align: left; line-height: 1.35;"><strong>{{name | upper}}</strong><br>{{rank}}<br>BD/{{bd_no}}</td>
+      <td style="width: 48%;"></td>
+      <td style="width: 52%; text-align: right; vertical-align: top;">
+        <div class="om-right-stamp" style="display: inline-block; text-align: left;">
+          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;"><strong>{{name | upper}}</strong><br>{{rank}}<br>BD/{{bd_no}}</p>
+        </div>
+      </td>
     </tr>
   </tbody>
 </table>
@@ -1579,7 +1586,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Certificate declaring no gas facilities in residence for fuel ration entitlement with residential address and countersign.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-25T21:30:00.000Z',
+    updatedAt: '2026-11-28T23:10:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1617,12 +1624,16 @@ export const INITIAL_TEMPLATES: Template[] = [
     ],
     bodyHtml: `<p style="text-align: center; margin: 0 0 18px 0;"><strong><u>FOR FUEL</u></strong></p>
 <p style="margin: 0 0 18px 0;">{{fuel_statement}}</p>
-<p style="margin: 0 0 28px 0;"><strong><u>Address:</u></strong><br>{{address_full}}</p>
-    <table class="om-layout-table" style="width: 100%; margin: 0 0 22px 0;">
+<p style="margin: 0 0 16px 0;"><strong><u>Address:</u></strong><br>{{address_full}}</p>
+<table class="om-layout-table" style="width: 100%; margin: 0 0 28px 0;">
   <tbody>
     <tr>
-      <td style="width: 64%;"></td>
-      <td style="width: 36%; text-align: left; line-height: 1.35;"><strong>{{name | upper}}</strong><br>{{rank}}<br>BD/{{bd_no}}<br>{{trade}}<br>{{unit}}</td>
+      <td style="width: 48%;"></td>
+      <td style="width: 52%; text-align: right; vertical-align: top;">
+        <div class="om-right-stamp" style="display: inline-block; text-align: left;">
+          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;"><strong>{{name | upper}}</strong><br>{{rank}}<br>BD/{{bd_no}}<br>{{trade}}<br>{{unit}}</p>
+        </div>
+      </td>
     </tr>
   </tbody>
 </table>

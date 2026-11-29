@@ -548,8 +548,16 @@ export function renderTemplateBody(
   const unfilledSet = new Set<string>();
   const fieldMap = new Map(template.fields.map((f) => [f.key, f]));
 
-  const rendered = safeHtml.replace(/\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*([^}]+))?\s*\}\}/g, (_match, key: string, filterExpr?: string) => {
+  const rendered = safeHtml.replace(/\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*([^}]+))?\s*\}\}/g, (_match, key: string, rawFilterExpr?: string) => {
     const raw = (values[key] ?? '').trim();
+    const filterExpr = rawFilterExpr
+      ? rawFilterExpr
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+      : undefined;
 
     if (filterExpr) {
       const lowerFilter = filterExpr.trim().toLowerCase();
