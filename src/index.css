@@ -413,6 +413,12 @@ body::-webkit-scrollbar {
   padding: 2px 6px !important;
 }
 
+.a4-paper table.om-layout-table td.om-box-cell.om-cert-box {
+  text-align: left;
+  vertical-align: top;
+  padding: 7px 12px !important;
+}
+
 .a4-paper table.om-layout-table td.om-gap-cell {
   border: none !important;
   padding: 0 !important;

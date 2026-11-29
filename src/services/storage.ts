@@ -1,5 +1,7 @@
 import Dexie, { Table } from 'dexie';
 import {
+  DEFAULT_BAF_RANKS,
+  DEFAULT_BAF_TRADES,
   DEFAULT_SETTINGS,
   INITIAL_PERSONNEL,
   INITIAL_SIGNERS,
@@ -81,12 +83,30 @@ class DexieStorageService implements StorageService {
       await db.settings.put(DEFAULT_SETTINGS);
     } else {
       const existingSettings = await db.settings.get('default');
-      if (existingSettings && existingSettings.defaultFont === 'Times New Roman') {
-        await db.settings.put({
-          ...existingSettings,
-          defaultFont: 'Arial',
-          defaultFontSize: 12,
-        });
+      if (existingSettings) {
+        let changed = false;
+        const patched = { ...existingSettings };
+        if (patched.defaultFont === 'Times New Roman') {
+          patched.defaultFont = 'Arial';
+          patched.defaultFontSize = 12;
+          changed = true;
+        }
+        const isLegacyDefaultRanks =
+          Array.isArray(patched.ranks) &&
+          patched.ranks.length >= 10 &&
+          patched.ranks[0] === 'AC2' &&
+          patched.ranks.includes('AVM');
+        if (isLegacyDefaultRanks || !Array.isArray(patched.ranks) || patched.ranks.length === 0) {
+          patched.ranks = [...DEFAULT_BAF_RANKS];
+          changed = true;
+        }
+        if (!Array.isArray(patched.trades) || patched.trades.length === 0) {
+          patched.trades = [...DEFAULT_BAF_TRADES];
+          changed = true;
+        }
+        if (changed) {
+          await db.settings.put(patched);
+        }
       }
     }
 
@@ -194,7 +214,13 @@ class DexieStorageService implements StorageService {
   async getSettings(): Promise<AppSettings> {
     await this.seedInitialData();
     const s = await db.settings.get('default');
-    return s ?? DEFAULT_SETTINGS;
+    if (!s) return DEFAULT_SETTINGS;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...s,
+      ranks: s.ranks?.length ? s.ranks : DEFAULT_BAF_RANKS,
+      trades: s.trades?.length ? s.trades : DEFAULT_BAF_TRADES,
+    };
   }
 
   async saveSettings(settings: AppSettings): Promise<void> {

@@ -19,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -90,16 +91,26 @@ const LEAVE_SUB_ITEMS = [
 
 const LEAVE_SUB_IDS = new Set(LEAVE_SUB_ITEMS.map((item) => item.id));
 
+const RATION_CERT_SUB_ITEMS = [
+  {
+    id: 'tpl-ration-cert',
+    label: 'Self / Family',
+    icon: Users,
+  },
+  {
+    id: 'tpl-ration-cert-leave',
+    label: 'Leave',
+    icon: CalendarCheck,
+  },
+];
+
+const RATION_CERT_IDS = new Set(RATION_CERT_SUB_ITEMS.map((item) => item.id));
+
 const RATION_SUB_ITEMS = [
   {
     id: 'tpl-ration-card',
     label: 'Ration Card',
     icon: ClipboardList,
-  },
-  {
-    id: 'tpl-ration-cert',
-    label: 'Ration Certificate',
-    icon: FileCheck2,
   },
   {
     id: 'tpl-auth-chit',
@@ -113,7 +124,10 @@ const RATION_SUB_ITEMS = [
   },
 ];
 
-const RATION_SUB_IDS = new Set(RATION_SUB_ITEMS.map((item) => item.id));
+const RATION_SUB_IDS = new Set([
+  ...RATION_SUB_ITEMS.map((item) => item.id),
+  ...RATION_CERT_IDS,
+]);
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeRoute,
@@ -144,9 +158,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     activeRoute === 'generate' && Boolean(activeTemplateId && LEAVE_SUB_IDS.has(activeTemplateId));
   const [leaveOpen, setLeaveOpen] = useState<boolean>(true);
 
+  const isRationCertChildActive =
+    activeRoute === 'generate' && Boolean(activeTemplateId && RATION_CERT_IDS.has(activeTemplateId));
   const isRationChildActive =
     activeRoute === 'generate' && Boolean(activeTemplateId && RATION_SUB_IDS.has(activeTemplateId));
   const [rationOpen, setRationOpen] = useState<boolean>(true);
+  const [rationCertOpen, setRationCertOpen] = useState<boolean>(true);
 
   useEffect(() => {
     if (isGeneralAppChildActive) {
@@ -165,8 +182,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   useEffect(() => {
     if (isRationChildActive) {
       setRationOpen(true);
+      if (isRationCertChildActive) setRationCertOpen(true);
     }
-  }, [isRationChildActive]);
+  }, [isRationChildActive, isRationCertChildActive]);
 
   const handleSelect = (route: NavRoute) => {
     onNavigate(route);
@@ -663,7 +681,100 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="overflow-hidden"
               >
                 <div className={`ml-3.5 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
-                  {RATION_SUB_ITEMS.map((sub) => {
+                  {(() => {
+                    const cardItem = RATION_SUB_ITEMS[0];
+                    const CardIcon = cardItem.icon;
+                    const isCardActive = activeRoute === 'generate' && activeTemplateId === cardItem.id;
+                    return (
+                      <button
+                        key={cardItem.id}
+                        type="button"
+                        onClick={() => handleSelectDoc(cardItem.id)}
+                        title={cardItem.label}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors ${
+                          isCardActive ? activeLeafClass : idleLeafClass
+                        }`}
+                      >
+                        <CardIcon
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isCardActive ? activeIconClass : idleIconClass
+                          }`}
+                        />
+                        <span className="truncate">{cardItem.label}</span>
+                      </button>
+                    );
+                  })()}
+
+                  {/* Expandable Ration Certificate Sub-Group: Self / Family & Leave */}
+                  <button
+                    type="button"
+                    onClick={() => setRationCertOpen((prev) => !prev)}
+                    aria-expanded={rationCertOpen}
+                    title="Ration Certificate"
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors ${
+                      isRationCertChildActive ? activeSubGroupClass : idleLeafClass
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <FileCheck2
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isRationCertChildActive
+                            ? isLight
+                              ? 'text-emerald-700'
+                              : 'text-emerald-400'
+                            : idleIconClass
+                        }`}
+                      />
+                      <span className="truncate">Ration Certificate</span>
+                    </span>
+                    <motion.span
+                      animate={{ rotate: rationCertOpen ? 90 : 0 }}
+                      transition={ACCORDION_TRANSITION}
+                      className="shrink-0 flex items-center"
+                    >
+                      <ChevronRight className={`w-3.5 h-3.5 ${chevronClass}`} />
+                    </motion.span>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {rationCertOpen ? (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={ACCORDION_TRANSITION}
+                        className="overflow-hidden"
+                      >
+                        <div className={`ml-3 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
+                          {RATION_CERT_SUB_ITEMS.map((sub) => {
+                            const SubIcon = sub.icon;
+                            const isSubActive =
+                              activeRoute === 'generate' && activeTemplateId === sub.id;
+                            return (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => handleSelectDoc(sub.id)}
+                                title={sub.label}
+                                className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] font-medium transition-colors ${
+                                  isSubActive ? activeLeafClass : idleLeafClass
+                                }`}
+                              >
+                                <SubIcon
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isSubActive ? activeIconClass : idleIconClass
+                                  }`}
+                                />
+                                <span className="truncate">{sub.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+
+                  {RATION_SUB_ITEMS.slice(1).map((sub) => {
                     const SubIcon = sub.icon;
                     const isSubActive = activeRoute === 'generate' && activeTemplateId === sub.id;
                     return (

@@ -510,13 +510,41 @@ function renderStrikeChoice(
   return out.join(sep);
 }
 
+const JCO_AND_ABOVE_RANKS = new Set([
+  'WO',
+  'SWO',
+  'MWO',
+  'PLT OFF',
+  'FG OFF',
+  'FLT LT',
+  'SQN LDR',
+  'WG CDR',
+  'GP CAPT',
+  'AIR CDRE',
+  'AVM',
+  'AM',
+  'ACM',
+]);
+
+export function isJcoOrAboveRank(rank: string | undefined): boolean {
+  const norm = (rank ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!norm) return false;
+  return JCO_AND_ABOVE_RANKS.has(norm);
+}
+
 export function renderTemplateBody(
   template: Template,
   values: Record<string, string>,
   dateFormat: DateFormatOption,
   options: { highlightUnfilled?: boolean; blankDotted?: boolean } = { highlightUnfilled: true },
 ): RenderResult {
-  const safeHtml = sanitizeDocumentHtml(template.bodyHtml);
+  let safeHtml = sanitizeDocumentHtml(template.bodyHtml);
+  if (safeHtml.includes('data-jco-only') && !isJcoOrAboveRank(values.rank ?? values.rank_bn)) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(safeHtml, 'text/html');
+    doc.querySelectorAll('[data-jco-only]').forEach((el) => el.remove());
+    safeHtml = doc.body.innerHTML;
+  }
   const unfilledSet = new Set<string>();
   const fieldMap = new Map(template.fields.map((f) => [f.key, f]));
 
@@ -559,6 +587,16 @@ export function renderTemplateBody(
       if (lowerFilter === 'opt_line') {
         if (!raw) return '';
         return `${escapeHtml(raw).replace(/\n/g, '<br>')}<br data-opt-br="1">`;
+      }
+      if (!raw && (lowerFilter.startsWith('strike_opts_spaced:') || lowerFilter.startsWith('strike_opts:'))) {
+        const isSpaced = lowerFilter.startsWith('strike_opts_spaced:');
+        const trimmedFilter = filterExpr.trim();
+        const optsPart = trimmedFilter.slice(trimmedFilter.indexOf(':') + 1);
+        const parts = optsPart
+          .split('|')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        return parts.map(escapeHtml).join(isSpaced ? '/ ' : '/');
       }
     }
 

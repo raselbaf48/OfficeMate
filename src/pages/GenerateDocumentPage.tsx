@@ -16,6 +16,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
 import { ConfirmModal } from '../components/CommonModals';
 import { DatePickerField } from '../components/DatePickerModal';
+import { DEFAULT_BAF_TRADES } from '../data/seedData';
 import {
   AppSettings,
   GeneratedDocument,
@@ -36,6 +37,7 @@ import {
   formatBanglaMonthYear,
   formatDateByPattern,
   fromBanglaDigits,
+  isJcoOrAboveRank,
   parseFlexibleDate,
   renderTemplateBody,
   validateFieldValues,
@@ -94,7 +96,8 @@ const TEMPLATE_SUBTITLES: Record<string, string> = {
   'tpl-td-cert-bn': 'প্রত্যয়ন পত্র · অস্থায়ী কর্তব্য (Temporary Duty Certificate)',
   'tpl-vehicle-pass-bn': 'গাড়ীর পাশের জন্য আবেদন পত্র · BAF Base ZHR (SutonnyMJ)',
   'tpl-ration-card': 'Pre-Payment Service Ration Form · Family Particulars & BRO/POR',
-  'tpl-ration-cert': 'Ration Certificate · Monthly Ration & Strength Breakdown (Arial 12pt)',
+  'tpl-ration-cert': 'Ration Certificate (Self / Family) · Monthly Ration & Strength Breakdown (Arial 12pt)',
+  'tpl-ration-cert-leave': 'Ration Certificate (Leave) · Leave Certificate for Ration (BAF ZHR · Arial 12pt)',
   'tpl-auth-chit': 'Authorization Chit · Representative Ration Draw Authorization (Arial 12pt)',
   'tpl-ration-fuel': 'For Fuel · Residence No-Gas Facility Declaration (Arial 12pt)',
   'tpl-baf-10097': 'BAF F-10097 · General Application – Airmen (Living Out)',
@@ -205,6 +208,7 @@ interface GenerateDocumentPageProps {
   exportTriggerRef?: React.MutableRefObject<((kind: 'pdf' | 'docx') => void) | null>;
   onExportingChange?: (kind: 'pdf' | 'docx' | null) => void;
   onSaveToHistory: (doc: GeneratedDocument) => Promise<void>;
+  onSaveSettings?: (s: AppSettings) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -218,6 +222,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   exportTriggerRef,
   onExportingChange,
   onSaveToHistory,
+  onSaveSettings,
   onNotify,
 }) => {
   const activeTemplate = useMemo(
@@ -239,6 +244,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   const [activeSection, setActiveSection] = useState<InputSectionKey>('applicant');
   const [showErrors, setShowErrors] = useState(false);
   const [pendingAction, setPendingAction] = useState<'docx' | 'pdf' | null>(null);
+  const [customTradeFieldKey, setCustomTradeFieldKey] = useState<string | null>(null);
+  const [customTradeDraft, setCustomTradeDraft] = useState('');
 
   useEffect(() => {
     const el = previewContainerRef.current;
@@ -334,6 +341,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         return 'rc_applicant';
       case 'tpl-ration-cert':
         return 'rcert_person';
+      case 'tpl-ration-cert-leave':
+        return 'rcert_leave_person';
       case 'tpl-auth-chit':
         return 'achit_person';
       case 'tpl-ration-fuel':
@@ -421,6 +430,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     setRawValues(defaults);
     setActiveSection(getDefaultSectionForTemplate(activeTemplate.id));
     setShowErrors(false);
+    setCustomTradeFieldKey(null);
+    setCustomTradeDraft('');
   }, [activeTemplate?.id, initialValues, initialPersonId]);
 
   const updateFieldValue = (key: string, val: string) => {
@@ -471,6 +482,20 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           next.age_years_bn = bnDigits(years);
           next.age_months_bn = bnDigits(months);
           next.age_days_bn = bnDigits(days);
+        }
+      }
+      if (
+        activeTemplate?.id === 'tpl-ration-cert-leave' &&
+        (key === 'leave_from' || key === 'leave_to')
+      ) {
+        const dFrom = parseFlexibleDate(next.leave_from ?? '');
+        const dTo = parseFlexibleDate(next.leave_to ?? '');
+        if (dFrom && dTo) {
+          const diffMs = dTo.getTime() - dFrom.getTime();
+          const days = Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1;
+          next.total_days = days > 0 ? String(days).padStart(2, '0') : '';
+        } else if (!val) {
+          next.total_days = '';
         }
       }
       if (CLERK_KEYS.has(key)) {
@@ -846,7 +871,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           },
         ];
 
-      case 'tpl-ration-cert':
+      case 'tpl-ration-cert': {
+        const showBatman = isJcoOrAboveRank(computedValues.rank);
         return [
           {
             id: 'rcert_person',
@@ -866,10 +892,15 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           },
           {
             id: 'rcert_strength',
-            title: 'Strength & Batman',
-            keys: new Set(['cnt_self', 'cnt_wife', 'cnt_o12', 'cnt_u12', 'cnt_u03', 'batman_cnt']),
+            title: showBatman ? 'Strength & Batman' : 'Strength',
+            keys: showBatman
+              ? new Set(['cnt_self', 'cnt_wife', 'cnt_o12', 'cnt_u12', 'cnt_u03', 'batman_cnt'])
+              : new Set(['cnt_self', 'cnt_wife', 'cnt_o12', 'cnt_u12', 'cnt_u03']),
             icon: 'range',
-            subtitle: (vals) => `Wife: ${vals.cnt_wife || '—'} · Batman: ${vals.batman_cnt || '—'}`,
+            subtitle: (vals) =>
+              showBatman
+                ? `Wife: ${vals.cnt_wife || '—'} · Batman: ${vals.batman_cnt || '—'}`
+                : `Self: ${vals.cnt_self || '—'} · Wife: ${vals.cnt_wife || '—'}`,
           },
           {
             id: 'rcert_sign',
@@ -877,6 +908,36 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['signer_type', 'signer_mobile']),
             icon: 'badge',
             subtitle: (vals) => `${vals.signer_type || 'Self'} · ${vals.signer_mobile || 'Mobile'}`,
+          },
+        ];
+      }
+
+      case 'tpl-ration-cert-leave':
+        return [
+          {
+            id: 'rcert_leave_person',
+            title: 'Airman Info',
+            keys: new Set(['bd_no', 'rank', 'name', 'trade']),
+            icon: 'user',
+            subtitle: (vals) =>
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank, Name & Trade',
+          },
+          {
+            id: 'rcert_leave_details',
+            title: 'Leave & Date',
+            keys: new Set(['leave_from', 'leave_to', 'total_days', 'leave_type', 'cert_date']),
+            icon: 'calendar',
+            subtitle: (vals) =>
+              vals.leave_from || vals.leave_to
+                ? `${vals.leave_from || '...'} – ${vals.leave_to || '...'}`
+                : vals.leave_type || 'Leave Period & Date',
+          },
+          {
+            id: 'rcert_leave_auth',
+            title: 'Authority Stamp',
+            keys: new Set(['cert_base', 'auth_name', 'auth_rank', 'auth_designation', 'auth_unit']),
+            icon: 'badge',
+            subtitle: (vals) => vals.auth_name || 'MD SHAHINUZZAMAN · JCOIC',
           },
         ];
 
@@ -1235,14 +1296,20 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           },
         ];
     }
-  }, [activeTemplate?.id, activeTemplate?.fields]);
+  }, [activeTemplate?.id, activeTemplate?.fields, computedValues.rank]);
+
+  const showRationCertBatman =
+    activeTemplate?.id !== 'tpl-ration-cert' || isJcoOrAboveRank(computedValues.rank);
 
   const sectionFields: Record<string, TemplateField[]> = useMemo(() => {
     const map: Record<string, TemplateField[]> = {};
     if (!activeTemplate) return map;
     const assigned = new Set<string>();
+    const visibleFields = activeTemplate.fields.filter(
+      (f) => !(activeTemplate.id === 'tpl-ration-cert' && f.key === 'batman_cnt' && !showRationCertBatman),
+    );
     for (const cfg of sectionConfigs) {
-      map[cfg.id] = activeTemplate.fields.filter((f) => {
+      map[cfg.id] = visibleFields.filter((f) => {
         if (cfg.keys.has(f.key)) {
           assigned.add(f.key);
           return true;
@@ -1250,13 +1317,13 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         return false;
       });
     }
-    const leftovers = activeTemplate.fields.filter((f) => !assigned.has(f.key));
+    const leftovers = visibleFields.filter((f) => !assigned.has(f.key));
     if (leftovers.length > 0 && sectionConfigs.length > 0) {
       const targetId = sectionConfigs.find((c) => c.id === 'applicant')?.id ?? sectionConfigs[0].id;
       map[targetId] = [...(map[targetId] ?? []), ...leftovers];
     }
     return map;
-  }, [activeTemplate, sectionConfigs]);
+  }, [activeTemplate, sectionConfigs, showRationCertBatman]);
 
   const renderSectionIcon = (icon: SectionConfig['icon']) => {
     switch (icon) {
@@ -1388,21 +1455,117 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           ) : null}
         </div>
 
-        {field.type === 'rank' ? (
-          <select
-            id={`field-${field.key}`}
-            value={value}
-            onChange={(e) => updateFieldValue(field.key, e.target.value)}
-            className="w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="">Select rank...</option>
-            {settings.ranks.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        ) : field.type === 'select' ? (
+        {field.type === 'rank' ? (() => {
+          const matchedRank =
+            settings.ranks.find((r) => r.toLowerCase() === value.trim().toLowerCase()) ?? value;
+          const rankOptions =
+            matchedRank && !settings.ranks.includes(matchedRank)
+              ? [...settings.ranks, matchedRank]
+              : settings.ranks;
+          return (
+            <select
+              id={`field-${field.key}`}
+              value={matchedRank}
+              onChange={(e) => updateFieldValue(field.key, e.target.value)}
+              className="w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">Select rank...</option>
+              {rankOptions.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          );
+        })() : !isBanglaField && (field.key === 'trade' || field.personProperty === 'trade') ? (() => {
+          const baseTrades = settings.trades?.length ? settings.trades : DEFAULT_BAF_TRADES;
+          const matchedTrade =
+            baseTrades.find((t) => t.toLowerCase() === value.trim().toLowerCase()) ?? value;
+          const tradeOptions =
+            matchedTrade && !baseTrades.includes(matchedTrade)
+              ? [...baseTrades, matchedTrade]
+              : baseTrades;
+          const isAddingCustom = customTradeFieldKey === field.key;
+
+          const commitCustomTrade = async () => {
+            const trimmed = customTradeDraft.trim();
+            if (!trimmed) return;
+            const existing = baseTrades.find((t) => t.toLowerCase() === trimmed.toLowerCase());
+            const finalTrade = existing ?? trimmed;
+            if (!existing && onSaveSettings) {
+              await onSaveSettings({
+                ...settings,
+                trades: [...baseTrades, finalTrade],
+              });
+              onNotify('success', `Added "${finalTrade}" to Trade list.`);
+            }
+            updateFieldValue(field.key, finalTrade);
+            setCustomTradeFieldKey(null);
+            setCustomTradeDraft('');
+          };
+
+          return isAddingCustom ? (
+            <div className="flex items-center gap-1.5">
+              <input
+                id={`field-${field.key}`}
+                type="text"
+                autoFocus
+                value={customTradeDraft}
+                onChange={(e) => setCustomTradeDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void commitCustomTrade();
+                  } else if (e.key === 'Escape') {
+                    setCustomTradeFieldKey(null);
+                    setCustomTradeDraft('');
+                  }
+                }}
+                placeholder="Enter custom trade..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] text-white border border-emerald-500/70 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => void commitCustomTrade()}
+                className="px-2.5 py-1.5 sm:py-2 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 shrink-0"
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomTradeFieldKey(null);
+                  setCustomTradeDraft('');
+                }}
+                className="px-2 py-1.5 sm:py-2 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white shrink-0"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <select
+              id={`field-${field.key}`}
+              value={matchedTrade}
+              onChange={(e) => {
+                if (e.target.value === '__custom__') {
+                  setCustomTradeFieldKey(field.key);
+                  setCustomTradeDraft('');
+                } else {
+                  updateFieldValue(field.key, e.target.value);
+                }
+              }}
+              className="w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">Select trade...</option>
+              {tradeOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+              <option value="__custom__">+ Custom...</option>
+            </select>
+          );
+        })() : field.type === 'select' ? (
           <select
             id={`field-${field.key}`}
             value={value}
@@ -1497,6 +1660,17 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           if (!CLERK_KEYS.has(f.key) && !CYCLE_KEYS.has(f.key)) {
             next[f.key] = '';
           }
+        } else if (activeTemplate.id === 'tpl-ration-cert-leave') {
+          const preserved = new Set([
+            'cert_base',
+            'auth_name',
+            'auth_rank',
+            'auth_designation',
+            'auth_unit',
+          ]);
+          if (!preserved.has(f.key)) {
+            next[f.key] = '';
+          }
         } else {
           next[f.key] = '';
         }
@@ -1511,13 +1685,17 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     ? "Clears Applicant's Info & বিবৃতি fields while keeping Unit, Date & Application To"
     : activeTemplate.id === 'tpl-jsi-8-80'
       ? 'Clears Applicant & Leave fields while keeping Cycle & Document Clerk'
-      : 'Clear all form inputs for blank template printing';
+      : activeTemplate.id === 'tpl-ration-cert-leave'
+        ? 'Clears Airman & Leave fields while keeping Base Header & Authority Stamp'
+        : 'Clear all form inputs for blank template printing';
 
   const clearButtonLabel = isStatement
     ? 'Clear Applicant & বিবৃতি'
     : activeTemplate.id === 'tpl-jsi-8-80'
       ? 'Clear Applicant & Leave'
-      : 'Clear All Fields';
+      : activeTemplate.id === 'tpl-ration-cert-leave'
+        ? 'Clear Airman & Leave'
+        : 'Clear All Fields';
 
   return (
     <>

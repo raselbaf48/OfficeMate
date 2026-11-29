@@ -9,6 +9,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { DEFAULT_BAF_TRADES } from '../data/seedData';
 import { AppSettings, Person } from '../types/models';
 import {
   exportPersonnelToCsv,
@@ -21,6 +22,7 @@ interface PersonnelPageProps {
   onSavePerson: (person: Person) => Promise<void>;
   onBulkImport: (people: Person[]) => Promise<void>;
   onDeletePerson: (person: Person) => void;
+  onSaveSettings?: (s: AppSettings) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -30,10 +32,13 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
   onSavePerson,
   onBulkImport,
   onDeletePerson,
+  onSaveSettings,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Person | null>(null);
+  const [addingCustomTrade, setAddingCustomTrade] = useState(false);
+  const [customTradeDraft, setCustomTradeDraft] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -333,12 +338,96 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 <label className="block text-xs font-medium text-slate-300 mb-1">
                   Trade
                 </label>
-                <input
-                  type="text"
-                  value={editing.trade}
-                  onChange={(e) => setEditing({ ...editing, trade: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
-                />
+                {(() => {
+                  const baseTrades = settings.trades?.length ? settings.trades : DEFAULT_BAF_TRADES;
+                  const currentVal = editing.trade ?? '';
+                  const matchedTrade =
+                    baseTrades.find((t) => t.toLowerCase() === currentVal.trim().toLowerCase()) ??
+                    currentVal;
+                  const tradeOptions =
+                    matchedTrade && !baseTrades.includes(matchedTrade)
+                      ? [...baseTrades, matchedTrade]
+                      : baseTrades;
+
+                  const commitCustomTrade = async () => {
+                    const trimmed = customTradeDraft.trim();
+                    if (!trimmed) return;
+                    const existing = baseTrades.find(
+                      (t) => t.toLowerCase() === trimmed.toLowerCase(),
+                    );
+                    const finalTrade = existing ?? trimmed;
+                    if (!existing && onSaveSettings) {
+                      await onSaveSettings({
+                        ...settings,
+                        trades: [...baseTrades, finalTrade],
+                      });
+                      onNotify('success', `Added "${finalTrade}" to Trade list.`);
+                    }
+                    setEditing({ ...editing, trade: finalTrade });
+                    setAddingCustomTrade(false);
+                    setCustomTradeDraft('');
+                  };
+
+                  return addingCustomTrade ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={customTradeDraft}
+                        onChange={(e) => setCustomTradeDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitCustomTrade();
+                          } else if (e.key === 'Escape') {
+                            setAddingCustomTrade(false);
+                            setCustomTradeDraft('');
+                          }
+                        }}
+                        placeholder="Custom trade..."
+                        className="flex-1 min-w-0 px-3 py-2 bg-[#111C31] text-white border border-emerald-500/70 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void commitCustomTrade()}
+                        className="px-2.5 py-2 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 shrink-0"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingCustomTrade(false);
+                          setCustomTradeDraft('');
+                        }}
+                        className="px-2 py-2 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white shrink-0"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={matchedTrade}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setAddingCustomTrade(true);
+                          setCustomTradeDraft('');
+                        } else {
+                          setEditing({ ...editing, trade: e.target.value });
+                        }
+                      }}
+                      className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
+                    >
+                      <option value="">Select trade...</option>
+                      {tradeOptions.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                      <option value="__custom__">+ Custom...</option>
+                    </select>
+                  );
+                })()}
               </div>
             </div>
 

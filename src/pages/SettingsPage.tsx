@@ -17,10 +17,11 @@ import {
   Sun,
   Trash2,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { DEFAULT_BAF_RANKS } from '../data/seedData';
+import { DEFAULT_BAF_RANKS, DEFAULT_BAF_TRADES } from '../data/seedData';
 import { OfficeMateBackupPayload } from '../services/storage';
 import {
   AnimationPace,
@@ -36,6 +37,7 @@ type SettingsSectionId =
   | 'theme'
   | 'unit'
   | 'ranks'
+  | 'trades'
   | 'signers'
   | 'security'
   | 'backup';
@@ -128,6 +130,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
   const [form, setForm] = useState<AppSettings>({ ...settings });
   const [newRank, setNewRank] = useState('');
+  const [newTrade, setNewTrade] = useState('');
   const [editingSigner, setEditingSigner] = useState<Signer | null>(null);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,9 +150,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   }, [activeSection]);
 
   const openSection = (id: SettingsSectionId) => {
-    setForm({ ...settings });
+    setForm({ ...settings, trades: settings.trades?.length ? settings.trades : [...DEFAULT_BAF_TRADES] });
     setEditingSigner(null);
     setNewRank('');
+    setNewTrade('');
     setActiveSection(id);
   };
 
@@ -157,6 +161,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setActiveSection(null);
     setEditingSigner(null);
     setNewRank('');
+    setNewTrade('');
   };
 
   const currentThemeMode: ThemeMode = form.themeMode ?? settings.themeMode ?? 'system';
@@ -197,6 +202,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     closeSection();
   };
 
+  const handleSaveTrades = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSaveSettings(form);
+    onNotify('success', 'Trade dropdown list updated.');
+    closeSection();
+  };
+
   const handleSaveSecurity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (form.pinEnabled && form.pinCode.trim().length < 4) {
@@ -223,6 +235,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
     setForm((p) => ({ ...p, ranks: [...p.ranks, trimmed] }));
     setNewRank('');
+  };
+
+  const handleAddTrade = () => {
+    const trimmed = newTrade.trim();
+    if (!trimmed) return;
+    const currentTrades = form.trades?.length ? form.trades : DEFAULT_BAF_TRADES;
+    if (currentTrades.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+      onNotify('info', 'Trade already exists in the list.');
+      return;
+    }
+    setForm((p) => ({ ...p, trades: [...currentTrades, trimmed] }));
+    setNewTrade('');
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -286,6 +310,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       description: 'Add, remove, or restore standard BAF ranks shown across forms.',
       statusText: `${settings.ranks.length} configured ranks`,
       icon: Award,
+    },
+    {
+      id: 'trades',
+      title: 'Trade Dropdown List',
+      description: 'Manage BAF trades and custom trades added from document forms.',
+      statusText: `${(settings.trades?.length ? settings.trades : DEFAULT_BAF_TRADES).length} configured trades`,
+      icon: Wrench,
     },
     {
       id: 'signers',
@@ -731,6 +762,99 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       >
                         <Save className="w-4 h-4" />
                         <span>Save Rank List</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+
+                {/* 3b. Trade Dropdown List */}
+                {activeSection === 'trades' ? (
+                  <form onSubmit={handleSaveTrades} className="space-y-5">
+                    {(() => {
+                      const activeTrades = form.trades?.length ? form.trades : DEFAULT_BAF_TRADES;
+                      return (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Active Trades ({activeTrades.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm({ ...form, trades: [...DEFAULT_BAF_TRADES] })
+                              }
+                              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Reset to BAF defaults</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 p-3.5 rounded-xl bg-[#091220] border border-slate-800 max-h-56 overflow-y-auto">
+                            {activeTrades.map((t) => (
+                              <span
+                                key={t}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-[#111C31] text-slate-100 rounded-md border border-slate-700"
+                              >
+                                <span>{t}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm({
+                                      ...form,
+                                      trades: activeTrades.filter((x) => x !== t),
+                                    })
+                                  }
+                                  className="text-slate-400 hover:text-red-400 leading-none"
+                                  aria-label={`Remove ${t}`}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newTrade}
+                              onChange={(e) => setNewTrade(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddTrade();
+                                }
+                              }}
+                              placeholder="Add new trade (e.g. MT Fitt)"
+                              className="flex-1 px-3 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddTrade}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-100 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
+
+                    <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-2.5">
+                      <button
+                        type="button"
+                        onClick={closeSection}
+                        className="px-4 py-2 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>Save Trade List</span>
                       </button>
                     </div>
                   </form>

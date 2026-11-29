@@ -1,23 +1,27 @@
 import { AppSettings, Person, Signer, Template } from '../types/models';
 
 export const DEFAULT_BAF_RANKS: string[] = [
-  'AC2',
-  'AC1',
-  'LAC',
-  'Cpl',
-  'Sgt',
-  'FSgt',
-  'WO',
-  'SWO',
   'MWO',
-  'Plt Off',
-  'Fg Off',
-  'Flt Lt',
-  'Sqn Ldr',
-  'Wg Cdr',
-  'Gp Capt',
-  'Air Cdre',
-  'AVM',
+  'SWO',
+  'WO',
+  'SGT',
+  'CPL',
+  'LAC',
+  'AC-1',
+  'AC-2',
+];
+
+export const DEFAULT_BAF_TRADES: string[] = [
+  'Afr Fitt',
+  'Eng Fitt',
+  'E&I Fitt',
+  'Radio Fitt',
+  'Armt Fitt',
+  'GS',
+  'Log Asst',
+  'Sec Asst (GD)',
+  'Sec Asst (Accts)',
+  'Admin Asst',
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -27,6 +31,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultFont: 'Arial',
   defaultFontSize: 12,
   ranks: DEFAULT_BAF_RANKS,
+  trades: DEFAULT_BAF_TRADES,
   pinEnabled: false,
   pinCode: '',
   backupReminderDays: 7,
@@ -1365,13 +1370,13 @@ export const INITIAL_TEMPLATES: Template[] = [
   },
   {
     id: 'tpl-ration-cert',
-    name: 'Ration Certificate',
+    name: 'Ration Certificate (Self / Family)',
     category: 'Certificate',
     description:
       'Monthly Ration Certificate with self/family/self & family selection, strength breakdown boxes, batman count, and signature block.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-25T21:30:00.000Z',
+    updatedAt: '2026-11-28T22:45:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1439,12 +1444,79 @@ export const INITIAL_TEMPLATES: Template[] = [
     </tr>
   </tbody>
 </table>
-<p style="margin: 0 0 22px 0;">Batman : {{batman_cnt}}</p>
+<p data-jco-only="1" style="margin: 0 0 22px 0;">Batman : {{batman_cnt}}</p>
 <table class="om-layout-table" style="width: 100%; margin: 0;">
   <tbody>
     <tr>
       <td style="width: 68%;"></td>
       <td style="width: 32%; text-align: left; line-height: 1.35;">Signature<br>{{signer_type | strike_opts:Self|OIC|WOIC|UWO}}<br>{{signer_mobile}}</td>
+    </tr>
+  </tbody>
+</table>`,
+  },
+  {
+    id: 'tpl-ration-cert-leave',
+    name: 'Ration Certificate (Leave)',
+    category: 'Certificate',
+    description:
+      'Leave Certificate for Ration (BAF ZHR) with Annual/Recreation/Sick leave strike-out options, date line, and JCOIC Orderly Room authority block.',
+    isBuiltIn: true,
+    createdAt: '2026-11-28T22:35:00.000Z',
+    updatedAt: '2026-11-28T22:50:00.000Z',
+    pageSettings: {
+      size: 'A4',
+      margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
+      fontFamily: 'Arial',
+      fontSize: 12,
+      lineHeight: 1.45,
+      headerText: '',
+      footerText: '',
+      showSignatureBlock: false,
+      showCountersigned: false,
+    },
+    fields: [
+      { id: 'frcl-bd', key: 'bd_no', label: 'BD / No', type: 'person', personProperty: 'bd_no', required: true, defaultValue: '', validation: { kind: 'bd_no' } },
+      { id: 'frcl-rank', key: 'rank', label: 'Rank', type: 'rank', personProperty: 'rank', required: true, defaultValue: '' },
+      { id: 'frcl-name', key: 'name', label: 'Full Name', type: 'person', personProperty: 'name', required: true, defaultValue: '' },
+      { id: 'frcl-trade', key: 'trade', label: 'Trade', type: 'person', personProperty: 'trade', required: true, defaultValue: '' },
+      { id: 'frcl-from', key: 'leave_from', label: 'From Date', type: 'date', required: false, defaultValue: '' },
+      {
+        id: 'frcl-to',
+        key: 'leave_to',
+        label: 'To Date',
+        type: 'date',
+        required: false,
+        defaultValue: '',
+        validation: { kind: 'after_field', afterFieldKey: 'leave_from' },
+      },
+      { id: 'frcl-days', key: 'total_days', label: 'Total Days', type: 'text', required: false, defaultValue: '' },
+      {
+        id: 'frcl-ltype',
+        key: 'leave_type',
+        label: 'Leave Type',
+        type: 'select',
+        options: ['Annual', 'Recreation', 'Sick'],
+        required: false,
+        defaultValue: '',
+      },
+      { id: 'frcl-date', key: 'cert_date', label: 'Date', type: 'date', required: false, defaultValue: '' },
+      { id: 'frcl-base', key: 'cert_base', label: 'Base Header', type: 'text', required: false, defaultValue: 'BAF ZHR' },
+      { id: 'frcl-aname', key: 'auth_name', label: 'Authority Name', type: 'text', required: false, defaultValue: 'MD SHAHINUZZAMAN' },
+      { id: 'frcl-arank', key: 'auth_rank', label: 'Authority Rank', type: 'text', required: false, defaultValue: 'WO' },
+      { id: 'frcl-adesig', key: 'auth_designation', label: 'Appointment', type: 'text', required: false, defaultValue: 'JCOIC Orderly Room' },
+      { id: 'frcl-aunit', key: 'auth_unit', label: 'Unit', type: 'text', required: false, defaultValue: '155 UASU BAF' },
+    ],
+    bodyHtml: `<p style="text-align: center; margin: 0 0 24px 0; line-height: 1.35;">LEAVE CERTIFICATE FOR RATION<br>({{cert_base}})</p>
+<p style="text-align: left; margin: 0 0 58px 0; line-height: 1.55;">BD/<span class="om-line-fill om-w-sm"><strong>{{bd_no}}</strong></span> Rank<span class="om-line-fill om-w-xs"><strong>{{rank}}</strong></span> Name<span class="om-line-fill om-w-lg"><strong>{{name}}</strong></span> Trade<span class="om-line-fill om-w-md"><strong>{{trade}}</strong></span> From<span class="om-line-fill om-w-md"><strong>{{leave_from}}</strong></span> To<span class="om-line-fill om-w-md"><strong>{{leave_to}}</strong></span> Total <span class="om-line-fill om-w-xs"><strong>{{total_days}}</strong></span> days {{leave_type | strike_opts_spaced:Annual|Recreation|Sick}} leave is granted.</p>
+<table class="om-layout-table" style="width: 100%; margin: 0;">
+  <tbody>
+    <tr>
+      <td style="width: 44%; text-align: left; vertical-align: bottom; padding-bottom: 4px;">Date <span class="om-line-fill om-w-lg" style="min-width: 145px;"><strong>{{cert_date}}</strong></span></td>
+      <td style="width: 56%; text-align: right; vertical-align: top;">
+        <div class="om-right-stamp" style="display: inline-block; text-align: left;">
+          <p style="text-align: left; margin: 0; line-height: 1.38;"><strong>{{auth_name | upper}}</strong><br>{{auth_rank}}<br>{{auth_designation}}<br>{{auth_unit}}</p>
+        </div>
+      </td>
     </tr>
   </tbody>
 </table>`,

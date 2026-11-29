@@ -952,6 +952,45 @@ function htmlToDocxChildren(
               cellChildren.push(
                 buildDocxDottedRowParagraph(child as HTMLElement, usableCellTwips, cellStyle),
               );
+            } else if ((child as HTMLElement).classList.contains('om-right-stamp')) {
+              const stampDiv = child as HTMLElement;
+              const innerParas = Array.from(stampDiv.children).filter(
+                (c) => c.tagName.toLowerCase() === 'p' || c.tagName.toLowerCase() === 'div',
+              ) as HTMLElement[];
+              const targetParas = innerParas.length > 0 ? innerParas : [stampDiv];
+              const stampPt = (cellStyle.fontSizeHalfPt || 24) / 2;
+              let maxStampTwips = 0;
+              for (const sp of targetParas) {
+                const lineNodes = sp.querySelectorAll('strong, b');
+                const boldText =
+                  lineNodes.length > 0
+                    ? Array.from(lineNodes)
+                        .map((n) => n.textContent || '')
+                        .join(' ')
+                    : '';
+                for (const line of splitElementLines(sp)) {
+                  const isBoldLine = Boolean(boldText && boldText.includes(line));
+                  maxStampTwips = Math.max(
+                    maxStampTwips,
+                    measureTextWidthTwips(line, cellStyle.fontFamily, stampPt, isBoldLine),
+                  );
+                }
+              }
+              const stampLeftIndent = Math.max(
+                0,
+                cellTwipsEst - (maxStampTwips > 0 ? maxStampTwips + 40 : 2200),
+              );
+              for (const sp of targetParas) {
+                const spRuns = collectTextRuns(sp, cellStyle);
+                cellChildren.push(
+                  new Paragraph({
+                    alignment: AlignmentType.LEFT,
+                    indent: stampLeftIndent > 0 ? { left: stampLeftIndent } : undefined,
+                    spacing: { before: 0, after: 0, line: tableLineSpacing },
+                    children: spRuns.length > 0 ? spRuns : [new TextRun('')],
+                  }),
+                );
+              }
             } else {
               const pHtml = child as HTMLElement;
               const pStyle: InlineRunStyle = { ...cellStyle, bold: isTh || cellStyle.bold };
@@ -1041,18 +1080,20 @@ function htmlToDocxChildren(
           cellChildren.push(new Paragraph(''));
         }
 
+        const isCertBox = isBoxCell && htmlCell.classList.contains('om-cert-box');
         const resolvedVerticalAlign = isLayoutTable
-          ? htmlCell.style.verticalAlign === 'middle' || isBoxCell
-            ? VerticalAlign.CENTER
-            : htmlCell.style.verticalAlign === 'bottom'
-              ? VerticalAlign.BOTTOM
-              : htmlCell.style.verticalAlign === 'top' || isTopCell
-                ? VerticalAlign.TOP
+          ? htmlCell.style.verticalAlign === 'top' || isTopCell || isCertBox
+            ? VerticalAlign.TOP
+            : htmlCell.style.verticalAlign === 'middle' || isBoxCell
+              ? VerticalAlign.CENTER
+              : htmlCell.style.verticalAlign === 'bottom'
+                ? VerticalAlign.BOTTOM
                 : VerticalAlign.BOTTOM
           : hasSigCell || htmlCell.style.verticalAlign === 'bottom'
             ? VerticalAlign.BOTTOM
             : undefined;
 
+        const hasRightStamp = Boolean(htmlCell.querySelector(':scope > .om-right-stamp'));
         return new TableCell({
           width: pctMatch
             ? { size: Number(pctMatch[1]), type: WidthType.PERCENTAGE }
@@ -1063,8 +1104,10 @@ function htmlToDocxChildren(
           verticalAlign: resolvedVerticalAlign,
           borders: cellBorders,
           margins: isLayoutTable
-            ? isBoxCell
-              ? { top: 45, bottom: 45, left: 60, right: 60 }
+            ? isCertBox
+              ? { top: 100, bottom: 100, left: 160, right: 160 }
+              : isBoxCell
+                ? { top: 45, bottom: 45, left: 60, right: 60 }
               : isGapCell || isInside10096
                 ? {
                     top: 0,
@@ -1076,7 +1119,7 @@ function htmlToDocxChildren(
                     top: isTopCell ? 20 : 70,
                     bottom: 25,
                     left: padLeftPx > 0 ? Math.round(padLeftPx * 15) : isLineCell ? 40 : 0,
-                    right: padRightPx > 0 ? Math.round(padRightPx * 15) : isLineCell ? 40 : 60,
+                    right: hasRightStamp ? 0 : padRightPx > 0 ? Math.round(padRightPx * 15) : isLineCell ? 40 : 60,
                   }
             : hasSigCell
               ? { top: 15, bottom: 0, left: isStrictly10096 ? 45 : 60, right: isStrictly10096 ? 45 : 60 }

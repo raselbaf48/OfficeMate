@@ -585,6 +585,7 @@ export default function App() {
               exportTriggerRef={exportTriggerRef}
               onExportingChange={setExportingKind}
               onSaveToHistory={handleSaveDocumentToHistory}
+              onSaveSettings={handleSaveSettings}
               onNotify={notify}
             />
           ) : null}
@@ -596,6 +597,7 @@ export default function App() {
               onSavePerson={handleSavePerson}
               onBulkImport={handleBulkImportPeople}
               onDeletePerson={handleDeletePerson}
+              onSaveSettings={handleSaveSettings}
               onNotify={notify}
             />
           ) : null}
