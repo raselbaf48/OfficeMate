@@ -325,10 +325,7 @@ function collectTextRuns(node: Node, style: InlineRunStyle): TextRun[] {
     const insideLineCell = Boolean(el.closest('.om-line-cell, .om-sig-line'));
     const insideBlankSlot = Boolean(el.parentElement?.closest('.om-blank-slot, .om-line-fill'));
     if (!insideLineCell && !insideBlankSlot) {
-      const isDotted =
-        (el.classList.contains('om-line-fill') && !el.classList.contains('om-solid')) ||
-        el.style.borderBottom.includes('dotted');
-      const lineUnderline = isDotted ? UnderlineType.DOTTED : UnderlineType.SINGLE;
+      const lineUnderline = UnderlineType.DOTTED;
       const cleanText = (el.textContent || '').replace(/\u00A0/g, ' ').trim();
       if (!cleanText) {
         const blankCount = el.classList.contains('om-w-xl')
@@ -457,6 +454,7 @@ function htmlToDocxChildren(
           flexWeight: number;
           isGap: boolean;
           isSolid: boolean;
+          isBold: boolean;
         };
 
     const segments: Segment[] = rowChildren.map((child, idx) => {
@@ -464,6 +462,7 @@ function htmlToDocxChildren(
       if (child.classList.contains('om-295-dot')) {
         const isGap = child.classList.contains('om-295-dot-gap');
         const isSolid = child.classList.contains('om-295-solid');
+        const isBold = Boolean(child.querySelector('strong, b'));
         let fixedTwips: number | null = null;
         let flexWeight = 1;
         if (child.classList.contains('om-295-dot-yr')) fixedTwips = 260;
@@ -471,7 +470,7 @@ function htmlToDocxChildren(
         else if (child.classList.contains('om-295-dot-sm')) fixedTwips = 820;
         else if (child.classList.contains('om-295-dot-md')) flexWeight = 0.65;
         else if (isGap) flexWeight = 0.45;
-        return { kind: 'dot', text, fixedTwips, flexWeight, isGap, isSolid };
+        return { kind: 'dot', text, fixedTwips, flexWeight, isGap, isSolid, isBold };
       }
       const nextChild = idx + 1 < rowChildren.length ? rowChildren[idx + 1] : null;
       const nextIsDot = Boolean(nextChild && nextChild.classList.contains('om-295-dot'));
@@ -547,7 +546,7 @@ function htmlToDocxChildren(
         return;
       }
 
-      const lineUnderline = seg.isSolid ? UnderlineType.SINGLE : UnderlineType.DOTTED;
+      const lineUnderline = UnderlineType.DOTTED;
 
       if (!seg.text) {
         tabStops.push({
@@ -564,11 +563,12 @@ function htmlToDocxChildren(
           }),
         );
       } else {
+        const segBold = Boolean(activeStyle.bold || seg.isBold);
         const valTwips = measureTextWidthTwips(
           seg.text,
           activeStyle.fontFamily,
           ptSize,
-          activeStyle.bold,
+          segBold,
         );
         const actualSlotW = Math.max(200, slotEnd - cursor);
         if (valTwips + 180 <= actualSlotW) {
@@ -589,6 +589,7 @@ function htmlToDocxChildren(
           runs.push(
             ...createScriptAwareTextRuns(seg.text, {
               ...activeStyle,
+              bold: segBold,
               underline: true,
               underlineType: lineUnderline,
             }),
@@ -610,6 +611,7 @@ function htmlToDocxChildren(
           runs.push(
             ...createScriptAwareTextRuns(seg.text, {
               ...activeStyle,
+              bold: segBold,
               underline: true,
               underlineType: lineUnderline,
             }),
@@ -662,6 +664,7 @@ function htmlToDocxChildren(
     const isStrictly10096 = Boolean(tableEl.closest('.om-10096-page1'));
     const tableLineSpacing = isStrictly10096 ? Math.min(lineSpacing, 252) : lineSpacing;
     const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+    const dottedBorder = { style: BorderStyle.DOTTED, size: 4, color: '000000' };
     const solidBorder = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
     const heavySolidBorder = { style: BorderStyle.SINGLE, size: 18, color: '000000' };
     const doubleBorder = { style: BorderStyle.DOUBLE, size: 6, color: '000000' };
@@ -703,7 +706,7 @@ function htmlToDocxChildren(
             ? { top: boxBorder, bottom: boxBorder, left: boxBorder, right: boxBorder }
             : {
                 top: noBorder,
-                bottom: isLineCell ? solidBorder : noBorder,
+                bottom: isLineCell ? dottedBorder : noBorder,
                 left: noBorder,
                 right: hasRightDouble ? doubleBorder : hasRightSolid ? solidBorder : noBorder,
               }
@@ -861,7 +864,9 @@ function htmlToDocxChildren(
 
           const sigParagraphs = sigRows.map((rowEl) => {
             const labelText = (rowEl.querySelector('.om-sig-label')?.textContent || '').trim();
-            const valueText = (rowEl.querySelector('.om-sig-line')?.textContent || '')
+            const sigLineEl = rowEl.querySelector('.om-sig-line');
+            const isSigBold = Boolean(sigLineEl?.querySelector('strong, b'));
+            const valueText = (sigLineEl?.textContent || '')
               .replace(/\u00A0/g, ' ')
               .trim();
 
@@ -875,7 +880,7 @@ function htmlToDocxChildren(
                 text: '\t',
                 font: cellStyle.fontFamily,
                 size: cellStyle.fontSizeHalfPt,
-                underline: { type: UnderlineType.SINGLE },
+                underline: { type: UnderlineType.DOTTED },
                 color: '000000',
               }),
             ];
@@ -884,7 +889,9 @@ function htmlToDocxChildren(
               rowRuns.push(
                 ...createScriptAwareTextRuns(valueText, {
                   ...cellStyle,
+                  bold: Boolean(cellStyle.bold || isSigBold),
                   underline: true,
+                  underlineType: UnderlineType.DOTTED,
                 }),
               );
             }
@@ -894,7 +901,7 @@ function htmlToDocxChildren(
                 text: '\t',
                 font: cellStyle.fontFamily,
                 size: cellStyle.fontSizeHalfPt,
-                underline: { type: UnderlineType.SINGLE },
+                underline: { type: UnderlineType.DOTTED },
                 color: '000000',
               }),
             );
@@ -1216,14 +1223,16 @@ function htmlToDocxChildren(
 
         const rowSpecs = sigRows.map((rowEl) => {
           const labelText = (rowEl.querySelector('.om-sig-label')?.textContent || '').trim();
-          const valueText = (rowEl.querySelector('.om-sig-line')?.textContent || '')
+          const sigLineEl = rowEl.querySelector('.om-sig-line');
+          const isSigBold = Boolean(sigLineEl?.querySelector('strong, b'));
+          const valueText = (sigLineEl?.textContent || '')
             .replace(/\u00A0/g, ' ')
             .trim();
           const labelTwips = Math.round(labelText.length * 115 + 150);
           const isBanglaValue = BENGALI_CHAR_TEST.test(valueText);
           const charTwips = isBanglaValue ? 130 : 115;
           const valueTwips = valueText ? Math.round(valueText.length * charTwips + 400) : 1450;
-          return { labelText, valueText, labelTwips, neededTwips: labelTwips + valueTwips };
+          return { labelText, valueText, isSigBold, labelTwips, neededTwips: labelTwips + valueTwips };
         });
 
         const blockTwips = Math.min(
@@ -1232,7 +1241,7 @@ function htmlToDocxChildren(
         );
         const spacerTwips = Math.max(0, printableTwips - blockTwips);
 
-        const sigParagraphs = rowSpecs.map(({ labelText, valueText, labelTwips }) => {
+        const sigParagraphs = rowSpecs.map(({ labelText, valueText, isSigBold, labelTwips }) => {
           const endPos = Math.max(labelTwips + 500, blockTwips - 20);
           const centerPos = Math.round(labelTwips + (endPos - labelTwips) / 2);
 
@@ -1242,7 +1251,7 @@ function htmlToDocxChildren(
               text: '\t',
               font: activeStyle.fontFamily,
               size: activeStyle.fontSizeHalfPt,
-              underline: { type: UnderlineType.SINGLE },
+              underline: { type: UnderlineType.DOTTED },
               color: '000000',
             }),
           ];
@@ -1251,7 +1260,9 @@ function htmlToDocxChildren(
             rowRuns.push(
               ...createScriptAwareTextRuns(valueText, {
                 ...activeStyle,
+                bold: Boolean(activeStyle.bold || isSigBold),
                 underline: true,
+                underlineType: UnderlineType.DOTTED,
               }),
             );
           }
@@ -1261,7 +1272,7 @@ function htmlToDocxChildren(
               text: '\t',
               font: activeStyle.fontFamily,
               size: activeStyle.fontSizeHalfPt,
-              underline: { type: UnderlineType.SINGLE },
+              underline: { type: UnderlineType.DOTTED },
               color: '000000',
             }),
           );

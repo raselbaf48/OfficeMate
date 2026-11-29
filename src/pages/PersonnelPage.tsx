@@ -15,6 +15,10 @@ import {
   exportPersonnelToCsv,
   parseSpreadsheetPasteOrCsv,
 } from '../utils/exporters';
+import {
+  filterEnglishOnlyInput,
+  filterNumericOnlyInput,
+} from '../utils/bengaliPhonetic';
 
 interface PersonnelPageProps {
   personnel: Person[];
@@ -285,9 +289,12 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   required
                   value={editing.bd_no}
-                  onChange={(e) => setEditing({ ...editing, bd_no: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, bd_no: filterNumericOnlyInput(e.target.value, 'en') })
+                  }
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg font-mono"
                 />
               </div>
@@ -317,7 +324,9 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 type="text"
                 required
                 value={editing.name}
-                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                onChange={(e) =>
+                  setEditing({ ...editing, name: filterEnglishOnlyInput(e.target.value) })
+                }
                 className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
               />
             </div>
@@ -330,7 +339,9 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 <input
                   type="text"
                   value={editing.unit}
-                  onChange={(e) => setEditing({ ...editing, unit: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, unit: filterEnglishOnlyInput(e.target.value) })
+                  }
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
                 />
               </div>
@@ -374,7 +385,9 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                         type="text"
                         autoFocus
                         value={customTradeDraft}
-                        onChange={(e) => setCustomTradeDraft(e.target.value)}
+                        onChange={(e) =>
+                          setCustomTradeDraft(filterEnglishOnlyInput(e.target.value))
+                        }
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
@@ -438,8 +451,14 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={editing.phone ?? ''}
-                  onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      phone: filterNumericOnlyInput(e.target.value, 'en'),
+                    })
+                  }
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
                 />
               </div>
@@ -450,7 +469,9 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 <input
                   type="text"
                   value={editing.notes ?? ''}
-                  onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, notes: filterEnglishOnlyInput(e.target.value) })
+                  }
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
                 />
               </div>

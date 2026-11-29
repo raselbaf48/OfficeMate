@@ -401,7 +401,7 @@ body::-webkit-scrollbar {
 }
 
 .a4-paper table.om-layout-table td.om-line-cell {
-  border-bottom: 1px solid #000000 !important;
+  border-bottom: 1px dotted #000000 !important;
   text-align: center;
   padding: 6px 6px 2px 6px;
 }
@@ -435,7 +435,7 @@ body::-webkit-scrollbar {
 .a4-paper .om-blank-slot {
   display: inline-block;
   min-width: 85px;
-  border-bottom: 1px solid #000000;
+  border-bottom: 1px dotted #000000;
   text-align: center;
   padding: 0 2ch 1px 2ch;
   margin: 0 2px;
@@ -453,7 +453,7 @@ body::-webkit-scrollbar {
 }
 
 .a4-paper .om-line-fill.om-solid {
-  border-bottom: 1px solid #000000;
+  border-bottom: 1px dotted #000000;
 }
 
 .a4-paper .om-w-xs { min-width: 32px; }
@@ -515,7 +515,7 @@ body::-webkit-scrollbar {
 }
 
 .a4-paper .om-295-dot.om-295-solid {
-  border-bottom: 1px solid #000000;
+  border-bottom: 1px dotted #000000;
 }
 
 .a4-paper .om-295-dot-xs {
@@ -920,7 +920,7 @@ body::-webkit-scrollbar {
 
 .a4-paper .om-sig-line {
   flex: 1 1 auto;
-  border-bottom: 1px solid #000000;
+  border-bottom: 1px dotted #000000;
   text-align: center;
   padding: 0 1.2ch 1px 1.2ch;
   line-height: 1.15;

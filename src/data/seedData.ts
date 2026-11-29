@@ -133,7 +133,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Undertaking Certificate for Grant of Recreation Allowance as per JSI-8/80.',
     isBuiltIn: true,
     createdAt: '2026-10-01T09:00:00.000Z',
-    updatedAt: '2026-11-25T12:00:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -272,8 +272,8 @@ export const INITIAL_TEMPLATES: Template[] = [
 <div class="om-sig-align-right">
   <div class="om-sig-block">
     <div class="om-sig-row"><span class="om-sig-label">Sign</span><span class="om-sig-line">&nbsp;</span></div>
-    <div class="om-sig-row"><span class="om-sig-label">BD No</span><span class="om-sig-line">{{bd_no}}</span></div>
-    <div class="om-sig-row"><span class="om-sig-label">Rank</span><span class="om-sig-line">{{rank}}</span></div>
+    <div class="om-sig-row"><span class="om-sig-label">BD No</span><span class="om-sig-line om-sig-sub">{{bd_no}}</span></div>
+    <div class="om-sig-row"><span class="om-sig-label">Rank</span><span class="om-sig-line om-sig-sub">{{rank}}</span></div>
     <div class="om-sig-row"><span class="om-sig-label">Name</span><span class="om-sig-line">{{name}}</span></div>
   </div>
 </div>
@@ -286,10 +286,10 @@ export const INITIAL_TEMPLATES: Template[] = [
 <div class="om-sig-align-left">
   <div class="om-sig-block">
     <div class="om-sig-row"><span class="om-sig-label">Sign</span><span class="om-sig-line">&nbsp;</span></div>
-    <div class="om-sig-row"><span class="om-sig-label">BD No</span><span class="om-sig-line">{{clerk_bd_no}}</span></div>
-    <div class="om-sig-row"><span class="om-sig-label">Rank</span><span class="om-sig-line">{{clerk_rank}}</span></div>
+    <div class="om-sig-row"><span class="om-sig-label">BD No</span><span class="om-sig-line om-sig-sub">{{clerk_bd_no}}</span></div>
+    <div class="om-sig-row"><span class="om-sig-label">Rank</span><span class="om-sig-line om-sig-sub">{{clerk_rank}}</span></div>
     <div class="om-sig-row"><span class="om-sig-label">Name</span><span class="om-sig-line">{{clerk_name}}</span></div>
-    <div class="om-sig-row"><span class="om-sig-label">Base/Unit</span><span class="om-sig-line">{{unit}}</span></div>
+    <div class="om-sig-row"><span class="om-sig-label">Base/Unit</span><span class="om-sig-line om-sig-sub">{{unit}}</span></div>
   </div>
 </div>
 <p style="margin: 0; line-height: 1.0;"><br></p>
@@ -303,7 +303,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Bangla official statement (বিবৃতি) formatted in SutonnyMJ 14pt matching BAF layout.',
     isBuiltIn: true,
     createdAt: '2026-11-25T09:15:00.000Z',
-    updatedAt: '2026-11-28T23:10:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -455,7 +455,7 @@ export const INITIAL_TEMPLATES: Template[] = [
 <div class="om-st-item"><span class="om-st-num">২।</span><span class="om-st-text">{{statement_para2}}</span></div>
 <div class="om-st-right-wrap">
   <div class="om-st-right-block">
-    <p style="margin: 44px 0 0 0;"><strong>{{name_bn}}</strong><br>{{rank_bn}}</p>
+    <p style="margin: 44px 0 0 0;"><strong>{{name_bn}}</strong><br><span class="om-sig-sub">{{rank_bn}}</span></p>
   </div>
 </div>
 <p style="margin: 10px 0 0 0;">প্রতি</p>
@@ -745,7 +745,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Official 2-page Legal Bangla Leave Application form (বিএএফ ফরম-১০০৯৬) with reverse Address On Leave & Certificate.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2026-11-26T08:15:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'Legal',
       margins: { top: 12, right: 16, bottom: 10, left: 16 },
@@ -921,7 +921,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         </td>
         <td class="om-no-right" style="padding: 1px 2px 0 8px; vertical-align: bottom;">
           <div class="om-10096-sigcell">
-            <p style="margin: 24px 0 4px 0; padding-left: 132px; text-align: left;">{{name_bn}}<br>{{rank_bn}}</p>
+            <p style="margin: 24px 0 4px 0; padding-left: 132px; text-align: left;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}</span></p>
             <table class="om-layout-table om-10096-sigbot" style="width: 100%; margin: 0;"><tbody><tr><td style="width: 47%; text-align: left; vertical-align: bottom;">তারিখ {{application_date_bn}}</td><td class="om-sig-pr" style="width: 53%; text-align: left; padding-right: 26px; vertical-align: bottom;">আবেদনকারীর স্বাক্ষর</td></tr></tbody></table>
           </div>
         </td>
@@ -985,7 +985,7 @@ export const INITIAL_TEMPLATES: Template[] = [
   <p style="text-align: center; margin: 96px 0 16px 0;"><strong><u>CERTIFICATE</u></strong></p>
   <p style="text-align: center; margin: 0 0 14px 0;">I am certifying that I am not involved the u/m duties.</p>
   <p style="margin: 0 0 0 190px; line-height: 1.45;">{{cert_duties}}</p>
-  <p style="margin: 56px 0 0 385px; line-height: 1.35;">{{name_en}}<br>{{rank_en}}</p>
+  <p style="margin: 56px 0 0 385px; line-height: 1.35;">{{name_en}}<br><span class="om-sig-sub">{{rank_en}}</span></p>
 </div>`,
   },
   {
@@ -996,7 +996,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Bangla Temporary Duty certificate (প্রত্যয়ন পত্র - অস্থায়ী কর্তব্যের জন্য) with dry ration IV No, Camp I/C, OC, and Accounts MLR blocks.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2026-11-25T12:00:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1037,7 +1037,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         <td style="width: 45%; text-align: left;">
           <p style="margin: 0 0 2px 0;">স্বাক্ষরঃ <span class="om-line-fill om-w-md">&nbsp;</span></p>
           <p style="margin: 0 0 2px 0;">নামঃ <span class="om-line-fill om-w-md">{{name_bn}}</span></p>
-          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md">{{rank_bn}}</span></p>
+          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md om-sig-sub">{{rank_bn}}</span></p>
         </td>
       </tr>
     </tbody>
@@ -1050,7 +1050,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         <td style="width: 45%; text-align: left;">
           <p style="margin: 0 0 2px 0;">স্বাক্ষরঃ <span class="om-line-fill om-w-md">&nbsp;</span></p>
           <p style="margin: 0 0 2px 0;">নামঃ <span class="om-line-fill om-w-md">{{camp_ic_name_bn}}</span></p>
-          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md">{{camp_ic_rank_bn}}</span></p>
+          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md om-sig-sub">{{camp_ic_rank_bn}}</span></p>
         </td>
       </tr>
     </tbody>
@@ -1063,7 +1063,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         <td style="width: 45%; text-align: left;">
           <p style="margin: 0 0 2px 0;">স্বাক্ষরঃ <span class="om-line-fill om-w-md">&nbsp;</span></p>
           <p style="margin: 0 0 2px 0;">নামঃ <span class="om-line-fill om-w-md">{{co_name_bn}}</span></p>
-          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md">{{co_rank_bn}}</span></p>
+          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md om-sig-sub">{{co_rank_bn}}</span></p>
         </td>
       </tr>
     </tbody>
@@ -1077,7 +1077,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         <td style="width: 45%; text-align: left;">
           <p style="margin: 0 0 2px 0;">স্বাক্ষরঃ <span class="om-line-fill om-w-md">&nbsp;</span></p>
           <p style="margin: 0 0 2px 0;">নামঃ <span class="om-line-fill om-w-md">{{accounts_name_bn}}</span></p>
-          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md">{{accounts_rank_bn}}</span></p>
+          <p style="margin: 0;">পদবীঃ <span class="om-line-fill om-w-md om-sig-sub">{{accounts_rank_bn}}</span></p>
         </td>
       </tr>
     </tbody>
@@ -1092,7 +1092,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Bangla Application for Vehicle Pass (গাড়ীর পাশের জন্য আবেদন পত্র) in SutonnyMJ matching BAF Base Zahurul Haque format.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2026-11-25T12:00:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1142,10 +1142,10 @@ export const INITIAL_TEMPLATES: Template[] = [
         <td style="width: 48%; text-align: left;">
           <p style="margin: 0 0 2px 0;">স্বাক্ষর <span class="om-line-fill om-w-md">&nbsp;</span></p>
           <p style="margin: 0 0 2px 0;">নাম <span class="om-line-fill om-w-md">{{name_bn}}</span></p>
-          <p style="margin: 0 0 2px 0;">ঠিকানা- গ্রাম/মহল্লা <span class="om-line-fill om-w-sm">{{village_bn}}</span></p>
-          <p style="margin: 0 0 2px 0;">পোঃ <span class="om-line-fill om-w-sm">{{po_bn}}</span> থানাঃ <span class="om-line-fill om-w-sm">{{thana_bn}}</span></p>
-          <p style="margin: 0 0 2px 0;">জেলাঃ <span class="om-line-fill om-w-md">{{district_bn}}</span></p>
-          <p style="margin: 0;">মোবাইল নং <span class="om-line-fill om-w-md">{{mobile_bn}}</span></p>
+          <p class="om-sig-sub" style="margin: 0 0 2px 0;">ঠিকানা- গ্রাম/মহল্লা <span class="om-line-fill om-w-sm">{{village_bn}}</span></p>
+          <p class="om-sig-sub" style="margin: 0 0 2px 0;">পোঃ <span class="om-line-fill om-w-sm">{{po_bn}}</span> থানাঃ <span class="om-line-fill om-w-sm">{{thana_bn}}</span></p>
+          <p class="om-sig-sub" style="margin: 0 0 2px 0;">জেলাঃ <span class="om-line-fill om-w-md">{{district_bn}}</span></p>
+          <p class="om-sig-sub" style="margin: 0;">মোবাইল নং <span class="om-line-fill om-w-md">{{mobile_bn}}</span></p>
         </td>
       </tr>
     </tbody>
@@ -1183,7 +1183,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Application for Ration on Pre-Payment from Service Ration Stand BAF Base with family particulars table.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2026-11-26T00:00:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1304,7 +1304,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         <div class="om-sig-block" style="min-width: 155px; width: 100%;">
           <div class="om-sig-row"><span class="om-sig-label">Sign</span><span class="om-sig-line">&nbsp;</span></div>
           <div class="om-sig-row"><span class="om-sig-label">Name</span><span class="om-sig-line">{{name}}</span></div>
-          <div class="om-sig-row"><span class="om-sig-label">BD No</span><span class="om-sig-line">{{bd_no}}</span></div>
+          <div class="om-sig-row"><span class="om-sig-label">BD No</span><span class="om-sig-line om-sig-sub">{{bd_no}}</span></div>
         </div>
       </td>
     </tr>
@@ -1375,7 +1375,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Monthly Ration Certificate with self/family/self & family selection, strength breakdown boxes, batman count, and signature block.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-28T23:10:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1402,7 +1402,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         required: true,
         defaultValue: 'Family',
       },
-      { id: 'frcert-mon', key: 'month_label', label: 'For Month', type: 'text', required: true, defaultValue: 'Nov’26' },
+      { id: 'frcert-mon', key: 'month_label', label: 'For Month', type: 'text', required: true, defaultValue: 'Nov 26' },
       { id: 'frcert-self', key: 'cnt_self', label: 'Self', type: 'text', required: false, defaultValue: 'Nil' },
       { id: 'frcert-wife', key: 'cnt_wife', label: 'Wife', type: 'text', required: false, defaultValue: '01' },
       { id: 'frcert-o12', key: 'cnt_o12', label: 'Over 12', type: 'text', required: false, defaultValue: 'Nil' },
@@ -1443,14 +1443,22 @@ export const INITIAL_TEMPLATES: Template[] = [
     </tr>
   </tbody>
 </table>
-<p data-jco-only="1" style="margin: 0 0 8px 0;">Batman : {{batman_cnt}}</p>
+<table data-jco-only="1" class="om-layout-table" style="width: 100%; border-collapse: collapse; margin: 0 0 8px 0;">
+  <tbody>
+    <tr>
+      <td class="om-strength-lbl" style="width: 11%;">Batman :</td>
+      <td class="om-box-cell" style="width: 8%;">{{batman_cnt}}</td>
+      <td class="om-gap-cell" style="width: 81%;"></td>
+    </tr>
+  </tbody>
+</table>
 <table class="om-layout-table" style="width: 100%; margin: 0;">
   <tbody>
     <tr>
       <td style="width: 48%;"></td>
       <td style="width: 52%; text-align: right; vertical-align: top;">
         <div class="om-right-stamp" style="display: inline-block; text-align: left;">
-          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;">Signature<br>{{signer_type | strike_opts:Self|OIC|WOIC|UWO}}<br>{{signer_mobile}}</p>
+          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;">Signature<br><span class="om-sig-sub">{{signer_type | strike_opts:Self|OIC|WOIC|UWO}}<br>{{signer_mobile}}</span></p>
         </div>
       </td>
     </tr>
@@ -1465,7 +1473,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Leave Certificate for Ration (BAF ZHR) with Annual/Recreation/Sick leave strike-out options, date line, and JCOIC Orderly Room authority block.',
     isBuiltIn: true,
     createdAt: '2026-11-28T22:35:00.000Z',
-    updatedAt: '2026-11-28T23:10:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1517,7 +1525,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       <td style="width: 44%; text-align: left; vertical-align: bottom; padding-bottom: 4px;">Date <span class="om-line-fill om-w-lg" style="min-width: 145px;"><strong>{{cert_date}}</strong></span></td>
       <td style="width: 56%; text-align: right; vertical-align: top;">
         <div class="om-right-stamp" style="display: inline-block; text-align: left;">
-          <p style="text-align: left; margin: 0; line-height: 1.38;"><strong>{{auth_name | upper}}</strong><br>{{auth_rank}}<br>{{auth_designation}}<br>{{auth_unit}}</p>
+          <p style="text-align: left; margin: 0; line-height: 1.38;"><strong>{{auth_name | upper}}</strong><br><span class="om-sig-sub">{{auth_rank}}<br>{{auth_designation}}<br>{{auth_unit}}</span></p>
         </div>
       </td>
     </tr>
@@ -1532,7 +1540,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Ration Authorization Chit authorizing a representative to draw monthly ration with applicant signature and countersign.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-28T23:10:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1560,7 +1568,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         required: true,
         defaultValue: 'Myself & Family',
       },
-      { id: 'fachit-mon', key: 'month_label', label: 'For Month', type: 'text', required: true, defaultValue: 'Nov’26' },
+      { id: 'fachit-mon', key: 'month_label', label: 'For Month', type: 'text', required: true, defaultValue: 'Nov 26' },
     ],
     bodyHtml: `<p style="text-align: center; margin: 0 0 18px 0;"><strong><u>AUTHORIZATION CHIT</u></strong></p>
 <p style="text-align: justify; margin: 0 0 16px 0;">I am BD/ <span class="om-line-fill om-solid om-w-sm"><strong>{{bd_no}}</strong></span> Rank: <span class="om-line-fill om-solid om-w-xs"><strong>{{rank}}</strong></span> Name: <span class="om-line-fill om-solid om-w-md"><strong>{{name}}</strong></span> Trade: <span class="om-line-fill om-solid om-w-md"><strong>{{trade}}</strong></span>, {{unit}} give this state that, <span class="om-line-fill om-solid om-w-xl">{{authorized_person}}</span>, he is authorized to draw {{ration_for | strike_opts_spaced:myself|family|myself & family}} ration for the month of <span class="om-line-fill om-solid om-w-sm"><strong>{{month_label}}</strong></span>.</p>
@@ -1570,7 +1578,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       <td style="width: 48%;"></td>
       <td style="width: 52%; text-align: right; vertical-align: top;">
         <div class="om-right-stamp" style="display: inline-block; text-align: left;">
-          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;"><strong>{{name | upper}}</strong><br>{{rank}}<br>BD/{{bd_no}}</p>
+          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;"><strong>{{name | upper}}</strong><br><span class="om-sig-sub">{{rank}}<br>BD/{{bd_no}}</span></p>
         </div>
       </td>
     </tr>
@@ -1586,7 +1594,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Certificate declaring no gas facilities in residence for fuel ration entitlement with residential address and countersign.',
     isBuiltIn: true,
     createdAt: '2026-11-25T21:30:00.000Z',
-    updatedAt: '2026-11-28T23:10:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 },
@@ -1631,7 +1639,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       <td style="width: 48%;"></td>
       <td style="width: 52%; text-align: right; vertical-align: top;">
         <div class="om-right-stamp" style="display: inline-block; text-align: left;">
-          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;"><strong>{{name | upper}}</strong><br>{{rank}}<br>BD/{{bd_no}}<br>{{trade}}<br>{{unit}}</p>
+          <p style="text-align: left; margin: 48px 0 0 0; line-height: 1.35;"><strong>{{name | upper}}</strong><br><span class="om-sig-sub">{{rank}}<br>BD/{{bd_no}}<br>{{trade}}<br>{{unit}}</span></p>
         </div>
       </td>
     </tr>
@@ -1647,7 +1655,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'General Application – Airmen (BAF F-10097) formatted for temporary self-arranged Living Out with family.',
     isBuiltIn: true,
     createdAt: '2026-11-26T04:00:00.000Z',
-    updatedAt: '2026-11-26T04:50:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 15, right: 18, bottom: 14, left: 18 },
@@ -1743,7 +1751,7 @@ export const INITIAL_TEMPLATES: Template[] = [
             <tbody>
               <tr>
                 <td style="width: 73%;"></td>
-                <td style="width: 27%; text-align: left; line-height: 1.25;">{{name_bn}}<br>{{rank_bn}}<br>Applicant's Signature</td>
+                <td style="width: 27%; text-align: left; line-height: 1.25;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}<br>Applicant's Signature</span></td>
               </tr>
             </tbody>
           </table>
@@ -1817,7 +1825,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Self-explanatory Bangla Living Out application (নিজ ব্যবস্থায় স্ব-পরিবারে অস্থায়ী বহির্বাসের জন্য আবেদন) with family & distance particulars.',
     isBuiltIn: true,
     createdAt: '2026-11-26T04:00:00.000Z',
-    updatedAt: '2026-11-26T04:40:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 22, right: 25, bottom: 22, left: 25 },
@@ -1885,7 +1893,7 @@ export const INITIAL_TEMPLATES: Template[] = [
   </div>
   <div class="om-lo-sign-col">
     <p style="margin: 0;">বিনীত নিবেদক,</p>
-    <p style="margin: 44px 0 0 0; line-height: 1.3;"><strong style="white-space: nowrap;">{{name_bn}}</strong><br>{{rank_bn}}</p>
+    <p style="margin: 44px 0 0 0; line-height: 1.3;"><strong style="white-space: nowrap;">{{name_bn}}</strong><br><span class="om-sig-sub">{{rank_bn}}</span></p>
   </div>
 </div>
 <p style="margin: 44px 0 12px 0;">প্রতিঃ</p>
@@ -1899,7 +1907,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'General Application – Airmen (BAF F-10097) format for Marriage permission under BAF Order 113-20.',
     isBuiltIn: true,
     createdAt: '2026-11-26T08:30:00.000Z',
-    updatedAt: '2026-11-26T08:30:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'Legal',
       margins: { top: 14, right: 18, bottom: 14, left: 18 },
@@ -1990,7 +1998,7 @@ export const INITIAL_TEMPLATES: Template[] = [
             <tbody>
               <tr>
                 <td style="width: 71%; vertical-align: top; line-height: 1.25;">{{enclosure_bn}}</td>
-                <td style="width: 29%; text-align: left; vertical-align: bottom; line-height: 1.25; padding-top: 8px;">{{name_bn}}<br>{{rank_bn}}<br>Applicant's Signature</td>
+                <td style="width: 29%; text-align: left; vertical-align: bottom; line-height: 1.25; padding-top: 8px;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}<br>Applicant's Signature</span></td>
               </tr>
             </tbody>
           </table>
@@ -2065,7 +2073,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Official 2-page Bangla Marriage Permission Form (ক্রোড়পত্র ‘ক’, বি বা আ নং ১১৩-২০) with oath & CO decision.',
     isBuiltIn: true,
     createdAt: '2026-11-26T08:30:00.000Z',
-    updatedAt: '2026-11-26T08:30:00.000Z',
+    updatedAt: '2026-11-29T01:25:00.000Z',
     pageSettings: {
       size: 'A4',
       margins: { top: 11, right: 16, bottom: 10, left: 16 },
@@ -2459,10 +2467,10 @@ export const INITIAL_TEMPLATES: Template[] = [
     <div class="om-mf-sig">
       <div class="om-295-row"><span class="om-295-lbl">স্বাক্ষর</span><span class="om-295-dot">&nbsp;</span></div>
       <div class="om-295-row"><span class="om-295-lbl">নাম ঃ</span><span class="om-295-dot">{{name_bn}}</span></div>
-      <div class="om-295-row"><span class="om-295-lbl">পদবীঃ</span><span class="om-295-dot">{{rank_bn}}</span></div>
-      <div class="om-295-row"><span class="om-295-lbl">বিডি/</span><span class="om-295-dot">{{bd_no_bn}}</span></div>
-      <div class="om-295-row"><span class="om-295-lbl">পেশাঃ</span><span class="om-295-dot">{{trade_bn}}</span></div>
-      <div class="om-295-row"><span class="om-295-lbl">তারিখঃ</span><span class="om-295-dot">{{app_date_bn | bn_mon_yr}}</span></div>
+      <div class="om-295-row om-sig-sub"><span class="om-295-lbl">পদবীঃ</span><span class="om-295-dot">{{rank_bn}}</span></div>
+      <div class="om-295-row om-sig-sub"><span class="om-295-lbl">বিডি/</span><span class="om-295-dot">{{bd_no_bn}}</span></div>
+      <div class="om-295-row om-sig-sub"><span class="om-295-lbl">পেশাঃ</span><span class="om-295-dot">{{trade_bn}}</span></div>
+      <div class="om-295-row om-sig-sub"><span class="om-295-lbl">তারিখঃ</span><span class="om-295-dot">{{app_date_bn | bn_mon_yr}}</span></div>
     </div>
   </div>
 

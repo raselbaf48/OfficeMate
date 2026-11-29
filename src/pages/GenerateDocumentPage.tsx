@@ -42,6 +42,14 @@ import {
   renderTemplateBody,
   validateFieldValues,
 } from '../utils/placeholderEngine';
+import {
+  applyBanglaPhoneticChange,
+  filterEnglishOnlyInput,
+  filterNumericOnlyInput,
+  getMonthDropdownOptions,
+  getRunningMonthLabel,
+  normalizeMonthLabel,
+} from '../utils/bengaliPhonetic';
 import { PANEL_TRANSITION, SMOOTH_EASE } from '../utils/motionConfig';
 
 const CLERK_MEMORY_KEY = 'officemate_clerk_memory_v1';
@@ -76,6 +84,63 @@ const ST_MEMORY_KEYS = new Set([
   'to_rank_bn',
   'to_designation_bn',
   'to_unit_bn',
+]);
+
+const STRENGTH_NIL_KEYS = new Set([
+  'cnt_self',
+  'cnt_wife',
+  'cnt_o12',
+  'cnt_u12',
+  'cnt_u03',
+  'batman_cnt',
+]);
+
+const STRICT_NUMERIC_FIELD_KEYS = new Set([
+  'bd_no',
+  'bd_no_bn',
+  'clerk_bd_no',
+  'signer_mobile',
+  'mobile_bn',
+  'leave_mobile',
+  'total_days',
+  'from_hours',
+  'to_hours',
+  'from_yr',
+  'to_yr',
+  'cnt_total',
+  'entitled_days_bn',
+  'prev_annual_days',
+  'prev_casual_days',
+  'travel_self',
+  'travel_wife',
+  'travel_child_o12',
+  'travel_child_u12',
+  'driver_age_bn',
+  'age_years_bn',
+  'age_months_bn',
+  'age_days_bn',
+  'prev_child1_age',
+  'prev_child2_age',
+  'bprev_age_bn',
+  'bprev_c1_age',
+  'bprev_c2_age',
+  'bprev_c3_age',
+  'nid_birth_bn',
+  'prev_spouse_nid_bn',
+  'bride_nid_bn',
+  'bprev_nid_bn',
+]);
+
+const ENGLISH_ONLY_OVERRIDE_KEYS = new Set([
+  'name_en',
+  'rank_en',
+  'leave_care_of',
+  'leave_vill',
+  'leave_po',
+  'leave_ps',
+  'leave_dist',
+  'leave_mobile',
+  'cert_duties',
 ]);
 
 type InputSectionKey = string;
@@ -246,6 +311,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   const [pendingAction, setPendingAction] = useState<'docx' | 'pdf' | null>(null);
   const [customTradeFieldKey, setCustomTradeFieldKey] = useState<string | null>(null);
   const [customTradeDraft, setCustomTradeDraft] = useState('');
+  const [bnInputLang, setBnInputLang] = useState<'bn' | 'en'>('bn');
 
   useEffect(() => {
     const el = previewContainerRef.current;
@@ -368,8 +434,16 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     const savedTemplate = readStoredTemplateMemory(activeTemplate.id);
     const defaults: Record<string, string> = {};
 
+    const runningMonth = getRunningMonthLabel();
     for (const f of activeTemplate.fields) {
-      if (f.key === 'cycle_start') {
+      if (f.key === 'month_label') {
+        const normSaved = normalizeMonthLabel(savedTemplate[f.key]);
+        const isLegacySeed = savedTemplate[f.key] === 'Nov’26' || savedTemplate[f.key] === "Nov'26";
+        defaults[f.key] = normSaved && !isLegacySeed ? normSaved : runningMonth;
+      } else if (activeTemplate.id === 'tpl-ration-cert' && STRENGTH_NIL_KEYS.has(f.key)) {
+        const savedStrength = (savedTemplate[f.key] ?? '').trim();
+        defaults[f.key] = savedStrength || (f.defaultValue || 'Nil');
+      } else if (f.key === 'cycle_start') {
         const candidate = savedCycleStart || f.defaultValue || '01 Jul 26';
         const parsed = parseFlexibleDate(candidate);
         const yr = parsed ? parsed.getFullYear() : 2026;
@@ -432,6 +506,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     setShowErrors(false);
     setCustomTradeFieldKey(null);
     setCustomTradeDraft('');
+    setBnInputLang('bn');
   }, [activeTemplate?.id, initialValues, initialPersonId]);
 
   const updateFieldValue = (key: string, val: string) => {
@@ -876,11 +951,19 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         return [
           {
             id: 'rcert_person',
-            title: 'Airman Info',
-            keys: new Set(['bd_no', 'rank', 'name', 'trade', 'section']),
+            title: 'Applicant Info',
+            keys: new Set([
+              'bd_no',
+              'rank',
+              'name',
+              'trade',
+              'section',
+              'signer_type',
+              'signer_mobile',
+            ]),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank & Name',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank, Name & Mobile',
           },
           {
             id: 'rcert_ration',
@@ -888,7 +971,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['ration_for', 'month_label']),
             icon: 'calendar',
             subtitle: (vals) =>
-              `${vals.ration_for || 'Family'} · ${vals.month_label || 'Month'}`,
+              `${vals.ration_for || 'Family'} · ${vals.month_label || getRunningMonthLabel()}`,
           },
           {
             id: 'rcert_strength',
@@ -899,15 +982,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             icon: 'range',
             subtitle: (vals) =>
               showBatman
-                ? `Wife: ${vals.cnt_wife || '—'} · Batman: ${vals.batman_cnt || '—'}`
-                : `Self: ${vals.cnt_self || '—'} · Wife: ${vals.cnt_wife || '—'}`,
-          },
-          {
-            id: 'rcert_sign',
-            title: 'Signature & Mobile',
-            keys: new Set(['signer_type', 'signer_mobile']),
-            icon: 'badge',
-            subtitle: (vals) => `${vals.signer_type || 'Self'} · ${vals.signer_mobile || 'Mobile'}`,
+                ? `Wife: ${vals.cnt_wife || 'Nil'} · Batman: ${vals.batman_cnt || 'Nil'}`
+                : `Self: ${vals.cnt_self || 'Nil'} · Wife: ${vals.cnt_wife || 'Nil'}`,
           },
         ];
       }
@@ -946,17 +1022,10 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           {
             id: 'achit_person',
             title: 'Applicant Info',
-            keys: new Set(['bd_no', 'rank', 'name']),
+            keys: new Set(['bd_no', 'rank', 'name', 'trade', 'unit']),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank & Name',
-          },
-          {
-            id: 'achit_unit',
-            title: 'Trade & Unit',
-            keys: new Set(['trade', 'unit']),
-            icon: 'building',
-            subtitle: (vals) => vals.unit || 'Trade & Unit',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank, Trade & Unit',
           },
           {
             id: 'achit_bearer',
@@ -971,7 +1040,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['ration_for', 'month_label']),
             icon: 'calendar',
             subtitle: (vals) =>
-              `${vals.ration_for || 'Myself & Family'} · ${vals.month_label || 'Month'}`,
+              `${vals.ration_for || 'Myself & Family'} · ${vals.month_label || getRunningMonthLabel()}`,
           },
         ];
 
@@ -1419,7 +1488,41 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       );
     }
 
-    const isBanglaField = isBanglaTemplate || /[\u0980-\u09FF]/.test(field.label);
+    const isEnglishOverride = ENGLISH_ONLY_OVERRIDE_KEYS.has(field.key);
+    const isBanglaField = (isBanglaTemplate && !isEnglishOverride) || /[\u0980-\u09FF]/.test(field.label);
+    const isStrengthNilField =
+      activeTemplate?.id === 'tpl-ration-cert' && STRENGTH_NIL_KEYS.has(field.key);
+    const isNumericField =
+      field.type === 'number' ||
+      field.validation?.kind === 'bd_no' ||
+      STRICT_NUMERIC_FIELD_KEYS.has(field.key);
+
+    const handleTypedInputChange = (nextRaw: string) => {
+      if (isStrengthNilField) {
+        updateFieldValue(field.key, filterNumericOnlyInput(nextRaw, 'en'));
+        return;
+      }
+      if (isNumericField) {
+        const useBanglaDigits =
+          isBanglaTemplate && !isEnglishOverride && bnInputLang === 'bn';
+        updateFieldValue(
+          field.key,
+          filterNumericOnlyInput(nextRaw, useBanglaDigits ? 'bn' : 'en'),
+        );
+        return;
+      }
+      if (isBanglaTemplate && !isEnglishOverride) {
+        updateFieldValue(
+          field.key,
+          bnInputLang === 'bn'
+            ? applyBanglaPhoneticChange(value, nextRaw)
+            : filterEnglishOnlyInput(nextRaw),
+        );
+        return;
+      }
+      updateFieldValue(field.key, filterEnglishOnlyInput(nextRaw));
+    };
+
     const banglaInputStyle = isBanglaField
       ? { fontFamily: '"Noto Serif Bengali", "Tiro Bangla", "Noto Sans Bengali", sans-serif' }
       : undefined;
@@ -1455,7 +1558,27 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           ) : null}
         </div>
 
-        {field.type === 'rank' ? (() => {
+        {field.key === 'month_label' ? (() => {
+          const monthOptions = getMonthDropdownOptions();
+          const currentMon = normalizeMonthLabel(value) || getRunningMonthLabel();
+          const allOptions = monthOptions.includes(currentMon)
+            ? monthOptions
+            : [currentMon, ...monthOptions];
+          return (
+            <select
+              id={`field-${field.key}`}
+              value={currentMon}
+              onChange={(e) => updateFieldValue(field.key, e.target.value)}
+              className="w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              {allOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          );
+        })() : field.type === 'rank' ? (() => {
           const matchedRank =
             settings.ranks.find((r) => r.toLowerCase() === value.trim().toLowerCase()) ?? value;
           const rankOptions =
@@ -1511,7 +1634,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                 type="text"
                 autoFocus
                 value={customTradeDraft}
-                onChange={(e) => setCustomTradeDraft(e.target.value)}
+                onChange={(e) => setCustomTradeDraft(filterEnglishOnlyInput(e.target.value))}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -1585,7 +1708,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             id={`field-${field.key}`}
             rows={isStatement ? (field.key === 'statement_para1' ? 4 : 3) : 2}
             value={value}
-            onChange={(e) => updateFieldValue(field.key, e.target.value)}
+            onChange={(e) => handleTypedInputChange(e.target.value)}
             style={banglaInputStyle}
             className={`w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 ${isBanglaField ? 'text-sm sm:text-[15px] leading-relaxed' : 'text-xs sm:text-sm'} bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500`}
           />
@@ -1595,7 +1718,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             onChange={(formatted, iso) => {
               const isMonYrBn =
                 (activeTemplate?.id === 'tpl-living-out-bn' ||
-                  activeTemplate?.id === 'tpl-baf-10097') &&
+                  activeTemplate?.id === 'tpl-baf-10097' ||
+                  activeTemplate?.id === 'tpl-baf-10097-marriage') &&
                 field.key === 'date_bn';
               if (field.key.endsWith('_bn')) {
                 updateFieldValue(
@@ -1608,7 +1732,8 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             }}
             placeholder={
               (activeTemplate?.id === 'tpl-living-out-bn' ||
-                activeTemplate?.id === 'tpl-baf-10097') &&
+                activeTemplate?.id === 'tpl-baf-10097' ||
+                activeTemplate?.id === 'tpl-baf-10097-marriage') &&
               field.key === 'date_bn'
                 ? 'মাস ও বছর (যেমন: নভে ২৬)'
                 : field.key.endsWith('_bn')
@@ -1630,9 +1755,21 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         ) : (
           <input
             id={`field-${field.key}`}
-            type={field.type === 'number' ? 'number' : 'text'}
+            type="text"
+            inputMode={isNumericField || isStrengthNilField ? 'numeric' : undefined}
             value={value}
-            onChange={(e) => updateFieldValue(field.key, e.target.value)}
+            placeholder={isStrengthNilField ? 'Nil' : undefined}
+            onFocus={(e) => {
+              if (isStrengthNilField && value.trim().toLowerCase() === 'nil') {
+                e.currentTarget.select();
+              }
+            }}
+            onBlur={() => {
+              if (isStrengthNilField && !value.trim()) {
+                updateFieldValue(field.key, 'Nil');
+              }
+            }}
+            onChange={(e) => handleTypedInputChange(e.target.value)}
             style={banglaInputStyle}
             className={`w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 ${isBanglaField ? 'text-sm sm:text-[15px]' : 'text-xs sm:text-sm'} bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500`}
           />
@@ -1651,8 +1788,13 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   const handleClearFields = () => {
     setRawValues((prev) => {
       const next = { ...prev };
+      const runningMonth = getRunningMonthLabel();
       for (const f of activeTemplate.fields) {
-        if (isStatement) {
+        if (f.key === 'month_label') {
+          next[f.key] = runningMonth;
+        } else if (activeTemplate.id === 'tpl-ration-cert' && STRENGTH_NIL_KEYS.has(f.key)) {
+          next[f.key] = 'Nil';
+        } else if (isStatement) {
           if (!ST_MEMORY_KEYS.has(f.key)) {
             next[f.key] = '';
           }
@@ -1766,14 +1908,46 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                     <span className="text-xs font-semibold text-emerald-400 truncate">
                       {sectionConfigs.find((c) => c.id === activeSection)?.title}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setFormExpanded(false)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white shrink-0"
-                    >
-                      <span>Hide</span>
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isBanglaTemplate ? (
+                        <div
+                          className="inline-flex items-center rounded-md border border-slate-700 bg-[#111C31] p-0.5 text-[11px] font-medium"
+                          role="group"
+                          aria-label="Bangla or English input mode"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setBnInputLang('bn')}
+                            className={`px-2 py-0.5 rounded transition-colors ${
+                              bnInputLang === 'bn'
+                                ? 'bg-emerald-500 text-slate-950 font-semibold'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            বাংলা
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBnInputLang('en')}
+                            className={`px-2 py-0.5 rounded transition-colors ${
+                              bnInputLang === 'en'
+                                ? 'bg-emerald-500 text-slate-950 font-semibold'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            English
+                          </button>
+                        </div>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setFormExpanded(false)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white shrink-0"
+                      >
+                        <span>Hide</span>
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -1821,7 +1995,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                 <span className="text-slate-400 truncate tabular-nums">
                   <span className="sm:hidden">{rendered.unfilledKeys.length} blank</span>
                   <span className="hidden sm:inline">
-                    {rendered.unfilledKeys.length} blank field(s) shown as solid lines
+                    {rendered.unfilledKeys.length} blank field(s) shown as dotted lines
                   </span>
                 </span>
               ) : (

@@ -1,5 +1,6 @@
 import { DateFormatOption, Template, TemplateField } from '../types/models';
 import { isSutonnyMJAvailable, unicodeToBijoy } from './bijoyConverter';
+import { getRunningMonthLabel } from './bengaliPhonetic';
 
 const MONTHS_SHORT = [
   'Jan',
@@ -547,9 +548,18 @@ export function renderTemplateBody(
   }
   const unfilledSet = new Set<string>();
   const fieldMap = new Map(template.fields.map((f) => [f.key, f]));
+  const strengthNilKeys =
+    template.id === 'tpl-ration-cert'
+      ? new Set(['cnt_self', 'cnt_wife', 'cnt_o12', 'cnt_u12', 'cnt_u03', 'batman_cnt'])
+      : null;
 
-  const rendered = safeHtml.replace(/\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*([^}]+))?\s*\}\}/g, (_match, key: string, rawFilterExpr?: string) => {
-    const raw = (values[key] ?? '').trim();
+  let rendered = safeHtml.replace(/\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*([^}]+))?\s*\}\}/g, (_match, key: string, rawFilterExpr?: string) => {
+    let raw = (values[key] ?? '').trim();
+    if (!raw && strengthNilKeys?.has(key)) {
+      raw = 'Nil';
+    } else if (!raw && key === 'month_label') {
+      raw = getRunningMonthLabel();
+    }
     const filterExpr = rawFilterExpr
       ? rawFilterExpr
           .replace(/&amp;/g, '&')
@@ -594,7 +604,7 @@ export function renderTemplateBody(
       }
       if (lowerFilter === 'opt_line') {
         if (!raw) return '';
-        return `${escapeHtml(raw).replace(/\n/g, '<br>')}<br data-opt-br="1">`;
+        return `<strong data-om-val="1">${escapeHtml(raw).replace(/\n/g, '<br>')}</strong><br data-opt-br="1">`;
       }
       if (!raw && (lowerFilter.startsWith('strike_opts_spaced:') || lowerFilter.startsWith('strike_opts:'))) {
         const isSpaced = lowerFilter.startsWith('strike_opts_spaced:');
@@ -664,10 +674,28 @@ export function renderTemplateBody(
       formatted = applyPlaceholderFilter(raw, filterExpr, dateFormat);
     }
 
-    return escapeHtml(formatted).replace(/\n/g, '<br>');
+    const escapedHtml = escapeHtml(formatted).replace(/\n/g, '<br>');
+    return `<strong data-om-val="1">${escapedHtml}</strong>`;
   })
     .replace(/(?:<br\s+data-opt-br="1"\s*\/?>)+(?=<\/(?:p|div)>)/gi, '')
     .replace(/<br\s+data-opt-br="1"\s*\/?>/gi, '<br>');
+
+  if (rendered.includes('data-om-val')) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(rendered, 'text/html');
+    doc.querySelectorAll('strong[data-om-val]').forEach((el) => {
+      if (el.closest('.om-sig-sub')) {
+        const frag = doc.createDocumentFragment();
+        while (el.firstChild) {
+          frag.appendChild(el.firstChild);
+        }
+        el.replaceWith(frag);
+      } else {
+        el.removeAttribute('data-om-val');
+      }
+    });
+    rendered = doc.body.innerHTML;
+  }
 
   return {
     html: rendered,
@@ -701,7 +729,8 @@ export function validateFieldValues(
     if (!val) continue;
 
     if (field.validation?.kind === 'bd_no' || field.key === 'bd_no' || field.key.endsWith('_bd_no')) {
-      if (!/^\d{3,10}$/.test(val.replace(/\s+/g, ''))) {
+      const normalizedDigits = fromBanglaDigits(val).replace(/\s+/g, '');
+      if (!/^\d{3,10}$/.test(normalizedDigits)) {
         errors[field.key] = 'BD/No should contain 3 to 10 digits.';
       }
     }
