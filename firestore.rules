@@ -1,0 +1,207 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedAccount() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedAccount() && (
+        request.auth.token.email == 'rasel399583@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidLoginAccount(data, bdNo) {
+      return data.keys().hasAll(['bdNo', 'pinHash', 'name', 'disabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bdNo', 'pinHash', 'rank', 'name', 'trade', 'unit', 'disabled', 'createdAt', 'updatedAt'])
+        && data.bdNo is string
+        && data.bdNo == bdNo
+        && data.bdNo.size() >= 2
+        && data.bdNo.size() <= 32
+        && data.bdNo.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.pinHash is string
+        && data.pinHash.size() >= 4
+        && data.pinHash.size() <= 128
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && (!('rank' in data) || (data.rank is string && data.rank.size() <= 40))
+        && (!('trade' in data) || (data.trade is string && data.trade.size() <= 80))
+        && (!('unit' in data) || (data.unit is string && data.unit.size() <= 120))
+        && data.disabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSignupRequest(data, bdNo) {
+      return data.keys().hasAll(['bdNo', 'pinHash', 'name', 'unit', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bdNo', 'pinHash', 'rank', 'name', 'nameBn', 'trade', 'unit', 'status', 'createdAt', 'updatedAt'])
+        && data.bdNo is string
+        && data.bdNo == bdNo
+        && data.bdNo.size() >= 2
+        && data.bdNo.size() <= 32
+        && data.bdNo.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.pinHash is string
+        && data.pinHash.size() >= 4
+        && data.pinHash.size() <= 128
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.unit is string
+        && data.unit.size() >= 1
+        && data.unit.size() <= 120
+        && (!('rank' in data) || (data.rank is string && data.rank.size() <= 40))
+        && (!('nameBn' in data) || (data.nameBn is string && data.nameBn.size() <= 120))
+        && (!('trade' in data) || (data.trade is string && data.trade.size() <= 80))
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSystemAuthConfig(data) {
+      return data.keys().hasAll(['masterUserId', 'masterPassHash', 'defaultMemberPinHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['masterUserId', 'masterPassHash', 'defaultMemberPinHash', 'createdAt', 'updatedAt'])
+        && data.masterUserId is string
+        && data.masterUserId.size() >= 2
+        && data.masterUserId.size() <= 32
+        && data.masterUserId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.masterPassHash is string
+        && data.masterPassHash.size() >= 4
+        && data.masterPassHash.size() <= 128
+        && data.defaultMemberPinHash is string
+        && data.defaultMemberPinHash.size() >= 4
+        && data.defaultMemberPinHash.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLoginLog(data) {
+      return data.keys().hasAll(['bdNo', 'role', 'status', 'device', 'createdAt'])
+        && data.keys().hasOnly(['bdNo', 'rank', 'name', 'unit', 'role', 'status', 'reason', 'device', 'createdAt'])
+        && data.bdNo is string
+        && data.bdNo.size() >= 1
+        && data.bdNo.size() <= 32
+        && data.bdNo.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('rank' in data) || (data.rank is string && data.rank.size() <= 40))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 120))
+        && (!('unit' in data) || (data.unit is string && data.unit.size() <= 120))
+        && data.role in ['member', 'master']
+        && data.status in ['success', 'failed']
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 180))
+        && data.device is string
+        && data.device.size() >= 1
+        && data.device.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if isValidId('connection');
+    }
+
+    match /admins/{userId} {
+      allow get: if isAdmin() && isValidId(userId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /systemAuth/{configId} {
+      allow get: if isValidId(configId) && configId == 'master';
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'master'
+        && isValidSystemAuthConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'master'
+        && isValidSystemAuthConfig(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['masterUserId', 'masterPassHash', 'defaultMemberPinHash', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /loginAccounts/{bdNo} {
+      allow get: if isValidId(bdNo);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(bdNo)
+        && isValidLoginAccount(incoming(), bdNo)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(bdNo)
+        && isValidLoginAccount(incoming(), bdNo)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'rank', 'name', 'trade', 'unit', 'disabled', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(bdNo);
+    }
+
+    match /signupRequests/{bdNo} {
+      allow get: if isValidId(bdNo);
+      allow list: if isAdmin();
+      allow create: if isValidId(bdNo)
+        && isValidSignupRequest(incoming(), bdNo)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/loginAccounts/$(bdNo));
+      allow update: if isAdmin()
+        && isValidId(bdNo)
+        && isValidSignupRequest(incoming(), bdNo)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(bdNo);
+    }
+
+    match /loginLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isValidLoginLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+  }
+}

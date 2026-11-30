@@ -63,7 +63,20 @@ import {
   EMPTY_POR_COMBINED_DATA,
   PorCombinedData,
   parsePorCombinedData,
+  sortBySeniority,
 } from '../utils/porCombinedRenderer';
+import {
+  AirmanUpsertPayload,
+  buildAirmanAutofillPatch,
+  extractAirmanFromTemplateValues,
+  findPersonByBdNo,
+  formatBdNoForInput,
+  isAirmanBdField,
+  isAirmanCoreField,
+  isAirmanNameField,
+  normalizeBdNo,
+} from '../utils/airmenDatabase';
+import { getScopedStorageKey } from '../utils/userScopedStorage';
 
 const CLERK_MEMORY_KEY = 'officemate_clerk_memory_v1';
 const CYCLE_MEMORY_KEY = 'officemate_cycle_start_memory_v1';
@@ -200,7 +213,7 @@ function readStoredJsonMap(key: string): Record<string, string> {
 }
 
 function readStoredClerkMemory(): Record<string, string> {
-  return readStoredJsonMap(CLERK_MEMORY_KEY);
+  return readStoredJsonMap(getScopedStorageKey(CLERK_MEMORY_KEY));
 }
 
 function writeStoredClerkMemory(values: Record<string, string>): void {
@@ -211,14 +224,14 @@ function writeStoredClerkMemory(values: Record<string, string>): void {
       clerk_name: values.clerk_name ?? '',
       unit: values.unit ?? '',
     };
-    localStorage.setItem(CLERK_MEMORY_KEY, JSON.stringify(payload));
+    localStorage.setItem(getScopedStorageKey(CLERK_MEMORY_KEY), JSON.stringify(payload));
   } catch {
     // ignore storage quota errors
   }
 }
 
 function readStoredStatementMemory(): Record<string, string> {
-  return readStoredJsonMap(STATEMENT_MEMORY_KEY);
+  return readStoredJsonMap(getScopedStorageKey(STATEMENT_MEMORY_KEY));
 }
 
 function writeStoredStatementMemory(values: Record<string, string>): void {
@@ -229,7 +242,7 @@ function writeStoredStatementMemory(values: Record<string, string>): void {
         payload[k] = values[k];
       }
     });
-    localStorage.setItem(STATEMENT_MEMORY_KEY, JSON.stringify(payload));
+    localStorage.setItem(getScopedStorageKey(STATEMENT_MEMORY_KEY), JSON.stringify(payload));
   } catch {
     // ignore storage quota errors
   }
@@ -237,7 +250,7 @@ function writeStoredStatementMemory(values: Record<string, string>): void {
 
 function readStoredCycleStart(): string {
   try {
-    return localStorage.getItem(CYCLE_MEMORY_KEY) || '';
+    return localStorage.getItem(getScopedStorageKey(CYCLE_MEMORY_KEY)) || '';
   } catch {
     return '';
   }
@@ -245,7 +258,7 @@ function readStoredCycleStart(): string {
 
 function writeStoredCycleStart(val: string): void {
   try {
-    if (val) localStorage.setItem(CYCLE_MEMORY_KEY, val);
+    if (val) localStorage.setItem(getScopedStorageKey(CYCLE_MEMORY_KEY), val);
   } catch {
     // ignore
   }
@@ -253,7 +266,7 @@ function writeStoredCycleStart(val: string): void {
 
 function readAllTemplateMemory(): Record<string, Record<string, string>> {
   try {
-    const raw = localStorage.getItem(TPL_MEMORY_KEY);
+    const raw = localStorage.getItem(getScopedStorageKey(TPL_MEMORY_KEY));
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -272,7 +285,7 @@ function writeStoredTemplateMemory(templateId: string, values: Record<string, st
   try {
     const all = readAllTemplateMemory();
     all[templateId] = { ...values };
-    localStorage.setItem(TPL_MEMORY_KEY, JSON.stringify(all));
+    localStorage.setItem(getScopedStorageKey(TPL_MEMORY_KEY), JSON.stringify(all));
   } catch {
     // ignore storage quota errors
   }
@@ -286,25 +299,32 @@ interface GenerateDocumentPageProps {
   selectedTemplateId: string | null;
   initialValues?: Record<string, string> | null;
   initialPersonId?: string;
+  initialActiveSection?: string | null;
+  onActiveSectionChange?: (sec: string) => void;
   onSelectTemplateId: (id: string) => void;
   exportTriggerRef?: React.MutableRefObject<((kind: 'pdf' | 'docx') => void) | null>;
   onExportingChange?: (kind: 'pdf' | 'docx' | null) => void;
   onSaveToHistory: (doc: GeneratedDocument) => Promise<void>;
   onSaveSettings?: (s: AppSettings) => Promise<void>;
+  onUpsertAirman?: (entry: AirmanUpsertPayload) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
 export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   templates,
+  personnel,
   signers,
   settings,
   selectedTemplateId,
   initialValues,
   initialPersonId,
+  initialActiveSection,
+  onActiveSectionChange,
   exportTriggerRef,
   onExportingChange,
   onSaveToHistory,
   onSaveSettings,
+  onUpsertAirman,
   onNotify,
 }) => {
   const activeTemplate = useMemo(
@@ -323,12 +343,21 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   const [pageSetupOpen, setPageSetupOpen] = useState(false);
   const [pageOverrides, setPageOverrides] = useState<Record<string, Partial<PageSettings>>>({});
   const [formExpanded, setFormExpanded] = useState(false);
-  const [activeSection, setActiveSection] = useState<InputSectionKey>('applicant');
+  const [activeSection, setActiveSection] = useState<InputSectionKey>(
+    initialActiveSection || 'applicant',
+  );
+  const resumeSectionRef = useRef<string | null | undefined>(initialActiveSection);
+  const onActiveSectionChangeRef = useRef(onActiveSectionChange);
+  onActiveSectionChangeRef.current = onActiveSectionChange;
   const [showErrors, setShowErrors] = useState(false);
   const [pendingAction, setPendingAction] = useState<'docx' | 'pdf' | null>(null);
   const [customTradeFieldKey, setCustomTradeFieldKey] = useState<string | null>(null);
   const [customTradeDraft, setCustomTradeDraft] = useState('');
   const [bnInputLang, setBnInputLang] = useState<'bn' | 'en'>('bn');
+  const userEditedAirmanRef = useRef(false);
+  const bdChangedUnconfirmedRef = useRef(false);
+  const bdInputFocusedRef = useRef(false);
+  const sortedPersonnel = useMemo(() => sortBySeniority(personnel), [personnel]);
 
   useEffect(() => {
     const el = previewContainerRef.current;
@@ -523,16 +552,65 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       Object.assign(defaults, initialValues);
     }
     setRawValues(defaults);
-    setActiveSection(getDefaultSectionForTemplate(activeTemplate.id));
+    const restoredSec = resumeSectionRef.current;
+    resumeSectionRef.current = undefined;
+    setActiveSection(restoredSec || getDefaultSectionForTemplate(activeTemplate.id));
     setShowErrors(false);
     setCustomTradeFieldKey(null);
     setCustomTradeDraft('');
     setBnInputLang('bn');
+    userEditedAirmanRef.current = false;
+    bdChangedUnconfirmedRef.current = false;
+    bdInputFocusedRef.current = false;
   }, [activeTemplate?.id, initialValues, initialPersonId]);
 
+  useEffect(() => {
+    onActiveSectionChangeRef.current?.(activeSection);
+  }, [activeSection]);
+
+  useEffect(() => {
+    if (!activeTemplate || activeTemplate.id === 'tpl-por-combined' || !onUpsertAirman) return;
+    if (!userEditedAirmanRef.current || bdChangedUnconfirmedRef.current || bdInputFocusedRef.current) {
+      return;
+    }
+    const payload = extractAirmanFromTemplateValues(activeTemplate, rawValues);
+    if (!payload) return;
+    const timer = window.setTimeout(() => {
+      void onUpsertAirman(payload);
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [rawValues, activeTemplate, onUpsertAirman]);
+
   const updateFieldValue = (key: string, val: string) => {
+    const targetField = activeTemplate?.fields.find((f) => f.key === key);
+    const isPorCombined = activeTemplate?.id === 'tpl-por-combined';
+
     setRawValues((prev) => {
       const next = { ...prev, [key]: val };
+      if (targetField && activeTemplate && !isPorCombined) {
+        if (isAirmanBdField(targetField)) {
+          const matched = findPersonByBdNo(personnel, val);
+          if (matched) {
+            const patch = buildAirmanAutofillPatch(activeTemplate, next, matched, settings);
+            Object.assign(next, patch);
+            bdChangedUnconfirmedRef.current = false;
+            userEditedAirmanRef.current = true;
+          } else {
+            const prevNorm = normalizeBdNo(prev[key] ?? '');
+            const nextNorm = normalizeBdNo(val);
+            if (prevNorm && prevNorm !== nextNorm) {
+              bdChangedUnconfirmedRef.current = true;
+            } else if (!prevNorm && nextNorm.length >= 4) {
+              userEditedAirmanRef.current = true;
+            }
+          }
+        } else if (isAirmanNameField(targetField)) {
+          bdChangedUnconfirmedRef.current = false;
+          userEditedAirmanRef.current = true;
+        } else if (isAirmanCoreField(targetField, activeTemplate.id)) {
+          userEditedAirmanRef.current = true;
+        }
+      }
       if (
         activeTemplate?.id === 'tpl-baf-10096' &&
         (key === 'leave_from_bn' || key === 'total_days_bn')
@@ -698,6 +776,16 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       }
       const rec = buildHistoryRecord();
       if (rec) await onSaveToHistory(rec);
+      if (
+        onUpsertAirman &&
+        activeTemplate.id !== 'tpl-por-combined' &&
+        !bdChangedUnconfirmedRef.current
+      ) {
+        const airmanPayload = extractAirmanFromTemplateValues(activeTemplate, computedValues);
+        if (airmanPayload) {
+          await onUpsertAirman(airmanPayload);
+        }
+      }
     } catch (err) {
       onNotify(
         'error',
@@ -1731,6 +1819,10 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       ? { fontFamily: '"Noto Serif Bengali", "Tiro Bangla", "Noto Sans Bengali", sans-serif' }
       : undefined;
 
+    const isBdField = isAirmanBdField(field);
+    const isCoreAirmanField = isAirmanCoreField(field, activeTemplate?.id);
+    const hasBdMatch = isBdField && Boolean(findPersonByBdNo(personnel, value));
+
     return (
       <div
         key={field.id}
@@ -1754,6 +1846,10 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           {field.type === 'auto' ? (
             <span className="text-[9px] sm:text-[10px] font-medium text-emerald-400 shrink-0">
               Auto
+            </span>
+          ) : hasBdMatch ? (
+            <span className="text-[9px] sm:text-[10px] font-medium text-emerald-400 shrink-0">
+              DB Match
             </span>
           ) : CLERK_KEYS.has(field.key) || (isStatement && ST_MEMORY_KEYS.has(field.key)) ? (
             <span className="hidden sm:inline text-[10px] font-medium text-slate-400 shrink-0">
@@ -2091,16 +2187,42 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             id={`field-${field.key}`}
             type="text"
             inputMode={isNumericField || isStrengthNilField ? 'numeric' : undefined}
+            list={
+              isBdField
+                ? isBanglaField && hasBanglaLabel && bnInputLang === 'bn'
+                  ? 'gen-airmen-bd-bn-datalist'
+                  : 'gen-airmen-bd-datalist'
+                : undefined
+            }
             value={value}
             placeholder={isStrengthNilField ? 'Nil' : undefined}
             onFocus={(e) => {
+              if (isBdField) {
+                bdInputFocusedRef.current = true;
+              }
               if (isStrengthNilField && value.trim().toLowerCase() === 'nil') {
                 e.currentTarget.select();
               }
             }}
             onBlur={() => {
+              if (isBdField) {
+                bdInputFocusedRef.current = false;
+              }
               if (isStrengthNilField && !value.trim()) {
                 updateFieldValue(field.key, 'Nil');
+              }
+              if (
+                isCoreAirmanField &&
+                activeTemplate &&
+                activeTemplate.id !== 'tpl-por-combined' &&
+                onUpsertAirman &&
+                userEditedAirmanRef.current &&
+                !bdChangedUnconfirmedRef.current
+              ) {
+                const payload = extractAirmanFromTemplateValues(activeTemplate, rawValues);
+                if (payload) {
+                  void onUpsertAirman(payload);
+                }
               }
             }}
             onChange={(e) => handleTypedInputChange(e.target.value)}
@@ -2210,6 +2332,20 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
 
   return (
     <>
+      <datalist id="gen-airmen-bd-datalist">
+        {sortedPersonnel.map((p) => (
+          <option key={p.id} value={p.bd_no}>
+            {`${p.rank ? `${p.rank} ` : ''}${p.name}${p.trade ? ` · ${p.trade}` : ''}`}
+          </option>
+        ))}
+      </datalist>
+      <datalist id="gen-airmen-bd-bn-datalist">
+        {sortedPersonnel.map((p) => (
+          <option key={p.id} value={formatBdNoForInput(p.bd_no, true)}>
+            {`${p.rank ? `${p.rank} ` : ''}${p.name_bn || p.name}${p.trade ? ` · ${p.trade}` : ''}`}
+          </option>
+        ))}
+      </datalist>
       <div className="no-print space-y-1.5 sm:space-y-2">
         {/* Compact Single-Row Section Tabs & Collapsible Form Drawer */}
         <div
@@ -2394,6 +2530,9 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                           data={parsePorCombinedData(rawValues.por_combined_json, rawValues)}
                           ranks={settings.ranks ?? []}
                           trades={settings.trades ?? DEFAULT_BAF_TRADES}
+                          personnel={personnel}
+                          defaultUnit={settings.defaultUnit}
+                          onUpsertAirman={onUpsertAirman}
                           onChange={(nextData) => {
                             setRawValues((prev) => {
                               const next: Record<string, string> = {

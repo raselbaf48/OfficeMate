@@ -4,7 +4,7 @@ import {
   DEFAULT_BAF_TRADES,
   DEFAULT_BAF_TRADES_BN,
 } from '../data/seedData';
-import { Person } from '../types/models';
+import { AppSettings, Person, Template, TemplateField } from '../types/models';
 import { fromBanglaDigits, toBanglaDigits } from './placeholderEngine';
 
 export interface AirmanUpsertPayload {
@@ -159,4 +159,167 @@ export function findPersonByBdNo(personnel: Person[], rawBd: string): Person | u
   const target = normalizeBdNo(rawBd);
   if (!target || target.length < 3) return undefined;
   return personnel.find((p) => normalizeBdNo(p.bd_no) === target);
+}
+
+const SIGNER_OR_CLERK_KEY_PREFIXES = ['clerk_', 'signer_', 'auth_', 'co_', 'camp_ic_', 'accounts_', 'to_'];
+
+function isSignerField(field: TemplateField): boolean {
+  if (field.type === 'signer' || Boolean(field.signerRole)) return true;
+  return SIGNER_OR_CLERK_KEY_PREFIXES.some((p) => field.key.startsWith(p));
+}
+
+export function isAirmanBdField(field: TemplateField): boolean {
+  if (isSignerField(field)) return false;
+  return field.key === 'bd_no' || field.key === 'bd_no_bn' || field.personProperty === 'bd_no';
+}
+
+export function isAirmanNameField(field: TemplateField): boolean {
+  if (isSignerField(field)) return false;
+  return (
+    field.key === 'name' ||
+    field.key === 'name_en' ||
+    field.key === 'name_bn' ||
+    field.personProperty === 'name'
+  );
+}
+
+export function isAirmanCoreField(field: TemplateField, templateId?: string): boolean {
+  if (isSignerField(field)) return false;
+  if (templateId === 'tpl-jsi-8-80' && field.key === 'unit') return false;
+  return Boolean(
+    field.personProperty ||
+      [
+        'bd_no',
+        'bd_no_bn',
+        'rank',
+        'rank_en',
+        'rank_bn',
+        'name',
+        'name_en',
+        'name_bn',
+        'trade',
+        'trade_bn',
+        'unit',
+        'base_unit',
+        'base_unit_bn',
+        'unit_bn',
+      ].includes(field.key),
+  );
+}
+
+export function buildAirmanAutofillPatch(
+  template: Template,
+  currentValues: Record<string, string>,
+  person: Person,
+  settings: Pick<AppSettings, 'ranks' | 'ranksBn' | 'trades' | 'tradesBn' | 'defaultUnit'>,
+): Record<string, string> {
+  const patch: Record<string, string> = {};
+  const engRank = toEnglishRank(person.rank, settings.ranks, settings.ranksBn);
+  const bnRank = toBanglaRank(person.rank, settings.ranks, settings.ranksBn);
+  const engTrade = toEnglishTrade(person.trade, settings.trades, settings.tradesBn);
+  const bnTrade = toBanglaTrade(person.trade, settings.trades, settings.tradesBn);
+  const engName = (person.name ?? '').trim();
+  const bnName = (person.name_bn ?? '').trim() || engName;
+  const unitVal = (person.unit ?? '').trim();
+
+  for (const field of template.fields) {
+    if (isSignerField(field)) continue;
+    if (isAirmanBdField(field)) continue;
+    const hasBnLabel = /[\u0980-\u09FF]/.test(field.label);
+
+    if (field.key === 'rank' || field.key === 'rank_en' || field.personProperty === 'rank') {
+      if (engRank) patch[field.key] = engRank;
+    } else if (field.key === 'rank_bn') {
+      const val = hasBnLabel ? bnRank : engRank;
+      if (val) patch[field.key] = val;
+    } else if (field.key === 'name' || field.key === 'name_en' || field.personProperty === 'name') {
+      if (engName) patch[field.key] = engName;
+    } else if (field.key === 'name_bn') {
+      const val = hasBnLabel ? bnName : engName;
+      if (val) patch[field.key] = val;
+    } else if (field.key === 'trade' || field.personProperty === 'trade') {
+      if (engTrade) patch[field.key] = engTrade;
+    } else if (field.key === 'trade_bn') {
+      const val = hasBnLabel ? bnTrade : engTrade;
+      if (val) patch[field.key] = val;
+    } else if (
+      field.personProperty === 'unit' ||
+      field.key === 'base_unit' ||
+      field.key === 'base_unit_bn' ||
+      (field.key === 'unit' && template.id !== 'tpl-jsi-8-80')
+    ) {
+      if (unitVal) patch[field.key] = unitVal;
+    } else if (field.key === 'unit_bn') {
+      if (unitVal && (isBanglaScriptText(unitVal) || !(currentValues[field.key] ?? '').trim())) {
+        patch[field.key] = unitVal;
+      }
+    }
+  }
+
+  return patch;
+}
+
+export function extractAirmanFromTemplateValues(
+  template: Template,
+  values: Record<string, string>,
+): AirmanUpsertPayload | null {
+  let bd_no = '';
+  let rank = '';
+  let name = '';
+  let name_bn = '';
+  let trade = '';
+  let unit = '';
+
+  for (const field of template.fields) {
+    if (isSignerField(field)) continue;
+    const val = (values[field.key] ?? '').trim();
+    if (!val) continue;
+
+    if (isAirmanBdField(field)) {
+      if (!bd_no) bd_no = val;
+    } else if (field.key === 'rank' || field.key === 'rank_en' || field.personProperty === 'rank') {
+      if (!rank) rank = val;
+    } else if (field.key === 'rank_bn') {
+      if (!rank) rank = val;
+    } else if (field.key === 'name' || field.key === 'name_en' || field.personProperty === 'name') {
+      if (!name) name = val;
+    } else if (field.key === 'name_bn') {
+      if (isBanglaScriptText(val)) {
+        if (!name_bn) name_bn = val;
+      } else if (!name) {
+        name = val;
+      }
+    } else if (field.key === 'trade' || field.personProperty === 'trade') {
+      if (!trade) trade = val;
+    } else if (field.key === 'trade_bn') {
+      if (!trade) trade = val;
+    } else if (
+      field.personProperty === 'unit' ||
+      field.key === 'base_unit' ||
+      field.key === 'base_unit_bn' ||
+      (field.key === 'unit' && template.id !== 'tpl-jsi-8-80')
+    ) {
+      if (!unit) unit = val;
+    } else if (field.key === 'unit_bn') {
+      if (!unit) unit = val;
+    }
+  }
+
+  // Fallback for templates where unit is stored as clerk/header unit (e.g. tpl-jsi-8-80)
+  if (!unit && values.unit && !isBanglaScriptText(values.unit)) {
+    unit = values.unit.trim();
+  }
+
+  const normBd = normalizeBdNo(bd_no);
+  if (!normBd || normBd.length < 3) return null;
+  if (!name && !name_bn) return null;
+
+  return {
+    bd_no: normBd,
+    rank,
+    name: name || name_bn,
+    name_bn: name_bn || undefined,
+    trade,
+    unit,
+  };
 }

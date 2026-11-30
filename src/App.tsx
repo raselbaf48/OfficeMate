@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, FileSpreadsheet, FileText, Lock, Menu, Plus, Shield } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Download, FileSpreadsheet, FileText, Lock, LogOut, Menu, Shield } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   ConfirmModal,
@@ -8,9 +8,13 @@ import {
   ToastContainer,
   ToastMessage,
 } from './components/CommonModals';
+import { MasterControlAuthModal } from './components/MasterControlAuthModal';
+import { MasterControlPanel } from './components/MasterControlPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAComponents';
 import { Sidebar } from './components/Sidebar';
+import { UserLoginPortal } from './components/UserLoginPortal';
 import { DEFAULT_SETTINGS } from './data/seedData';
+import { auth } from './firebase';
 import { BatchGeneratePage } from './pages/BatchGeneratePage';
 import { GenerateDocumentPage } from './pages/GenerateDocumentPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -19,18 +23,47 @@ import { SettingsPage } from './pages/SettingsPage';
 import { TemplateBuilderPage } from './pages/TemplateBuilderPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { UploadTemplatePage } from './pages/UploadTemplatePage';
+import {
+  GLOBAL_SETTINGS_UPDATED_EVENT,
+  MEMBERS_UPDATED_EVENT,
+  authRegistry,
+  subscribeCrossTabAuthSync,
+} from './services/authRegistry';
+import {
+  approveSignupRequestInFirebase,
+  clearLoginAuthCache,
+  deleteMemberAccountFromFirebase,
+  pullFirebaseLoginAccounts,
+  pullFirebaseSignupRequests,
+  recordLoginLog,
+  rejectSignupRequestInFirebase,
+  submitSignupRequestViaFirebase,
+  syncAllAuthToFirebase,
+  syncMemberAccountToFirebase,
+  syncSystemAuthConfigToFirebase,
+  verifyMasterLoginViaFirebase,
+  verifyUserLoginViaFirebase,
+} from './services/firebaseAuthService';
 import { OfficeMateBackupPayload, storage } from './services/storage';
 import {
   AppSettings,
   GeneratedDocument,
+  LoggedInSession,
   NavRoute,
   Person,
   Signer,
+  SignupRequest,
   Template,
 } from './types/models';
-import { AirmanUpsertPayload } from './utils/airmenDatabase';
+import { AirmanUpsertPayload, findPersonByBdNo, normalizeBdNo } from './utils/airmenDatabase';
+import { getEffectiveMasterUserId, hashCredentialSecret } from './utils/auth';
 import { triggerFileDownload } from './utils/exporters';
 import { SMOOTH_EASE, drawerVariants, pageVariants } from './utils/motionConfig';
+import {
+  loadWorkspaceResumeState,
+  saveWorkspaceResumeState,
+  setActiveUserScope,
+} from './utils/userScopedStorage';
 
 const ROUTE_TITLES: Record<NavRoute, string> = {
   generate: 'Generate Official Document',
@@ -64,6 +97,12 @@ export default function App() {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 
+  // Shared Global Auth Registry (strictly for User ID & PIN login matching + Master Control Database)
+  const [authMembers, setAuthMembers] = useState<Person[]>([]);
+  const [signupRequests, setSignupRequests] = useState<SignupRequest[]>([]);
+  const [globalSettings, setGlobalSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+
+  // Isolated Per-User Workspace State
   const [templates, setTemplates] = useState<Template[]>([]);
   const [personnel, setPersonnel] = useState<Person[]>([]);
   const [signers, setSigners] = useState<Signer[]>([]);
@@ -71,12 +110,16 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   const [unlocked, setUnlocked] = useState(false);
+  const [currentSession, setCurrentSession] = useState<LoggedInSession | null>(null);
+  const [masterAuthOpen, setMasterAuthOpen] = useState(false);
+  const [masterControlOpen, setMasterControlOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Active workspace states
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>('tpl-jsi-8-80');
+  const [resumeActiveSection, setResumeActiveSection] = useState<string | null>(null);
   const [reopenValues, setReopenValues] = useState<Record<string, string> | null>(null);
   const [reopenPersonId, setReopenPersonId] = useState<string | undefined>(undefined);
 
@@ -122,32 +165,129 @@ export default function App() {
     [],
   );
 
-  const loadAllData = useCallback(async () => {
-    await storage.seedInitialData();
-    const [tpls, ppl, sgn, docs, cfg] = await Promise.all([
-      storage.getTemplates(),
-      storage.getPeople(),
-      storage.getSigners(),
-      storage.getDocuments(),
-      storage.getSettings(),
+  const loadWorkspaceForScope = useCallback(
+    async (
+      rawScopeKey: string,
+      seedMember: Person | null,
+      inheritedGlobalSettings: AppSettings,
+      options?: { resetToFirstSidebarOption?: boolean },
+    ) => {
+      const scopeKey = setActiveUserScope(rawScopeKey);
+      await storage.setActiveUser(scopeKey, seedMember, inheritedGlobalSettings);
+      const [tpls, ppl, sgn, docs, cfg] = await Promise.all([
+        storage.getTemplates(),
+        storage.getPeople(),
+        storage.getSigners(),
+        storage.getDocuments(),
+        storage.getSettings(),
+      ]);
+
+      const resume = loadWorkspaceResumeState(scopeKey);
+      setTemplates(tpls);
+      setPersonnel(ppl);
+      setSigners(sgn);
+      setDocuments(docs);
+      setSettings(cfg);
+      setEditingTemplate(null);
+      setReopenValues(null);
+      setReopenPersonId(undefined);
+
+      const firstSidebarTplId = tpls.some((t) => t.id === 'tpl-por-combined')
+        ? 'tpl-por-combined'
+        : (tpls[0]?.id ?? null);
+
+      if (options?.resetToFirstSidebarOption) {
+        setRoute('generate');
+        setSelectedTemplateId(firstSidebarTplId);
+        setResumeActiveSection(null);
+      } else {
+        const validRoute: NavRoute =
+          resume?.route && resume.route in ROUTE_TITLES ? resume.route : 'generate';
+        setRoute(validRoute);
+
+        const resumedTpl =
+          resume?.selectedTemplateId && tpls.some((t) => t.id === resume.selectedTemplateId)
+            ? resume.selectedTemplateId
+            : firstSidebarTplId;
+        setSelectedTemplateId(resumedTpl);
+        setResumeActiveSection(resume?.activeSection ?? null);
+      }
+      setUnlocked(!cfg.pinEnabled);
+    },
+    [],
+  );
+
+  const loadInitialAuth = useCallback(async () => {
+    await authRegistry.seedIfNeeded();
+    const [members, requests, gCfg] = await Promise.all([
+      authRegistry.getMembers(),
+      authRegistry.getSignupRequests(),
+      authRegistry.getGlobalSettings(),
     ]);
-    setTemplates(tpls);
-    setPersonnel(ppl);
-    setSigners(sgn);
-    setDocuments(docs);
-    setSettings(cfg);
-    if (tpls.length > 0) {
-      setSelectedTemplateId((prev) =>
-        prev && tpls.some((t) => t.id === prev) ? prev : tpls[0].id,
-      );
+    setAuthMembers(members);
+    setSignupRequests(requests);
+    setGlobalSettings(gCfg);
+
+    if (!(gCfg.loginPortalEnabled ?? true)) {
+      await loadWorkspaceForScope('default', null, gCfg, {
+        resetToFirstSidebarOption: true,
+      });
     }
-    setUnlocked(!cfg.pinEnabled);
     setLoading(false);
-  }, []);
+  }, [loadWorkspaceForScope]);
 
   useEffect(() => {
-    void loadAllData();
-  }, [loadAllData]);
+    void loadInitialAuth();
+  }, [loadInitialAuth]);
+
+  // Keep authMembers & globalSettings synchronized in real time across components & browser tabs
+  useEffect(() => {
+    const refreshMembers = () => {
+      void authRegistry.getMembers().then(setAuthMembers).catch(() => {});
+    };
+    const refreshSettings = () => {
+      void authRegistry.getGlobalSettings().then(setGlobalSettings).catch(() => {});
+    };
+    window.addEventListener(MEMBERS_UPDATED_EVENT, refreshMembers);
+    window.addEventListener(GLOBAL_SETTINGS_UPDATED_EVENT, refreshSettings);
+    const unsubBroadcast = subscribeCrossTabAuthSync(refreshMembers, refreshSettings);
+    return () => {
+      window.removeEventListener(MEMBERS_UPDATED_EVENT, refreshMembers);
+      window.removeEventListener(GLOBAL_SETTINGS_UPDATED_EVENT, refreshSettings);
+      unsubBroadcast();
+    };
+  }, []);
+
+  // Unified Active Database: Master Control Panel Member Database + any workspace personnel records
+  const activeDatabasePersonnel = useMemo(() => {
+    const byBd = new Map<string, Person>();
+    for (const p of personnel) {
+      const k = normalizeBdNo(p.bd_no) || p.id;
+      byBd.set(k, p);
+    }
+    for (const m of authMembers) {
+      const k = normalizeBdNo(m.bd_no) || m.id;
+      byBd.set(k, m);
+    }
+    return Array.from(byBd.values());
+  }, [authMembers, personnel]);
+
+  const activeSessionScope = currentSession
+    ? currentSession.role === 'master'
+      ? 'master'
+      : currentSession.bd_no
+    : !(globalSettings.loginPortalEnabled ?? true)
+      ? 'default'
+      : null;
+
+  useEffect(() => {
+    if (!activeSessionScope) return;
+    saveWorkspaceResumeState(activeSessionScope, {
+      route,
+      selectedTemplateId,
+      activeSection: resumeActiveSection ?? undefined,
+    });
+  }, [activeSessionScope, route, selectedTemplateId, resumeActiveSection]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -158,7 +298,8 @@ export default function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const themeMode = settings.themeMode ?? 'system';
+  const activeVisualSettings = currentSession ? settings : globalSettings;
+  const themeMode = activeVisualSettings.themeMode ?? 'system';
   const resolvedTheme: 'light' | 'dark' =
     themeMode === 'system' ? (systemIsDark ? 'dark' : 'light') : themeMode;
 
@@ -181,6 +322,7 @@ export default function App() {
 
   const handleUseTemplate = (templateId: string) => {
     setSelectedTemplateId(templateId);
+    setResumeActiveSection(null);
     setReopenValues(null);
     setReopenPersonId(undefined);
     setRoute('generate');
@@ -235,29 +377,66 @@ export default function App() {
   };
 
   const handleSavePerson = async (person: Person) => {
-    await storage.savePerson(person);
-    setPersonnel(await storage.getPeople());
+    await Promise.all([
+      storage.savePerson(person),
+      authRegistry.saveMember(person),
+    ]);
+    const [ppl, members] = await Promise.all([
+      storage.getPeople(),
+      authRegistry.getMembers(),
+    ]);
+    setPersonnel(ppl);
+    setAuthMembers(members);
+    if (auth.currentUser) {
+      try {
+        await syncMemberAccountToFirebase(person, globalSettings);
+      } catch {
+        // Ignore transient sync failures when saving from workspace
+      }
+    }
   };
 
   const handleUpsertAirman = useCallback(
     async (entry: AirmanUpsertPayload) => {
-      const saved = await storage.upsertPersonByBdNo(entry, settings);
-      if (!saved) return;
-      setPersonnel((prev) => {
-        const idx = prev.findIndex((p) => p.id === saved.id);
-        if (idx === -1) return [...prev, saved];
-        if (prev[idx].updatedAt === saved.updatedAt) return prev;
-        const copy = [...prev];
-        copy[idx] = saved;
-        return copy;
-      });
+      const [saved, masterSaved] = await Promise.all([
+        storage.upsertPersonByBdNo(entry, settings),
+        authRegistry.upsertMemberFromAppEntry(entry, settings),
+      ]);
+      if (saved) {
+        setPersonnel((prev) => {
+          const idx = prev.findIndex((p) => p.id === saved.id);
+          if (idx === -1) return [...prev, saved];
+          if (prev[idx].updatedAt === saved.updatedAt) return prev;
+          const copy = [...prev];
+          copy[idx] = saved;
+          return copy;
+        });
+      }
+      if (masterSaved) {
+        setAuthMembers((prev) => {
+          const idx = prev.findIndex((p) => p.id === masterSaved.id);
+          if (idx === -1) return [...prev, masterSaved];
+          if (prev[idx].updatedAt === masterSaved.updatedAt) return prev;
+          const copy = [...prev];
+          copy[idx] = masterSaved;
+          return copy;
+        });
+      }
     },
     [settings],
   );
 
   const handleBulkImportPeople = async (people: Person[]) => {
-    await storage.bulkSavePeople(people);
-    setPersonnel(await storage.getPeople());
+    await Promise.all([
+      storage.bulkSavePeople(people),
+      authRegistry.bulkSaveMembers(people),
+    ]);
+    const [ppl, members] = await Promise.all([
+      storage.getPeople(),
+      authRegistry.getMembers(),
+    ]);
+    setPersonnel(ppl);
+    setAuthMembers(members);
   };
 
   const handleDeletePerson = (person: Person) => {
@@ -265,8 +444,21 @@ export default function App() {
       title: 'Remove Personnel Record?',
       description: `Delete ${person.rank} ${person.name} (${person.bd_no}) from the Personnel Registry?`,
       onConfirm: async () => {
-        await storage.deletePerson(person.id);
-        setPersonnel(await storage.getPeople());
+        const cleanBd = normalizeBdNo(person.bd_no);
+        const masterMatch = cleanBd ? findPersonByBdNo(authMembers, cleanBd) : undefined;
+        await Promise.all([
+          storage.deletePerson(person.id),
+          authRegistry.deleteMember(person.id),
+          masterMatch && masterMatch.id !== person.id
+            ? authRegistry.deleteMember(masterMatch.id)
+            : Promise.resolve(),
+        ]);
+        const [ppl, members] = await Promise.all([
+          storage.getPeople(),
+          authRegistry.getMembers(),
+        ]);
+        setPersonnel(ppl);
+        setAuthMembers(members);
         setConfirmDelete(null);
         notify('success', `Removed ${person.rank} ${person.name}.`);
       },
@@ -287,6 +479,7 @@ export default function App() {
 
   const handleReopenDocument = (doc: GeneratedDocument, duplicate = false) => {
     setSelectedTemplateId(doc.templateId);
+    setResumeActiveSection(null);
     if (duplicate) {
       const cloned = { ...doc.values };
       delete cloned.bd_no;
@@ -321,24 +514,6 @@ export default function App() {
     setSettings(next);
   };
 
-  const handleSaveSigner = async (signer: Signer) => {
-    await storage.saveSigner(signer);
-    setSigners(await storage.getSigners());
-  };
-
-  const handleDeleteSigner = (signer: Signer) => {
-    setConfirmDelete({
-      title: 'Delete Signer Profile?',
-      description: `Remove ${signer.role} (${signer.rank} ${signer.name})?`,
-      onConfirm: async () => {
-        await storage.deleteSigner(signer.id);
-        setSigners(await storage.getSigners());
-        setConfirmDelete(null);
-        notify('success', 'Signer profile removed.');
-      },
-    });
-  };
-
   const handleBackupDownload = async () => {
     const payload = await storage.exportBackup();
     setSettings(payload.settings);
@@ -352,7 +527,411 @@ export default function App() {
 
   const handleRestoreBackup = async (payload: OfficeMateBackupPayload) => {
     await storage.importBackup(payload);
-    await loadAllData();
+    const scopeKey = activeSessionScope ?? 'default';
+    await loadWorkspaceForScope(scopeKey, null, globalSettings);
+  };
+
+  // Master Control Member Database + Firebase Auth Sync Handlers
+  const handleMasterSaveMember = async (person: Person) => {
+    await authRegistry.saveMember(person);
+    const updatedMembers = await authRegistry.getMembers();
+    setAuthMembers(updatedMembers);
+
+    if (auth.currentUser) {
+      try {
+        await syncMemberAccountToFirebase(person, globalSettings);
+      } catch (err) {
+        notify(
+          'error',
+          err instanceof Error
+            ? `Saved locally, but Firebase sync failed: ${err.message}`
+            : 'Saved locally, but Firebase sync failed.',
+        );
+      }
+    }
+  };
+
+  const handleMasterBulkImport = async (people: Person[]) => {
+    await authRegistry.bulkSaveMembers(people);
+    const updatedMembers = await authRegistry.getMembers();
+    setAuthMembers(updatedMembers);
+
+    if (auth.currentUser) {
+      try {
+        await syncAllAuthToFirebase(updatedMembers, globalSettings);
+      } catch (err) {
+        notify(
+          'error',
+          err instanceof Error
+            ? `Imported locally, but Firebase sync failed: ${err.message}`
+            : 'Imported locally, but Firebase sync failed.',
+        );
+      }
+    }
+  };
+
+  const handleMasterDeleteMember = (person: Person) => {
+    setConfirmDelete({
+      title: 'Remove Member Login ID?',
+      description: `Delete ${person.rank} ${person.name} (BD/${person.bd_no}) from the Member Database?`,
+      onConfirm: async () => {
+        await authRegistry.deleteMember(person.id);
+        setAuthMembers(await authRegistry.getMembers());
+        if (auth.currentUser) {
+          try {
+            await deleteMemberAccountFromFirebase(person.bd_no);
+          } catch (err) {
+            notify(
+              'error',
+              err instanceof Error
+                ? `Removed locally, but Firebase delete failed: ${err.message}`
+                : 'Removed locally, but Firebase delete failed.',
+            );
+          }
+        }
+        setConfirmDelete(null);
+        notify('success', `Removed ${person.rank} ${person.name}.`);
+      },
+    });
+  };
+
+  const handleMasterSaveSettings = async (next: AppSettings) => {
+    const defaultPinChanged =
+      (next.defaultMemberPin ?? '').trim() !== (globalSettings.defaultMemberPin ?? '').trim();
+    await authRegistry.saveGlobalSettings(next);
+    setGlobalSettings(next);
+
+    if (auth.currentUser) {
+      try {
+        await syncSystemAuthConfigToFirebase(next);
+        if (defaultPinChanged) {
+          await syncAllAuthToFirebase(authMembers, next);
+        }
+      } catch (err) {
+        notify(
+          'error',
+          err instanceof Error
+            ? `Saved locally, but Firebase config sync failed: ${err.message}`
+            : 'Saved locally, but Firebase config sync failed.',
+        );
+      }
+    }
+  };
+
+  const handleSubmitSignupRequest = async (
+    req: SignupRequest,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanBd = normalizeBdNo(req.bdNo) || req.bdNo.trim();
+    if (findPersonByBdNo(authMembers, cleanBd)) {
+      return {
+        ok: false,
+        error: `BD/${cleanBd} is already registered in the Member Database. Please log in instead.`,
+      };
+    }
+
+    const fbRes = await submitSignupRequestViaFirebase(req);
+    if (!fbRes.ok) {
+      return { ok: false, error: fbRes.error };
+    }
+
+    await authRegistry.saveSignupRequest(req);
+    setSignupRequests(await authRegistry.getSignupRequests());
+    return { ok: true };
+  };
+
+  const handleApproveSignupRequest = async (req: SignupRequest) => {
+    const now = new Date().toISOString();
+    const cleanBd = normalizeBdNo(req.bdNo) || req.bdNo.trim();
+    const existingMember = findPersonByBdNo(authMembers, cleanBd);
+    const memberRecord: Person = existingMember
+      ? {
+          ...existingMember,
+          bd_no: cleanBd,
+          rank: req.rank || existingMember.rank,
+          name: req.name || existingMember.name,
+          name_bn: req.nameBn || existingMember.name_bn,
+          trade: req.trade || existingMember.trade,
+          unit: req.unit || existingMember.unit,
+          loginPinHash: req.pinHash || existingMember.loginPinHash,
+          loginDisabled: false,
+          updatedAt: now,
+        }
+      : {
+          id: `person-${cleanBd}`,
+          bd_no: cleanBd,
+          rank: req.rank,
+          name: req.name,
+          name_bn: req.nameBn,
+          trade: req.trade,
+          unit: req.unit,
+          phone: '',
+          notes: 'Approved via User Sign Up',
+          loginPinHash: req.pinHash,
+          loginDisabled: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+    await authRegistry.saveMember(memberRecord);
+    await authRegistry.saveSignupRequest({
+      ...req,
+      status: 'approved',
+      updatedAt: now,
+    });
+
+    const [updatedMembers, updatedRequests] = await Promise.all([
+      authRegistry.getMembers(),
+      authRegistry.getSignupRequests(),
+    ]);
+    setAuthMembers(updatedMembers);
+    setSignupRequests(updatedRequests);
+
+    if (auth.currentUser) {
+      try {
+        await approveSignupRequestInFirebase(req, memberRecord, globalSettings);
+      } catch (err) {
+        notify(
+          'error',
+          err instanceof Error
+            ? `Approved locally, but Firebase sync failed: ${err.message}`
+            : 'Approved locally, but Firebase sync failed.',
+        );
+        return;
+      }
+    }
+
+    notify(
+      'success',
+      `Approved BD/${cleanBd} (${memberRecord.rank} ${memberRecord.name}). Added to Member Database.`,
+    );
+  };
+
+  const handleRejectSignupRequest = async (req: SignupRequest) => {
+    const now = new Date().toISOString();
+    await authRegistry.saveSignupRequest({
+      ...req,
+      status: 'rejected',
+      updatedAt: now,
+    });
+    setSignupRequests(await authRegistry.getSignupRequests());
+
+    if (auth.currentUser) {
+      try {
+        await rejectSignupRequestInFirebase(req.bdNo);
+      } catch (err) {
+        notify(
+          'error',
+          err instanceof Error
+            ? `Rejected locally, but Firebase update failed: ${err.message}`
+            : 'Rejected locally, but Firebase update failed.',
+        );
+        return;
+      }
+    }
+
+    notify('info', `Declined registration request for BD/${req.bdNo}.`);
+  };
+
+  const handleSyncFirebaseAuth = async () => {
+    const [remoteAccounts, remoteSignups] = await Promise.all([
+      pullFirebaseLoginAccounts(),
+      pullFirebaseSignupRequests(),
+    ]);
+    const currentMembers = await authRegistry.getMembers();
+    const currentRequests = await authRegistry.getSignupRequests();
+    const now = new Date().toISOString();
+
+    for (const remote of remoteAccounts) {
+      const localExisting = findPersonByBdNo(currentMembers, remote.bdNo);
+      if (!localExisting) {
+        await authRegistry.saveMember({
+          id: `person-fb-${remote.bdNo}`,
+          bd_no: remote.bdNo,
+          rank: remote.rank || '',
+          name: remote.name,
+          trade: remote.trade || '',
+          unit: remote.unit || '',
+          phone: '',
+          notes: 'Synced from Firebase',
+          loginPinHash: remote.pinHash,
+          loginDisabled: Boolean(remote.disabled),
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+
+    for (const remoteReq of remoteSignups) {
+      const localReq = currentRequests.find(
+        (r) => normalizeBdNo(r.bdNo) === normalizeBdNo(remoteReq.bdNo),
+      );
+      if (!localReq || localReq.status === 'pending') {
+        await authRegistry.saveSignupRequest(remoteReq);
+      }
+    }
+
+    const [mergedMembers, mergedRequests] = await Promise.all([
+      authRegistry.getMembers(),
+      authRegistry.getSignupRequests(),
+    ]);
+    setAuthMembers(mergedMembers);
+    setSignupRequests(mergedRequests);
+    const { syncedMembers } = await syncAllAuthToFirebase(mergedMembers, globalSettings);
+    notify(
+      'success',
+      `Synced ${syncedMembers} User ID(s) & ${mergedRequests.filter((r) => r.status === 'pending').length} pending request(s) with Firebase.`,
+    );
+  };
+
+  const handleChangeLoginPin = async (input: {
+    currentPin: string;
+    newPin: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentSession) {
+      return { ok: false, error: 'Please sign in first to change your Login PIN.' };
+    }
+    const cleanCurrent = input.currentPin.trim();
+    const cleanNew = input.newPin.trim();
+    if (!cleanCurrent) {
+      return { ok: false, error: 'Please enter your current Login PIN.' };
+    }
+    if (cleanNew.length < 4 || cleanNew.length > 32) {
+      return { ok: false, error: 'New Login PIN must be between 4 and 32 characters.' };
+    }
+
+    const now = new Date().toISOString();
+
+    if (currentSession.role === 'master') {
+      const valid = await verifyMasterLoginViaFirebase(
+        currentSession.bd_no,
+        cleanCurrent,
+        globalSettings,
+      );
+      if (!valid) {
+        return { ok: false, error: 'Current Master Login PIN is incorrect.' };
+      }
+
+      const nextHash = await hashCredentialSecret(cleanNew);
+      const nextGlobal: AppSettings = {
+        ...globalSettings,
+        masterPasswordHash: nextHash,
+        masterPinUpdatedAt: now,
+      };
+      await authRegistry.saveGlobalSettings(nextGlobal);
+      setGlobalSettings(nextGlobal);
+      clearLoginAuthCache();
+
+      if (auth.currentUser) {
+        try {
+          await syncSystemAuthConfigToFirebase(nextGlobal);
+        } catch (err) {
+          console.warn('Master PIN Firebase sync deferred:', err);
+        }
+      }
+
+      void recordLoginLog({
+        bdNo: currentSession.bd_no,
+        rank: 'Admin',
+        name: 'Master Control',
+        unit: settings.defaultUnit,
+        role: 'master',
+        status: 'success',
+        reason: 'Master Login PIN changed via Settings',
+      });
+      return { ok: true };
+    }
+
+    const verifyRes = await verifyUserLoginViaFirebase(
+      currentSession.bd_no,
+      cleanCurrent,
+      authMembers,
+      globalSettings,
+      { signupRequests },
+    );
+    if (!verifyRes.ok) {
+      return { ok: false, error: 'Current Login PIN is incorrect.' };
+    }
+
+    const cleanBd = normalizeBdNo(currentSession.bd_no) || currentSession.bd_no.trim();
+    const existingMember = findPersonByBdNo(authMembers, cleanBd) ?? verifyRes.person;
+    const nextPinHash = await hashCredentialSecret(cleanNew);
+
+    const updatedMember: Person = {
+      ...existingMember,
+      bd_no: cleanBd,
+      loginPin: cleanNew,
+      loginPinHash: nextPinHash,
+      pinUpdatedAt: now,
+      updatedAt: now,
+    };
+
+    await authRegistry.saveMember(updatedMember);
+    const updatedMembers = await authRegistry.getMembers();
+    setAuthMembers(updatedMembers);
+
+    const wsMatch = findPersonByBdNo(personnel, cleanBd);
+    if (wsMatch) {
+      await storage.savePerson({
+        ...wsMatch,
+        loginPin: cleanNew,
+        loginPinHash: nextPinHash,
+        pinUpdatedAt: now,
+        updatedAt: now,
+      });
+      setPersonnel(await storage.getPeople());
+    }
+
+    clearLoginAuthCache(cleanBd);
+
+    if (auth.currentUser) {
+      try {
+        await syncMemberAccountToFirebase(updatedMember, globalSettings);
+      } catch (err) {
+        console.warn('Member PIN Firebase sync deferred:', err);
+      }
+    }
+
+    void recordLoginLog({
+      bdNo: updatedMember.bd_no,
+      rank: updatedMember.rank,
+      name: updatedMember.name,
+      unit: updatedMember.unit,
+      role: 'member',
+      status: 'success',
+      reason: 'Login PIN updated via Settings',
+    });
+
+    return { ok: true };
+  };
+
+  const handleUserLoginSuccess = async (
+    session: LoggedInSession,
+    loggedInPerson: Person,
+  ) => {
+    const scopeKey = session.role === 'master' ? 'master' : session.bd_no;
+    await loadWorkspaceForScope(
+      scopeKey,
+      session.role === 'master' ? null : loggedInPerson,
+      globalSettings,
+      { resetToFirstSidebarOption: true },
+    );
+    setCurrentSession(session);
+    notify(
+      'success',
+      session.role === 'master'
+        ? `Signed in as Master Control (${session.bd_no}).`
+        : `Signed in as ${session.rank} ${session.name} (BD/${session.bd_no}).`,
+    );
+  };
+
+  const handleLogoutToPortal = () => {
+    setMasterControlOpen(false);
+    setCurrentSession(null);
+    setActiveUserScope('default');
+    setReopenValues(null);
+    setReopenPersonId(undefined);
+    setEditingTemplate(null);
+    setUnlocked(!(settings.pinEnabled ?? false));
   };
 
   if (loading) {
@@ -363,18 +942,120 @@ export default function App() {
     );
   }
 
-  if (settings.pinEnabled && !unlocked && settings.pinCode) {
-    return (
-      <PinLockScreen
-        expectedPin={settings.pinCode}
-        unitName={settings.defaultUnit}
-        onUnlock={() => setUnlocked(true)}
+  const loginPortalRequired = globalSettings.loginPortalEnabled ?? true;
+
+  const sharedOverlays = (
+    <>
+      <MasterControlAuthModal
+        open={masterAuthOpen}
+        settings={globalSettings}
+        onSuccess={() => {
+          setMasterAuthOpen(false);
+          setMasterControlOpen(true);
+          notify('success', 'Master Control Panel unlocked.');
+        }}
+        onClose={() => setMasterAuthOpen(false)}
       />
+
+      <ConfirmModal
+        open={confirmDelete !== null}
+        title={confirmDelete?.title ?? ''}
+        description={confirmDelete?.description ?? ''}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          if (confirmDelete) void confirmDelete.onConfirm();
+        }}
+      />
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+    </>
+  );
+
+  if (masterControlOpen) {
+    return (
+      <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
+        <MasterControlPanel
+          personnel={authMembers}
+          signupRequests={signupRequests}
+          templates={templates}
+          signers={signers}
+          documents={documents}
+          settings={globalSettings}
+          onSavePerson={handleMasterSaveMember}
+          onBulkImport={handleMasterBulkImport}
+          onDeletePerson={handleMasterDeleteMember}
+          onApproveSignupRequest={handleApproveSignupRequest}
+          onRejectSignupRequest={handleRejectSignupRequest}
+          onSaveSettings={handleMasterSaveSettings}
+          onSyncFirebaseAuth={handleSyncFirebaseAuth}
+          onBackupDownload={handleBackupDownload}
+          onRestoreBackup={handleRestoreBackup}
+          onEnterWorkspace={() => {
+            void (async () => {
+              await loadWorkspaceForScope('master', null, globalSettings, {
+                resetToFirstSidebarOption: true,
+              });
+              setMasterControlOpen(false);
+              setUnlocked(true);
+              setCurrentSession({
+                bd_no: getEffectiveMasterUserId(globalSettings),
+                rank: 'Admin',
+                name: 'Master Control',
+                trade: 'Master',
+                unit: globalSettings.defaultUnit,
+                role: 'master',
+              });
+            })();
+          }}
+          onExitToLogin={handleLogoutToPortal}
+          onNotify={notify}
+        />
+        {sharedOverlays}
+      </MotionConfig>
     );
   }
 
+  if (loginPortalRequired && !currentSession) {
+    return (
+      <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
+        <UserLoginPortal
+          personnel={authMembers}
+          signupRequests={signupRequests}
+          settings={globalSettings}
+          onLoginSuccess={handleUserLoginSuccess}
+          onSubmitSignupRequest={handleSubmitSignupRequest}
+          onRequestMasterControl={() => setMasterAuthOpen(true)}
+        />
+        {sharedOverlays}
+      </MotionConfig>
+    );
+  }
+
+  if (settings.pinEnabled && !unlocked && settings.pinCode) {
+    return (
+      <MotionConfig reducedMotion={settings.animationPace === 'minimal' ? 'always' : 'user'}>
+        <PinLockScreen
+          expectedPin={settings.pinCode}
+          unitName={settings.defaultUnit}
+          onUnlock={() => setUnlocked(true)}
+        />
+        {sharedOverlays}
+      </MotionConfig>
+    );
+  }
+
+  const workspaceUserKey = currentSession
+    ? `${currentSession.role}-${currentSession.bd_no}`
+    : 'default';
   const activeViewKey =
-    route === 'generate' ? `generate-${selectedTemplateId ?? 'default'}` : route;
+    route === 'generate'
+      ? `${workspaceUserKey}-generate-${selectedTemplateId ?? 'default'}`
+      : `${workspaceUserKey}-${route}`;
 
   return (
     <MotionConfig
@@ -387,6 +1068,7 @@ export default function App() {
         resolvedTheme={resolvedTheme}
         onSelectDocument={(templateId) => {
           setSelectedTemplateId(templateId);
+          setResumeActiveSection(null);
           setReopenValues(null);
           setReopenPersonId(undefined);
           setRoute('generate');
@@ -397,6 +1079,9 @@ export default function App() {
         unitName={settings.defaultUnit}
         pinEnabled={settings.pinEnabled}
         onLock={() => setUnlocked(false)}
+        currentSession={currentSession}
+        onLogout={loginPortalRequired ? handleLogoutToPortal : undefined}
+        onRequestMasterControl={() => setMasterAuthOpen(true)}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         mobileOpen={mobileMenuOpen}
@@ -442,7 +1127,17 @@ export default function App() {
           <div className="flex items-center gap-2.5 shrink-0">
             <PWAInstallButton />
 
-            {settings.pinEnabled ? (
+            {currentSession && loginPortalRequired ? (
+              <button
+                type="button"
+                onClick={handleLogoutToPortal}
+                title="Logout to User Login Portal"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/20 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout ({currentSession.bd_no})</span>
+              </button>
+            ) : settings.pinEnabled ? (
               <button
                 type="button"
                 onClick={() => setUnlocked(false)}
@@ -520,16 +1215,7 @@ export default function App() {
                   ) : null}
                 </AnimatePresence>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setRoute('generate')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New Document</span>
-              </button>
-            )}
+            ) : null}
           </div>
         </header>
 
@@ -558,6 +1244,7 @@ export default function App() {
             >
           {route === 'templates' ? (
             <TemplatesPage
+              key={`tpl-${workspaceUserKey}`}
               templates={templates}
               settings={settings}
               onUseTemplate={handleUseTemplate}
@@ -572,6 +1259,7 @@ export default function App() {
 
           {route === 'builder' ? (
             <TemplateBuilderPage
+              key={`builder-${workspaceUserKey}-${editingTemplate?.id ?? 'new'}`}
               initialTemplate={editingTemplate}
               settings={settings}
               signers={signers}
@@ -583,6 +1271,7 @@ export default function App() {
 
           {route === 'upload' ? (
             <UploadTemplatePage
+              key={`upload-${workspaceUserKey}`}
               settings={settings}
               onSaveTemplate={async (tpl, openInBuilder) => {
                 await storage.saveTemplate(tpl);
@@ -601,15 +1290,19 @@ export default function App() {
 
           {route === 'generate' ? (
             <GenerateDocumentPage
+              key={`gen-${workspaceUserKey}`}
               templates={templates}
-              personnel={personnel}
+              personnel={activeDatabasePersonnel}
               signers={signers}
               settings={settings}
               selectedTemplateId={selectedTemplateId}
               initialValues={reopenValues}
               initialPersonId={reopenPersonId}
+              initialActiveSection={resumeActiveSection}
+              onActiveSectionChange={(sec) => setResumeActiveSection(sec)}
               onSelectTemplateId={(id) => {
                 setSelectedTemplateId(id);
+                setResumeActiveSection(null);
                 setReopenValues(null);
                 setReopenPersonId(undefined);
               }}
@@ -624,7 +1317,8 @@ export default function App() {
 
           {route === 'personnel' ? (
             <PersonnelPage
-              personnel={personnel}
+              key={`ppl-${workspaceUserKey}`}
+              personnel={activeDatabasePersonnel}
               settings={settings}
               onSavePerson={handleSavePerson}
               onBulkImport={handleBulkImportPeople}
@@ -636,17 +1330,20 @@ export default function App() {
 
           {route === 'batch' ? (
             <BatchGeneratePage
+              key={`batch-${workspaceUserKey}`}
               templates={templates}
-              personnel={personnel}
+              personnel={activeDatabasePersonnel}
               signers={signers}
               settings={settings}
               onSaveBatchToHistory={handleSaveBatchToHistory}
+              onUpsertAirman={handleUpsertAirman}
               onNotify={notify}
             />
           ) : null}
 
           {route === 'history' ? (
             <HistoryPage
+              key={`hist-${workspaceUserKey}`}
               documents={documents}
               templates={templates}
               settings={settings}
@@ -658,16 +1355,12 @@ export default function App() {
 
           {route === 'settings' ? (
             <SettingsPage
+              key={`cfg-${workspaceUserKey}`}
               settings={settings}
               resolvedTheme={resolvedTheme}
-              signers={signers}
-              personnel={personnel}
+              currentSession={currentSession}
               onSaveSettings={handleSaveSettings}
-              onSaveSigner={handleSaveSigner}
-              onDeleteSigner={handleDeleteSigner}
-              onSavePerson={handleSavePerson}
-              onBulkImport={handleBulkImportPeople}
-              onDeletePerson={handleDeletePerson}
+              onChangeLoginPin={handleChangeLoginPin}
               onBackupDownload={handleBackupDownload}
               onRestoreBackup={handleRestoreBackup}
               onNotify={notify}
@@ -685,28 +1378,17 @@ export default function App() {
               {settings.defaultUnit} · OfficeMate Document System
             </span>
           </div>
-          <div>Local IndexedDB Storage · Fill. Generate. Export.</div>
+          <div>
+            {currentSession
+              ? `Private Workspace · User ${currentSession.bd_no}`
+              : 'Local IndexedDB Storage · Fill. Generate. Export.'}
+          </div>
         </footer>
       </div>
 
       <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
 
-      <ConfirmModal
-        open={confirmDelete !== null}
-        title={confirmDelete?.title ?? ''}
-        description={confirmDelete?.description ?? ''}
-        confirmLabel="Delete"
-        danger
-        onCancel={() => setConfirmDelete(null)}
-        onConfirm={() => {
-          if (confirmDelete) void confirmDelete.onConfirm();
-        }}
-      />
-
-      <ToastContainer
-        toasts={toasts}
-        onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))}
-      />
+      {sharedOverlays}
 
       <OfflineIndicator />
     </div>

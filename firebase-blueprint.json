@@ -1,0 +1,267 @@
+{
+  "entities": {
+    "LoginAccount": {
+      "title": "LoginAccount",
+      "description": "Member User ID and hashed PIN record used strictly for login verification.",
+      "type": "object",
+      "properties": {
+        "bdNo": {
+          "type": "string",
+          "description": "Normalized service BD Number used as Login User ID.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "Hashed login PIN.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "rank": {
+          "type": "string",
+          "description": "Member service rank.",
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "description": "Member display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "trade": {
+          "type": "string",
+          "description": "Member trade.",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "description": "Member assigned unit.",
+          "maxLength": 120
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Whether login access is disabled by Master Control."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when login account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when login account was last updated."
+        }
+      },
+      "required": ["bdNo", "pinHash", "name", "disabled", "createdAt", "updatedAt"]
+    },
+    "SignupRequest": {
+      "title": "SignupRequest",
+      "description": "Pending user registration request awaiting Master Admin approval.",
+      "type": "object",
+      "properties": {
+        "bdNo": {
+          "type": "string",
+          "description": "Normalized service BD Number requested as Login User ID.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "Hashed login PIN chosen during sign up.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "rank": {
+          "type": "string",
+          "description": "Member service rank.",
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "description": "Member full name (English).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nameBn": {
+          "type": "string",
+          "description": "Optional Bangla name.",
+          "maxLength": 120
+        },
+        "trade": {
+          "type": "string",
+          "description": "Member trade.",
+          "maxLength": 80
+        },
+        "unit": {
+          "type": "string",
+          "description": "Member unit.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bdNo", "pinHash", "name", "unit", "status", "createdAt", "updatedAt"]
+    },
+    "SystemAuthConfig": {
+      "title": "SystemAuthConfig",
+      "description": "Master Control login configuration.",
+      "type": "object",
+      "properties": {
+        "masterUserId": {
+          "type": "string",
+          "description": "Master Control administrator User ID.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "masterPassHash": {
+          "type": "string",
+          "description": "Hashed Master Control password.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "defaultMemberPinHash": {
+          "type": "string",
+          "description": "Hashed default PIN for members without a custom PIN.",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp."
+        }
+      },
+      "required": ["masterUserId", "masterPassHash", "defaultMemberPinHash", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Master Admin user document.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "LoginLog": {
+      "title": "LoginLog",
+      "description": "Realtime authentication event log entry (no PIN or secrets stored).",
+      "type": "object",
+      "properties": {
+        "bdNo": {
+          "type": "string",
+          "description": "Normalized BD Number or User ID entered at login.",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rank": {
+          "type": "string",
+          "description": "Resolved member rank if known.",
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "description": "Resolved member name if known.",
+          "maxLength": 120
+        },
+        "unit": {
+          "type": "string",
+          "description": "Resolved member unit if known.",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member", "master"],
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "failed"],
+          "maxLength": 16
+        },
+        "reason": {
+          "type": "string",
+          "description": "Outcome note or failure reason.",
+          "maxLength": 180
+        },
+        "device": {
+          "type": "string",
+          "description": "Short browser/device platform summary.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the login attempt."
+        }
+      },
+      "required": ["bdNo", "role", "status", "device", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/loginAccounts/{bdNo}": {
+      "schema": {
+        "$ref": "#/entities/LoginAccount"
+      },
+      "description": "Per-member User ID and PIN hash records for login authentication."
+    },
+    "/signupRequests/{bdNo}": {
+      "schema": {
+        "$ref": "#/entities/SignupRequest"
+      },
+      "description": "Pending user registration requests awaiting Master Admin approval."
+    },
+    "/systemAuth/{configId}": {
+      "schema": {
+        "$ref": "#/entities/SystemAuthConfig"
+      },
+      "description": "Master Control authentication settings."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Authorized admin role registry."
+    },
+    "/loginLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/LoginLog"
+      },
+      "description": "Realtime login history events readable only by Master Admin."
+    }
+  }
+}

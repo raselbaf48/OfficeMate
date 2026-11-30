@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CalendarCheck,
   CalendarDays,
@@ -16,6 +16,7 @@ import {
   Heart,
   Home,
   Lock,
+  LogOut,
   PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { NavRoute } from '../types/models';
+import { LoggedInSession, NavRoute } from '../types/models';
 import { ACCORDION_TRANSITION, BACKDROP_TRANSITION, SMOOTH_EASE } from '../utils/motionConfig';
 
 interface SidebarProps {
@@ -36,6 +37,9 @@ interface SidebarProps {
   unitName: string;
   pinEnabled: boolean;
   onLock: () => void;
+  currentSession?: LoggedInSession | null;
+  onLogout?: () => void;
+  onRequestMasterControl?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   mobileOpen: boolean;
@@ -139,12 +143,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unitName,
   pinEnabled,
   onLock,
+  currentSession,
+  onLogout,
+  onRequestMasterControl,
   collapsed,
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
 }) => {
   const isLight = resolvedTheme === 'light';
+  const logoClicksRef = useRef(0);
+  const logoResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (logoResetTimerRef.current) {
+        window.clearTimeout(logoResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleBrandLogoClick = () => {
+    if (!onRequestMasterControl) return;
+    logoClicksRef.current += 1;
+    if (logoResetTimerRef.current) {
+      window.clearTimeout(logoResetTimerRef.current);
+    }
+    if (logoClicksRef.current >= 5) {
+      logoClicksRef.current = 0;
+      onRequestMasterControl();
+      return;
+    }
+    logoResetTimerRef.current = window.setTimeout(() => {
+      logoClicksRef.current = 0;
+    }, 3500);
+  };
 
   const isLivingOutChildActive =
     activeRoute === 'generate' && Boolean(activeTemplateId && LIVING_OUT_IDS.has(activeTemplateId));
@@ -270,17 +303,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : (
           <>
             <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-9 h-9 rounded-lg p-0.5 flex items-center justify-center shrink-0 ${
+              <button
+                type="button"
+                onClick={handleBrandLogoClick}
+                className={`w-9 h-9 rounded-lg p-0.5 flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
                   isLight ? 'bg-emerald-50 border border-emerald-200' : 'bg-white shadow-sm'
                 }`}
+                title="OfficeMate"
               >
                 <img
                   src="/logo.png"
                   alt="OfficeMate"
                   className="w-full h-full object-contain rounded-md"
                 />
-              </div>
+              </button>
               <div className="min-w-0">
                 <div
                   className={`text-base font-bold tracking-tight truncate ${
@@ -886,6 +922,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!isCollapsed ? <span>Settings</span> : null}
           </button>
         </div>
+
+        {currentSession && onLogout ? (
+          <div className="px-3 pb-2.5">
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign Out to Login Portal"
+              className={`w-full flex items-center rounded-lg text-[12px] font-medium border transition-colors ${
+                isCollapsed ? 'justify-center p-2' : 'justify-between gap-2 px-3 py-2'
+              } ${
+                isLight
+                  ? 'text-slate-700 bg-white border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                  : 'text-emerald-100 bg-[#062419] border-emerald-800/60 hover:bg-emerald-900/60 hover:text-white'
+              }`}
+            >
+              {!isCollapsed ? (
+                <span className="truncate text-left">
+                  {currentSession.role === 'master'
+                    ? 'Master Admin'
+                    : `${currentSession.rank} ${currentSession.name}`}{' '}
+                  <span className="font-mono opacity-75">({currentSession.bd_no})</span>
+                </span>
+              ) : null}
+              <LogOut
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isLight ? 'text-slate-500' : 'text-emerald-400'
+                }`}
+              />
+            </button>
+          </div>
+        ) : null}
 
         {!isCollapsed ? (
           <div

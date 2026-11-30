@@ -19,6 +19,8 @@ import {
   filterEnglishOnlyInput,
   filterNumericOnlyInput,
 } from '../utils/bengaliPhonetic';
+import { findPersonByBdNo, normalizeBdNo } from '../utils/airmenDatabase';
+import { sortBySeniority } from '../utils/porCombinedRenderer';
 
 interface PersonnelPageProps {
   personnel: Person[];
@@ -47,18 +49,27 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
   const [pasteText, setPasteText] = useState('');
   const csvInputRef = useRef<HTMLInputElement>(null);
 
+  const sortedWithSer = useMemo(
+    () =>
+      sortBySeniority(personnel).map((person, index) => ({
+        serNo: String(index + 1).padStart(2, '0'),
+        person,
+      })),
+    [personnel],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return personnel;
-    return personnel.filter(
-      (p) =>
+    if (!q) return sortedWithSer;
+    return sortedWithSer.filter(
+      ({ person: p }) =>
         p.bd_no.toLowerCase().includes(q) ||
         p.rank.toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
         p.unit.toLowerCase().includes(q) ||
         p.trade.toLowerCase().includes(q),
     );
-  }, [personnel, search]);
+  }, [sortedWithSer, search]);
 
   const openNewPerson = () => {
     const now = new Date().toISOString();
@@ -67,7 +78,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       bd_no: '',
       rank: settings.ranks[0] ?? 'LAC',
       name: '',
-      unit: settings.defaultUnit,
+      unit: '',
       trade: '',
       phone: '',
       notes: '',
@@ -79,13 +90,37 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
   const handleSaveModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    if (!editing.bd_no.trim() || !editing.name.trim()) {
+    const cleanBd = normalizeBdNo(editing.bd_no);
+    if (!cleanBd || !editing.name.trim()) {
       onNotify('error', 'BD/No and Full Name are required.');
       return;
     }
-    await onSavePerson(editing);
+    const now = new Date().toISOString();
+    const existingByBd = personnel.find(
+      (p) => normalizeBdNo(p.bd_no) === cleanBd && p.id !== editing.id,
+    );
+    const recordToSave: Person = existingByBd
+      ? {
+          ...existingByBd,
+          bd_no: cleanBd,
+          rank: editing.rank.trim() || existingByBd.rank,
+          name: editing.name.trim(),
+          trade: editing.trade.trim() || existingByBd.trade,
+          unit: editing.unit.trim() || existingByBd.unit || '',
+          phone: editing.phone?.trim() || existingByBd.phone || '',
+          notes: editing.notes?.trim() || existingByBd.notes || '',
+          updatedAt: now,
+        }
+      : {
+          ...editing,
+          bd_no: cleanBd,
+          name: editing.name.trim(),
+          unit: editing.unit.trim(),
+          updatedAt: now,
+        };
+    await onSavePerson(recordToSave);
     setEditing(null);
-    onNotify('success', `Saved ${editing.rank} ${editing.name}.`);
+    onNotify('success', `Saved ${recordToSave.rank} ${recordToSave.name}.`);
   };
 
   const parsedPreview = useMemo(() => {
@@ -99,20 +134,31 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       return;
     }
     const now = new Date().toISOString();
+    const existingByBd = new Map<string, Person>();
+    for (const p of personnel) {
+      const k = normalizeBdNo(p.bd_no);
+      if (k) existingByBd.set(k, p);
+    }
+
     const mapped: Person[] = parsedPreview
-      .filter((r) => r.bd_no || r.name)
-      .map((r, idx) => ({
-        id: `person-${Date.now()}-${idx}`,
-        bd_no: r.bd_no ?? '',
-        rank: r.rank ?? '',
-        name: r.name ?? '',
-        unit: r.unit || settings.defaultUnit,
-        trade: r.trade ?? '',
-        phone: r.phone ?? '',
-        notes: r.notes ?? '',
-        createdAt: now,
-        updatedAt: now,
-      }));
+      .filter((r) => (r.bd_no && r.bd_no.trim()) || (r.name && r.name.trim()))
+      .map((r, idx) => {
+        const normBd = normalizeBdNo(r.bd_no) || (r.bd_no ?? '').trim();
+        const prev = normBd ? existingByBd.get(normBd) : undefined;
+        return {
+          id: prev?.id ?? `person-${Date.now()}-${idx}`,
+          bd_no: normBd,
+          rank: (r.rank ?? '').trim() || prev?.rank || '',
+          name: (r.name ?? '').trim() || prev?.name || '',
+          name_bn: prev?.name_bn,
+          unit: (r.unit ?? '').trim() || prev?.unit || settings.defaultUnit,
+          trade: (r.trade ?? '').trim() || prev?.trade || '',
+          phone: (r.phone ?? '').trim() || prev?.phone || '',
+          notes: (r.notes ?? '').trim() || prev?.notes || '',
+          createdAt: prev?.createdAt ?? now,
+          updatedAt: now,
+        };
+      });
 
     await onBulkImport(mapped);
     setPasteText('');
@@ -151,7 +197,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
           />
           <button
             type="button"
-            onClick={() => exportPersonnelToCsv(personnel)}
+            onClick={() => exportPersonnelToCsv(sortedWithSer.map((item) => item.person))}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-[#0C1526] border border-slate-700 rounded-lg hover:bg-[#111C31]"
           >
             <Download className="w-4 h-4" />
@@ -214,17 +260,21 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-800 bg-[#0A1120] text-xs font-semibold text-slate-400">
+                  <th className="py-3 px-4 w-16">Ser No</th>
                   <th className="py-3 px-4">BD / No</th>
                   <th className="py-3 px-4">Rank</th>
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Trade</th>
-                  <th className="py-3 px-4">Unit / Section</th>
+                  <th className="py-3 px-4">Unit</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70 text-sm">
-                {filtered.map((p) => (
+                {filtered.map(({ serNo, person: p }) => (
                   <tr key={p.id} className="hover:bg-[#111C31] transition-colors">
+                    <td className="py-3 px-4 text-xs text-slate-400 tabular-nums">
+                      {serNo}
+                    </td>
                     <td className="py-3 px-4 font-mono text-xs text-emerald-400 tabular-nums">
                       {p.bd_no}
                     </td>
@@ -292,9 +342,25 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                   inputMode="numeric"
                   required
                   value={editing.bd_no}
-                  onChange={(e) =>
-                    setEditing({ ...editing, bd_no: filterNumericOnlyInput(e.target.value, 'en') })
-                  }
+                  onChange={(e) => {
+                    const nextBd = filterNumericOnlyInput(e.target.value, 'en');
+                    const isNew = !personnel.some((p) => p.id === editing.id);
+                    const matched = isNew ? findPersonByBdNo(personnel, nextBd) : undefined;
+                    if (matched) {
+                      setEditing({
+                        ...editing,
+                        bd_no: nextBd,
+                        rank: matched.rank || editing.rank,
+                        name: matched.name || editing.name,
+                        trade: matched.trade || editing.trade,
+                        unit: matched.unit || editing.unit,
+                        phone: matched.phone || editing.phone,
+                        notes: matched.notes || editing.notes,
+                      });
+                    } else {
+                      setEditing({ ...editing, bd_no: nextBd });
+                    }
+                  }}
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg font-mono"
                 />
               </div>

@@ -18,6 +18,11 @@ import {
   Template,
 } from '../types/models';
 import {
+  AirmanUpsertPayload,
+  findPersonByBdNo,
+  normalizeBdNo,
+} from '../utils/airmenDatabase';
+import {
   buildDocumentFilename,
   exportCombinedDocx,
   exportDocxZip,
@@ -28,6 +33,7 @@ import {
   computeAutoFields,
   renderTemplateBody,
 } from '../utils/placeholderEngine';
+import { sortBySeniority } from '../utils/porCombinedRenderer';
 
 interface BatchGeneratePageProps {
   templates: Template[];
@@ -35,6 +41,7 @@ interface BatchGeneratePageProps {
   signers: Signer[];
   settings: AppSettings;
   onSaveBatchToHistory: (docs: GeneratedDocument[]) => Promise<void>;
+  onUpsertAirman?: (entry: AirmanUpsertPayload) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -44,6 +51,7 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
   signers,
   settings,
   onSaveBatchToHistory,
+  onUpsertAirman,
   onNotify,
 }) => {
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
@@ -87,12 +95,14 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
     );
   }, [activeTemplate]);
 
+  const sortedPersonnel = useMemo(() => sortBySeniority(personnel), [personnel]);
+
   const batchRecords = useMemo(() => {
     if (!activeTemplate) return [];
 
     let rows: Array<Record<string, string>> = [];
     if (sourceMode === 'registry') {
-      const picked = personnel.filter((p) => selectedIds.includes(p.id));
+      const picked = sortedPersonnel.filter((p) => selectedIds.includes(p.id));
       rows = picked.map((p) => ({
         _personId: p.id,
         bd_no: p.bd_no,
@@ -102,7 +112,19 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
         unit: p.unit || settings.defaultUnit,
       }));
     } else if (pasteRaw.trim()) {
-      rows = parseSpreadsheetPasteOrCsv(pasteRaw);
+      rows = parseSpreadsheetPasteOrCsv(pasteRaw).map((row) => {
+        const matched = row.bd_no ? findPersonByBdNo(personnel, row.bd_no) : undefined;
+        if (!matched) return row;
+        return {
+          ...row,
+          _personId: matched.id,
+          bd_no: normalizeBdNo(row.bd_no) || matched.bd_no,
+          rank: row.rank?.trim() || matched.rank,
+          name: row.name?.trim() || matched.name,
+          trade: row.trade?.trim() || matched.trade,
+          unit: row.unit?.trim() || matched.unit || settings.defaultUnit,
+        };
+      });
     }
 
     return rows.map((row) => {
@@ -139,7 +161,7 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
         cleanHtml: renderedClean.html,
       };
     });
-  }, [activeTemplate, sourceMode, selectedIds, personnel, pasteRaw, sharedValues, settings]);
+  }, [activeTemplate, sourceMode, selectedIds, sortedPersonnel, personnel, pasteRaw, sharedValues, settings]);
 
   const toggleAllRegistry = () => {
     if (selectedIds.length === personnel.length) {
@@ -212,6 +234,20 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
         onNotify('success', `Exported ZIP with ${batchRecords.length} DOCX files.`);
       }
       await persistBatchHistoryIfEnabled();
+      if (sourceMode === 'paste' && onUpsertAirman) {
+        for (const rec of batchRecords) {
+          const bd = normalizeBdNo(rec.values.bd_no ?? '');
+          const name = (rec.values.name ?? '').trim();
+          if (!bd || !name) continue;
+          await onUpsertAirman({
+            bd_no: bd,
+            rank: (rec.values.rank ?? '').trim(),
+            name,
+            trade: (rec.values.trade ?? '').trim(),
+            unit: (rec.values.unit ?? settings.defaultUnit).trim(),
+          });
+        }
+      }
     } catch (err) {
       onNotify(
         'error',
@@ -352,7 +388,7 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
                     </span>
                   </div>
                   <div className="max-h-52 overflow-y-auto divide-y divide-slate-800/70">
-                    {personnel.map((p) => {
+                    {sortedPersonnel.map((p, idx) => {
                       const checked = selectedIds.includes(p.id);
                       return (
                         <label
@@ -365,6 +401,9 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
                               checked={checked}
                               onChange={() => togglePerson(p.id)}
                             />
+                            <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
                             <span className="font-medium text-slate-100 truncate">
                               {p.rank} {p.name}
                             </span>

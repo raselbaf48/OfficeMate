@@ -2,6 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, Lock, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { DatePickerField } from './DatePickerModal';
 import { DEFAULT_BAF_RANKS, DEFAULT_BAF_TRADES } from '../data/seedData';
+import { Person } from '../types/models';
+import {
+  AirmanUpsertPayload,
+  findPersonByBdNo,
+  normalizeBdNo,
+  toEnglishRank,
+  toEnglishTrade,
+} from '../utils/airmenDatabase';
 import { formatDateByPattern, parseFlexibleDate } from '../utils/placeholderEngine';
 import {
   DEFAULT_POR_COMBINED_DATA,
@@ -24,6 +32,9 @@ interface PorCombinedEditorProps {
   data: PorCombinedData;
   ranks: string[];
   trades: string[];
+  personnel?: Person[];
+  defaultUnit?: string;
+  onUpsertAirman?: (entry: AirmanUpsertPayload) => Promise<void>;
   onChange: (next: PorCombinedData) => void;
   onHeaderFieldChange: (key: string, val: string) => void;
   onLoadSample: () => void;
@@ -66,16 +77,19 @@ const selectCls =
   'w-full min-w-0 px-1.5 py-1 text-xs bg-[#111C31] text-white border border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer';
 
 const headerRowBaseCls =
-  'sticky top-0 z-10 grid gap-1.5 items-center text-center bg-[#0F1A2E] border border-emerald-500/30 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300';
+  'sticky top-0 z-10 hidden md:grid gap-1.5 items-center text-center bg-[#0F1A2E] border border-emerald-500/30 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300';
+
+const mobileFieldLblCls =
+  'md:hidden block text-[9px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5';
 
 const TJRA_GRID_COLS =
-  'grid-cols-[74px_74px_minmax(130px,1.5fr)_minmax(122px,1.15fr)_44px_44px_46px_minmax(96px,1.05fr)_24px]';
+  'md:grid-cols-[84px_78px_minmax(130px,1.5fr)_minmax(118px,1.15fr)_48px_48px_50px_minmax(96px,1.05fr)_26px]';
 const AUTH_GRID_COLS =
-  'grid-cols-[78px_76px_minmax(145px,1.6fr)_minmax(126px,1.15fr)_104px_24px]';
+  'md:grid-cols-[84px_78px_minmax(145px,1.6fr)_minmax(122px,1.15fr)_108px_26px]';
 const TWO_DATE_GRID_COLS =
-  'grid-cols-[74px_74px_minmax(130px,1.4fr)_minmax(120px,1.1fr)_102px_102px_24px]';
+  'md:grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_26px]';
 const LEAVE_GRID_COLS =
-  'grid-cols-[72px_74px_minmax(125px,1.4fr)_minmax(118px,1.1fr)_98px_98px_46px_66px_24px]';
+  'md:grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_26px]';
 
 function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const dFrom = parseFlexibleDate(fromStr);
@@ -341,7 +355,7 @@ const OptionSelect: React.FC<OptionSelectProps> = ({
         </option>
       )}
       {displayOptions.map((opt) => (
-        <option key={opt} value={opt} className="text-white bg-[#111C31]">
+        <option key={opt} value={opt} className="text-slate-100 bg-[#111C31]">
           {opt}
         </option>
       ))}
@@ -428,6 +442,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   data,
   ranks,
   trades,
+  personnel = [],
+  defaultUnit,
+  onUpsertAirman,
   onChange,
   onHeaderFieldChange,
   onLoadSample,
@@ -439,6 +456,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   const [draftIds, setDraftIds] = useState<Record<string, true>>({});
   const [addedSeqMap, setAddedSeqMap] = useState<Record<string, number>>({});
   const seqCounterRef = useRef(1);
+  const editedRowKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setSearchQuery('');
@@ -619,9 +637,109 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     return [...pinned, ...rest];
   };
 
+  const bdDatalistId = 'por-airmen-bd-datalist';
+  const sortedPersonnelOptions = useMemo(() => sortBySeniority(personnel), [personnel]);
+
+  const markRowEdited = (rowKey: string) => {
+    if (rowKey) editedRowKeysRef.current.add(rowKey);
+  };
+
+  const applyBdChangeForStandardRow = <
+    T extends { bd_no: string; rank: string; name: string; trade: string },
+  >(
+    row: T,
+    nextBd: string,
+    rowKey: string,
+  ): T => {
+    const matched = findPersonByBdNo(personnel, nextBd);
+    if (matched) {
+      editedRowKeysRef.current.add(rowKey);
+      const engRank = toEnglishRank(matched.rank, rankOptions);
+      const engTrade = toEnglishTrade(matched.trade, tradeOptions);
+      return {
+        ...row,
+        bd_no: nextBd,
+        rank: engRank || row.rank,
+        name: matched.name || row.name,
+        trade: engTrade || row.trade,
+      };
+    }
+    const prevNorm = normalizeBdNo(row.bd_no);
+    const nextNorm = normalizeBdNo(nextBd);
+    if (prevNorm && prevNorm !== nextNorm) {
+      // Avoid associating a previous airman's name with a newly typed BD No until name/details are edited
+      editedRowKeysRef.current.delete(rowKey);
+    } else if (!prevNorm && row.name.trim() && nextNorm.length >= 4) {
+      editedRowKeysRef.current.add(rowKey);
+    }
+    return { ...row, bd_no: nextBd };
+  };
+
+  const applyBdChangeForOccRow = (
+    entry: PorOccurrenceEntry,
+    nextBd: string,
+    rowKey: string,
+  ): PorOccurrenceEntry => {
+    const matched = findPersonByBdNo(personnel, nextBd);
+    if (matched) {
+      editedRowKeysRef.current.add(rowKey);
+      const engRank = toEnglishRank(matched.rank, rankOptions);
+      const engTrade = toEnglishTrade(matched.trade, tradeOptions);
+      const matchedTradeGp = engTrade
+        ? occTradeGpOptions.find(
+            (opt) => stripTradeGroup(opt).toLowerCase() === engTrade.toLowerCase(),
+          ) ?? engTrade
+        : entry.trade_gp;
+      return {
+        ...entry,
+        bd_no: nextBd,
+        rank: engRank || entry.rank,
+        name: matched.name || entry.name,
+        trade_gp: matchedTradeGp || entry.trade_gp,
+      };
+    }
+    const prevNorm = normalizeBdNo(entry.bd_no);
+    const nextNorm = normalizeBdNo(nextBd);
+    if (prevNorm && prevNorm !== nextNorm) {
+      editedRowKeysRef.current.delete(rowKey);
+    } else if (!prevNorm && entry.name.trim() && nextNorm.length >= 4) {
+      editedRowKeysRef.current.add(rowKey);
+    }
+    return { ...entry, bd_no: nextBd };
+  };
+
+  const upsertRowAirmanIfEdited = (
+    row: { bd_no: string; rank: string; name: string; trade?: string; trade_gp?: string },
+    rowKey: string,
+  ) => {
+    if (!onUpsertAirman || !editedRowKeysRef.current.has(rowKey)) return;
+    const normBd = normalizeBdNo(row.bd_no);
+    const trimmedName = row.name.trim();
+    if (!normBd || normBd.length < 3 || !trimmedName) return;
+    editedRowKeysRef.current.delete(rowKey);
+    const tradeVal = stripTradeGroup(row.trade ?? row.trade_gp ?? '');
+    void onUpsertAirman({
+      bd_no: normBd,
+      rank: row.rank.trim(),
+      name: trimmedName,
+      trade: tradeVal,
+      unit: data.unit?.trim() || defaultUnit,
+    });
+  };
+
+  const renderBdDatalist = () => (
+    <datalist id={bdDatalistId}>
+      {sortedPersonnelOptions.map((p) => (
+        <option key={p.id} value={p.bd_no}>
+          {`${p.rank ? `${p.rank} ` : ''}${p.name}${p.trade ? ` · ${p.trade}` : ''}`}
+        </option>
+      ))}
+    </datalist>
+  );
+
   const handleRowBlurSort = <
     K extends keyof PorCombinedData,
-    T extends { rank: string; bd_no: string },
+    T extends { rank: string; bd_no: string; name?: string; trade?: string; trade_gp?: string },
   >(
     field: K,
     row: T,
@@ -630,6 +748,16 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     e: React.FocusEvent<HTMLDivElement>,
   ) => {
     if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    upsertRowAirmanIfEdited(
+      {
+        bd_no: row.bd_no,
+        rank: row.rank,
+        name: row.name ?? '',
+        trade: row.trade,
+        trade_gp: row.trade_gp,
+      },
+      rowKey,
+    );
     if (!isCompleteFn(row)) return;
     releaseDraftKey(rowKey);
     const rows = data[field];
@@ -922,6 +1050,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
     return (
       <div className="space-y-2">
+        {renderBdDatalist()}
         {!data.leave_enabled && (
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
             <span>&apos;K&apos;- LEAVE is hidden from the document (data preserved; subsequent sections continue numbering).</span>
@@ -973,8 +1102,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           totalCount={data.leave_rows.length}
           placeholder="Search BD/No, Rank, Name, Trade, Kind..."
         />
-        <div className="max-h-64 overflow-auto space-y-1.5 pr-1">
-          <div className="min-w-[740px] space-y-1.5">
+        <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+          <div className="md:min-w-[780px] space-y-2 md:space-y-1.5">
             <div className={`${headerRowBaseCls} ${LEAVE_GRID_COLS}`}>
               <span>BD/No</span>
               <span>Rank</span>
@@ -991,6 +1120,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 key={rowKey}
                 onBlurCapture={(e) => {
                   if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  upsertRowAirmanIfEdited(r, rowKey);
                   if (!isLeaveRowComplete(r)) return;
                   releaseDraftKey(rowKey);
                   const sortedLeave = sortBySeniority(data.leave_rows);
@@ -1009,85 +1139,122 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     });
                   }
                 }}
-                className={`grid ${LEAVE_GRID_COLS} gap-1.5 items-center bg-[#0C1526] border border-slate-800 rounded-md p-1.5`}
+                className={`grid grid-cols-12 md:grid ${LEAVE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
               >
-                <input
-                  value={r.bd_no}
-                  placeholder="BD/No"
-                  onChange={(e) => updateLeaveRow(idx, { ...r, bd_no: e.target.value })}
-                  className={inputCls}
-                />
-                <OptionSelect
-                  value={r.rank}
-                  options={rankOptions}
-                  placeholder="Select..."
-                  ariaLabel={`Leave Rank Row ${idx + 1}`}
-                  onChange={(val) => updateLeaveRow(idx, { ...r, rank: val })}
-                />
-                <input
-                  value={r.name}
-                  placeholder="Name"
-                  onChange={(e) => updateLeaveRow(idx, { ...r, name: e.target.value })}
-                  className={inputCls}
-                />
-                <OptionSelect
-                  value={r.trade}
-                  options={tradeOptions}
-                  placeholder="Select..."
-                  ariaLabel={`Leave Trade Row ${idx + 1}`}
-                  onChange={(val) => updateLeaveRow(idx, { ...r, trade: val })}
-                />
-                <DatePickerField
-                  value={r.from}
-                  dateFormat="DD.MM.YY"
-                  compact
-                  placeholder="DD.MM.YY"
-                  ariaLabel={`Leave From Date Row ${idx + 1}`}
-                  onChange={(formatted) => {
-                    const autoDays = computeInclusiveDays(formatted, r.to);
-                    updateLeaveRow(
-                      idx,
-                      { ...r, from: formatted, days: autoDays ?? r.days },
-                      { sortIfComplete: true },
-                    );
-                  }}
-                />
-                <DatePickerField
-                  value={r.to}
-                  dateFormat="DD.MM.YY"
-                  compact
-                  placeholder="DD.MM.YY"
-                  ariaLabel={`Leave To Date Row ${idx + 1}`}
-                  onChange={(formatted) => {
-                    const autoDays = computeInclusiveDays(r.from, formatted);
-                    updateLeaveRow(
-                      idx,
-                      { ...r, to: formatted, days: autoDays ?? r.days },
-                      { sortIfComplete: true },
-                    );
-                  }}
-                />
-                <input
-                  value={r.days}
-                  placeholder="Days"
-                  onChange={(e) => updateLeaveRow(idx, { ...r, days: e.target.value })}
-                  className={`${inputCls} text-center`}
-                />
-                <OptionSelect
-                  value={r.kind}
-                  options={leaveKindOptions}
-                  placeholder="Select..."
-                  ariaLabel={`Leave Kind Row ${idx + 1}`}
-                  centered
-                  onChange={(val) => updateLeaveRow(idx, { ...r, kind: val })}
-                />
+                <div className="col-span-6 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>BD/No</span>
+                  <input
+                    value={r.bd_no}
+                    list={bdDatalistId}
+                    placeholder="BD/No"
+                    onChange={(e) =>
+                      updateLeaveRow(idx, applyBdChangeForStandardRow(r, e.target.value, rowKey))
+                    }
+                    className={inputCls}
+                  />
+                </div>
+                <div className="col-span-6 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>Rank</span>
+                  <OptionSelect
+                    value={r.rank}
+                    options={rankOptions}
+                    placeholder="Rank"
+                    ariaLabel={`Leave Rank Row ${idx + 1}`}
+                    onChange={(val) => {
+                      markRowEdited(rowKey);
+                      updateLeaveRow(idx, { ...r, rank: val });
+                    }}
+                  />
+                </div>
+                <div className="col-span-7 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>Name</span>
+                  <input
+                    value={r.name}
+                    placeholder="Name"
+                    onChange={(e) => {
+                      markRowEdited(rowKey);
+                      updateLeaveRow(idx, { ...r, name: e.target.value });
+                    }}
+                    className={inputCls}
+                  />
+                </div>
+                <div className="col-span-5 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>Trade</span>
+                  <OptionSelect
+                    value={r.trade}
+                    options={tradeOptions}
+                    placeholder="Trade"
+                    ariaLabel={`Leave Trade Row ${idx + 1}`}
+                    onChange={(val) => {
+                      markRowEdited(rowKey);
+                      updateLeaveRow(idx, { ...r, trade: val });
+                    }}
+                  />
+                </div>
+                <div className="col-span-4 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>From (Dt)</span>
+                  <DatePickerField
+                    value={r.from}
+                    dateFormat="DD.MM.YY"
+                    compact
+                    placeholder="DD.MM.YY"
+                    ariaLabel={`Leave From Date Row ${idx + 1}`}
+                    onChange={(formatted) => {
+                      const autoDays = computeInclusiveDays(formatted, r.to);
+                      updateLeaveRow(
+                        idx,
+                        { ...r, from: formatted, days: autoDays ?? r.days },
+                        { sortIfComplete: true },
+                      );
+                    }}
+                  />
+                </div>
+                <div className="col-span-4 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>To (Dt)</span>
+                  <DatePickerField
+                    value={r.to}
+                    dateFormat="DD.MM.YY"
+                    compact
+                    placeholder="DD.MM.YY"
+                    ariaLabel={`Leave To Date Row ${idx + 1}`}
+                    onChange={(formatted) => {
+                      const autoDays = computeInclusiveDays(r.from, formatted);
+                      updateLeaveRow(
+                        idx,
+                        { ...r, to: formatted, days: autoDays ?? r.days },
+                        { sortIfComplete: true },
+                      );
+                    }}
+                  />
+                </div>
+                <div className="col-span-2 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>Days</span>
+                  <input
+                    value={r.days}
+                    placeholder="Days"
+                    onChange={(e) => updateLeaveRow(idx, { ...r, days: e.target.value })}
+                    className={`${inputCls} text-center`}
+                  />
+                </div>
+                <div className="col-span-2 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>Kind</span>
+                  <OptionSelect
+                    value={r.kind}
+                    options={leaveKindOptions}
+                    placeholder="Kind"
+                    ariaLabel={`Leave Kind Row ${idx + 1}`}
+                    centered
+                    onChange={(val) => updateLeaveRow(idx, { ...r, kind: val })}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => handleDeleteLeaveRow(idx)}
-                  className="p-1 text-slate-400 hover:text-red-400 justify-self-center"
+                  className="col-span-12 md:col-span-1 inline-flex items-center justify-center gap-1 py-1 md:p-1 text-[11px] md:text-xs text-slate-400 hover:text-red-400 justify-self-end md:justify-self-center"
                   title="Remove row"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
+                  <span className="md:hidden">Remove</span>
                 </button>
               </div>
             ))}
@@ -1135,6 +1302,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
     return (
       <div className="space-y-2.5">
+        {renderBdDatalist()}
         {cParentHidden && (
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
             <span>&apos;C&apos; Allowances section is hidden from the document (data preserved; &apos;K&apos; Leave continues numbering).</span>
@@ -1251,8 +1419,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               totalCount={visibleTjraEntries.length}
               placeholder="Search BD/No, Rank, Name, Trade, Places..."
             />
-            <div className="max-h-64 overflow-auto space-y-1.5 pr-1">
-              <div className="min-w-[710px] space-y-1.5">
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+              <div className="md:min-w-[750px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TJRA_GRID_COLS}`}>
                   <span>BD/No</span>
                   <span>Rank</span>
@@ -1333,101 +1501,146 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     <div
                       key={rowKey}
                       onBlurCapture={(e) => handleRowBlurSort('tjra_rows', r, rowKey, isTjraRowComplete, e)}
-                      className={`grid ${TJRA_GRID_COLS} gap-1.5 items-center bg-[#0C1526] border border-slate-800 rounded-md p-1.5`}
+                      className={`grid grid-cols-12 md:grid ${TJRA_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                     >
                       {isLinked ? (
                         <>
-                          <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.bd_no || '—'}
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.bd_no || '—'}
+                            </div>
                           </div>
-                          <div className={`${readonlyCellCls} text-center`} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.rank || '—'}
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Rank</span>
+                            <div className={`${readonlyCellCls} text-center`} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.rank || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.name || '—'}
+                          <div className="col-span-7 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Name</span>
+                            <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.name || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.trade || '—'}
+                          <div className="col-span-5 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Trade</span>
+                            <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.trade || '—'}
+                            </div>
                           </div>
-                          <input
-                            value={r.tjra}
-                            placeholder="02"
-                            title="Manual TJRA days (Arrow Up/Down supported); LRA & Total auto-update"
-                            onChange={(e) => handleLinkedTjraChange(e.target.value)}
-                            onBlur={handleLinkedTjraBlur}
-                            onKeyDown={(e) => {
-                              if (e.key === 'ArrowUp') {
-                                e.preventDefault();
-                                handleLinkedTjraStep(1);
-                              } else if (e.key === 'ArrowDown') {
-                                e.preventDefault();
-                                handleLinkedTjraStep(-1);
-                              }
-                            }}
-                            className={`${inputCls} text-center tabular-nums`}
-                          />
-                          <div className={`${readonlyCellCls} text-center tabular-nums`} title="Auto-calculated (Total - TJRA)">
-                            {r.lra || '—'}
+                          <div className="col-span-2 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>TJRA</span>
+                            <input
+                              value={r.tjra}
+                              placeholder="02"
+                              title="Manual TJRA days (Arrow Up/Down supported); LRA & Total auto-update"
+                              onChange={(e) => handleLinkedTjraChange(e.target.value)}
+                              onBlur={handleLinkedTjraBlur}
+                              onKeyDown={(e) => {
+                                if (e.key === 'ArrowUp') {
+                                  e.preventDefault();
+                                  handleLinkedTjraStep(1);
+                                } else if (e.key === 'ArrowDown') {
+                                  e.preventDefault();
+                                  handleLinkedTjraStep(-1);
+                                }
+                              }}
+                              className={`${inputCls} text-center tabular-nums`}
+                            />
                           </div>
-                          <div className={`${readonlyCellCls} text-center tabular-nums`} title="Auto-matched to 'K' Leave Days">
-                            {r.total || '—'}
+                          <div className="col-span-2 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>LRA</span>
+                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Auto-calculated (Total - TJRA)">
+                              {r.lra || '—'}
+                            </div>
+                          </div>
+                          <div className="col-span-2 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Total</span>
+                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Auto-matched to 'K' Leave Days">
+                              {r.total || '—'}
+                            </div>
                           </div>
                         </>
                       ) : (
                         <>
-                          <input value={r.bd_no} placeholder="BD/No" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, bd_no: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
-                          <OptionSelect
-                            value={r.rank}
-                            options={rankOptions}
-                            placeholder="Select..."
-                            ariaLabel={`TJRA Rank Row ${idx + 1}`}
-                            onChange={(val) => { const next = [...data.tjra_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, tjra_rows: next }); }}
-                          />
-                          <input value={r.name} placeholder="Name" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
-                          <OptionSelect
-                            value={r.trade}
-                            options={tradeOptions}
-                            placeholder="Select..."
-                            ariaLabel={`TJRA Trade Row ${idx + 1}`}
-                            onChange={(val) => { const next = [...data.tjra_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, tjra_rows: next }); }}
-                          />
-                          <input
-                            value={r.tjra}
-                            placeholder="TJRA"
-                            onChange={(e) => {
-                              const next = [...data.tjra_rows];
-                              const nextVal = e.target.value;
-                              const sum = parseDayInt(nextVal) + parseDayInt(r.lra);
-                              next[idx] = { ...r, tjra: nextVal, total: sum > 0 ? formatPorDay(sum, false) : r.total };
-                              onChange({ ...data, tjra_rows: next });
-                            }}
-                            className={`${inputCls} text-center tabular-nums`}
-                          />
-                          <input
-                            value={r.lra}
-                            placeholder="LRA"
-                            onChange={(e) => {
-                              const next = [...data.tjra_rows];
-                              const nextVal = e.target.value;
-                              const sum = parseDayInt(r.tjra) + parseDayInt(nextVal);
-                              next[idx] = { ...r, lra: nextVal, total: sum > 0 ? formatPorDay(sum, false) : r.total };
-                              onChange({ ...data, tjra_rows: next });
-                            }}
-                            className={`${inputCls} text-center tabular-nums`}
-                          />
-                          <input value={r.total} placeholder="Total" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, total: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={`${inputCls} text-center tabular-nums`} />
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                          </div>
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Rank</span>
+                            <OptionSelect
+                              value={r.rank}
+                              options={rankOptions}
+                              placeholder="Rank"
+                              ariaLabel={`TJRA Rank Row ${idx + 1}`}
+                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.tjra_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, tjra_rows: next }); }}
+                            />
+                          </div>
+                          <div className="col-span-7 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Name</span>
+                            <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.tjra_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                          </div>
+                          <div className="col-span-5 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Trade</span>
+                            <OptionSelect
+                              value={r.trade}
+                              options={tradeOptions}
+                              placeholder="Trade"
+                              ariaLabel={`TJRA Trade Row ${idx + 1}`}
+                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.tjra_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, tjra_rows: next }); }}
+                            />
+                          </div>
+                          <div className="col-span-2 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>TJRA</span>
+                            <input
+                              value={r.tjra}
+                              placeholder="TJRA"
+                              onChange={(e) => {
+                                const next = [...data.tjra_rows];
+                                const nextVal = e.target.value;
+                                const sum = parseDayInt(nextVal) + parseDayInt(r.lra);
+                                next[idx] = { ...r, tjra: nextVal, total: sum > 0 ? formatPorDay(sum, false) : r.total };
+                                onChange({ ...data, tjra_rows: next });
+                              }}
+                              className={`${inputCls} text-center tabular-nums`}
+                            />
+                          </div>
+                          <div className="col-span-2 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>LRA</span>
+                            <input
+                              value={r.lra}
+                              placeholder="LRA"
+                              onChange={(e) => {
+                                const next = [...data.tjra_rows];
+                                const nextVal = e.target.value;
+                                const sum = parseDayInt(r.tjra) + parseDayInt(nextVal);
+                                next[idx] = { ...r, lra: nextVal, total: sum > 0 ? formatPorDay(sum, false) : r.total };
+                                onChange({ ...data, tjra_rows: next });
+                              }}
+                              className={`${inputCls} text-center tabular-nums`}
+                            />
+                          </div>
+                          <div className="col-span-2 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Total</span>
+                            <input value={r.total} placeholder="Total" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, total: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={`${inputCls} text-center tabular-nums`} />
+                          </div>
                         </>
                       )}
-                      <input value={r.places} placeholder="Places" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                      <div className="col-span-5 md:col-span-1 min-w-0">
+                        <span className={mobileFieldLblCls}>Places</span>
+                        <input value={r.places} placeholder="Places" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                      </div>
                       {isLinked ? (
                         <span
-                          className="p-1 text-slate-500 justify-self-center cursor-not-allowed"
+                          className="col-span-1 md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
                           title="Auto-added from 'K' Leave (remove in 'K' Leave)"
                         >
                           <Lock className="w-3.5 h-3.5" />
                         </span>
                       ) : (
-                        <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, tjra_rows: data.tjra_rows.filter((_, i) => i !== idx) }); }} className="p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                        <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, tjra_rows: data.tjra_rows.filter((_, i) => i !== idx) }); }} className="col-span-1 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -1479,8 +1692,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               shownCount={displayedMlrAuth.length}
               totalCount={data.mlr_auth_rows.length}
             />
-            <div className="max-h-64 overflow-auto space-y-1.5 pr-1">
-              <div className="min-w-[580px] space-y-1.5">
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+              <div className="md:min-w-[610px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
                   <span>BD/No</span>
                   <span>Rank</span>
@@ -1493,43 +1706,58 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <div
                     key={rowKey}
                     onBlurCapture={(e) => handleRowBlurSort('mlr_auth_rows', r, rowKey, isMlrAuthRowComplete, e)}
-                    className={`grid ${AUTH_GRID_COLS} gap-1.5 items-center bg-[#0C1526] border border-slate-800 rounded-md p-1.5`}
+                    className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                   >
-                    <input value={r.bd_no} placeholder="BD/No" onChange={(e) => { const next = [...data.mlr_auth_rows]; next[idx] = { ...r, bd_no: e.target.value }; onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
-                    <OptionSelect
-                      value={r.rank}
-                      options={rankOptions}
-                      placeholder="Select..."
-                      ariaLabel={`MLR Auth Rank Row ${idx + 1}`}
-                      onChange={(val) => { const next = [...data.mlr_auth_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, mlr_auth_rows: next }); }}
-                    />
-                    <input value={r.name} placeholder="Name" onChange={(e) => { const next = [...data.mlr_auth_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
-                    <OptionSelect
-                      value={r.trade}
-                      options={tradeOptions}
-                      placeholder="Select..."
-                      ariaLabel={`MLR Auth Trade Row ${idx + 1}`}
-                      onChange={(val) => { const next = [...data.mlr_auth_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, mlr_auth_rows: next }); }}
-                    />
-                    <DatePickerField
-                      value={r.wef}
-                      dateFormat="DD.MM.YY"
-                      compact
-                      placeholder="DD.MM.YY"
-                      ariaLabel={`MLR Auth Wef Date Row ${idx + 1}`}
-                      onChange={(formatted) => {
-                        const updated = { ...r, wef: formatted };
-                        const next = [...data.mlr_auth_rows];
-                        next[idx] = updated;
-                        if (isMlrAuthRowComplete(updated)) {
-                          releaseDraftKey(rowKey);
-                          onChange({ ...data, mlr_auth_rows: sortBySeniority(next) });
-                        } else {
-                          onChange({ ...data, mlr_auth_rows: next });
-                        }
-                      }}
-                    />
-                    <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, mlr_auth_rows: data.mlr_auth_rows.filter((_, i) => i !== idx) }); }} className="p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                    <div className="col-span-6 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>BD/No</span>
+                      <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.mlr_auth_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
+                    </div>
+                    <div className="col-span-6 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Rank</span>
+                      <OptionSelect
+                        value={r.rank}
+                        options={rankOptions}
+                        placeholder="Rank"
+                        ariaLabel={`MLR Auth Rank Row ${idx + 1}`}
+                        onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_auth_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, mlr_auth_rows: next }); }}
+                      />
+                    </div>
+                    <div className="col-span-7 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Name</span>
+                      <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.mlr_auth_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
+                    </div>
+                    <div className="col-span-5 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Trade</span>
+                      <OptionSelect
+                        value={r.trade}
+                        options={tradeOptions}
+                        placeholder="Trade"
+                        ariaLabel={`MLR Auth Trade Row ${idx + 1}`}
+                        onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_auth_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, mlr_auth_rows: next }); }}
+                      />
+                    </div>
+                    <div className="col-span-10 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Wef (Dt)</span>
+                      <DatePickerField
+                        value={r.wef}
+                        dateFormat="DD.MM.YY"
+                        compact
+                        placeholder="DD.MM.YY"
+                        ariaLabel={`MLR Auth Wef Date Row ${idx + 1}`}
+                        onChange={(formatted) => {
+                          const updated = { ...r, wef: formatted };
+                          const next = [...data.mlr_auth_rows];
+                          next[idx] = updated;
+                          if (isMlrAuthRowComplete(updated)) {
+                            releaseDraftKey(rowKey);
+                            onChange({ ...data, mlr_auth_rows: sortBySeniority(next) });
+                          } else {
+                            onChange({ ...data, mlr_auth_rows: next });
+                          }
+                        }}
+                      />
+                    </div>
+                    <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, mlr_auth_rows: data.mlr_auth_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -1568,8 +1796,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               shownCount={displayedMlrCont.length}
               totalCount={visibleMlrContEntries.length}
             />
-            <div className="max-h-64 overflow-auto space-y-1.5 pr-1">
-              <div className="min-w-[650px] space-y-1.5">
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+              <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
                   <span>BD/No</span>
                   <span>Rank</span>
@@ -1597,66 +1825,96 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     <div
                       key={rowKey}
                       onBlurCapture={(e) => handleRowBlurSort('mlr_cont_rows', r, rowKey, isMlrContRowComplete, e)}
-                      className={`grid ${TWO_DATE_GRID_COLS} gap-1.5 items-center bg-[#0C1526] border border-slate-800 rounded-md p-1.5`}
+                      className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                     >
                       {isLinked ? (
                         <>
-                          <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.bd_no || '—'}
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.bd_no || '—'}
+                            </div>
                           </div>
-                          <div className={`${readonlyCellCls} text-center`} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.rank || '—'}
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Rank</span>
+                            <div className={`${readonlyCellCls} text-center`} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.rank || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.name || '—'}
+                          <div className="col-span-7 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Name</span>
+                            <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.name || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                            {r.trade || '—'}
+                          <div className="col-span-5 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Trade</span>
+                            <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
+                              {r.trade || '—'}
+                            </div>
                           </div>
                         </>
                       ) : (
                         <>
-                          <input value={r.bd_no} placeholder="BD/No" onChange={(e) => { const next = [...data.mlr_cont_rows]; next[idx] = { ...r, bd_no: e.target.value }; onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
-                          <OptionSelect
-                            value={r.rank}
-                            options={rankOptions}
-                            placeholder="Select..."
-                            ariaLabel={`MLR Cont Rank Row ${idx + 1}`}
-                            onChange={(val) => { const next = [...data.mlr_cont_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, mlr_cont_rows: next }); }}
-                          />
-                          <input value={r.name} placeholder="Name" onChange={(e) => { const next = [...data.mlr_cont_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
-                          <OptionSelect
-                            value={r.trade}
-                            options={tradeOptions}
-                            placeholder="Select..."
-                            ariaLabel={`MLR Cont Trade Row ${idx + 1}`}
-                            onChange={(val) => { const next = [...data.mlr_cont_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, mlr_cont_rows: next }); }}
-                          />
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.mlr_cont_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
+                          </div>
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Rank</span>
+                            <OptionSelect
+                              value={r.rank}
+                              options={rankOptions}
+                              placeholder="Rank"
+                              ariaLabel={`MLR Cont Rank Row ${idx + 1}`}
+                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_cont_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, mlr_cont_rows: next }); }}
+                            />
+                          </div>
+                          <div className="col-span-7 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Name</span>
+                            <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.mlr_cont_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
+                          </div>
+                          <div className="col-span-5 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Trade</span>
+                            <OptionSelect
+                              value={r.trade}
+                              options={tradeOptions}
+                              placeholder="Trade"
+                              ariaLabel={`MLR Cont Trade Row ${idx + 1}`}
+                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_cont_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, mlr_cont_rows: next }); }}
+                            />
+                          </div>
                         </>
                       )}
-                      <div
-                        className={readonlyBoxCls}
-                        title="Auto-filled from 'K' Leave From Dt (read-only)"
-                      >
-                        <span className="truncate">{r.dt_ceased || '—'}</span>
-                        <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                      <div className="col-span-5 md:col-span-1 min-w-0">
+                        <span className={mobileFieldLblCls}>Dt Ceased</span>
+                        <div
+                          className={readonlyBoxCls}
+                          title="Auto-filled from 'K' Leave From Dt (read-only)"
+                        >
+                          <span className="truncate">{r.dt_ceased || '—'}</span>
+                          <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                        </div>
                       </div>
-                      <div
-                        className={readonlyBoxCls}
-                        title="Auto-filled as 'K' Leave To Dt + 1 day (read-only)"
-                      >
-                        <span className="truncate">{r.dt_cont || '—'}</span>
-                        <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                      <div className="col-span-5 md:col-span-1 min-w-0">
+                        <span className={mobileFieldLblCls}>Dt Cont</span>
+                        <div
+                          className={readonlyBoxCls}
+                          title="Auto-filled as 'K' Leave To Dt + 1 day (read-only)"
+                        >
+                          <span className="truncate">{r.dt_cont || '—'}</span>
+                          <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                        </div>
                       </div>
                       {isLinked ? (
                         <span
-                          className="p-1 text-slate-500 justify-self-center cursor-not-allowed"
+                          className="col-span-2 md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
                           title="Auto-added from 'K' Leave (remove in 'K' Leave)"
                         >
                           <Lock className="w-3.5 h-3.5" />
                         </span>
                       ) : (
-                        <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, mlr_cont_rows: data.mlr_cont_rows.filter((_, i) => i !== idx) }); }} className="p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                        <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, mlr_cont_rows: data.mlr_cont_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -1708,8 +1966,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               shownCount={displayedRec.length}
               totalCount={data.rec_allce_rows.length}
             />
-            <div className="max-h-64 overflow-auto space-y-1.5 pr-1">
-              <div className="min-w-[650px] space-y-1.5">
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+              <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
                   <span>BD/No</span>
                   <span>Rk</span>
@@ -1723,61 +1981,79 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <div
                     key={rowKey}
                     onBlurCapture={(e) => handleRowBlurSort('rec_allce_rows', r, rowKey, isRecRowComplete, e)}
-                    className={`grid ${TWO_DATE_GRID_COLS} gap-1.5 items-center bg-[#0C1526] border border-slate-800 rounded-md p-1.5`}
+                    className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                   >
-                    <input value={r.bd_no} placeholder="BD/No" onChange={(e) => { const next = [...data.rec_allce_rows]; next[idx] = { ...r, bd_no: e.target.value }; onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
-                    <OptionSelect
-                      value={r.rank}
-                      options={rankOptions}
-                      placeholder="Select..."
-                      ariaLabel={`Rec Allce Rank Row ${idx + 1}`}
-                      onChange={(val) => { const next = [...data.rec_allce_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, rec_allce_rows: next }); }}
-                    />
-                    <input value={r.name} placeholder="Name" onChange={(e) => { const next = [...data.rec_allce_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
-                    <OptionSelect
-                      value={r.trade}
-                      options={tradeOptions}
-                      placeholder="Select..."
-                      ariaLabel={`Rec Allce Trade Row ${idx + 1}`}
-                      onChange={(val) => { const next = [...data.rec_allce_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, rec_allce_rows: next }); }}
-                    />
-                    <DatePickerField
-                      value={r.last_from}
-                      dateFormat="DD.MM.YY"
-                      compact
-                      placeholder="DD.MM.YY"
-                      ariaLabel={`Rec Allce Last From Date Row ${idx + 1}`}
-                      onChange={(formatted) => {
-                        const updated = { ...r, last_from: formatted };
-                        const next = [...data.rec_allce_rows];
-                        next[idx] = updated;
-                        if (isRecRowComplete(updated)) {
-                          releaseDraftKey(rowKey);
-                          onChange({ ...data, rec_allce_rows: sortBySeniority(next) });
-                        } else {
-                          onChange({ ...data, rec_allce_rows: next });
-                        }
-                      }}
-                    />
-                    <DatePickerField
-                      value={r.last_to}
-                      dateFormat="DD.MM.YY"
-                      compact
-                      placeholder="DD.MM.YY"
-                      ariaLabel={`Rec Allce Last To Date Row ${idx + 1}`}
-                      onChange={(formatted) => {
-                        const updated = { ...r, last_to: formatted };
-                        const next = [...data.rec_allce_rows];
-                        next[idx] = updated;
-                        if (isRecRowComplete(updated)) {
-                          releaseDraftKey(rowKey);
-                          onChange({ ...data, rec_allce_rows: sortBySeniority(next) });
-                        } else {
-                          onChange({ ...data, rec_allce_rows: next });
-                        }
-                      }}
-                    />
-                    <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, rec_allce_rows: data.rec_allce_rows.filter((_, i) => i !== idx) }); }} className="p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                    <div className="col-span-6 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>BD/No</span>
+                      <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.rec_allce_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
+                    </div>
+                    <div className="col-span-6 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Rank</span>
+                      <OptionSelect
+                        value={r.rank}
+                        options={rankOptions}
+                        placeholder="Rank"
+                        ariaLabel={`Rec Allce Rank Row ${idx + 1}`}
+                        onChange={(val) => { markRowEdited(rowKey); const next = [...data.rec_allce_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, rec_allce_rows: next }); }}
+                      />
+                    </div>
+                    <div className="col-span-7 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Name</span>
+                      <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.rec_allce_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
+                    </div>
+                    <div className="col-span-5 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Trade</span>
+                      <OptionSelect
+                        value={r.trade}
+                        options={tradeOptions}
+                        placeholder="Trade"
+                        ariaLabel={`Rec Allce Trade Row ${idx + 1}`}
+                        onChange={(val) => { markRowEdited(rowKey); const next = [...data.rec_allce_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, rec_allce_rows: next }); }}
+                      />
+                    </div>
+                    <div className="col-span-5 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Last From (Dt)</span>
+                      <DatePickerField
+                        value={r.last_from}
+                        dateFormat="DD.MM.YY"
+                        compact
+                        placeholder="DD.MM.YY"
+                        ariaLabel={`Rec Allce Last From Date Row ${idx + 1}`}
+                        onChange={(formatted) => {
+                          const updated = { ...r, last_from: formatted };
+                          const next = [...data.rec_allce_rows];
+                          next[idx] = updated;
+                          if (isRecRowComplete(updated)) {
+                            releaseDraftKey(rowKey);
+                            onChange({ ...data, rec_allce_rows: sortBySeniority(next) });
+                          } else {
+                            onChange({ ...data, rec_allce_rows: next });
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="col-span-5 md:col-span-1 min-w-0">
+                      <span className={mobileFieldLblCls}>Last To (Dt)</span>
+                      <DatePickerField
+                        value={r.last_to}
+                        dateFormat="DD.MM.YY"
+                        compact
+                        placeholder="DD.MM.YY"
+                        ariaLabel={`Rec Allce Last To Date Row ${idx + 1}`}
+                        onChange={(formatted) => {
+                          const updated = { ...r, last_to: formatted };
+                          const next = [...data.rec_allce_rows];
+                          next[idx] = updated;
+                          if (isRecRowComplete(updated)) {
+                            releaseDraftKey(rowKey);
+                            onChange({ ...data, rec_allce_rows: sortBySeniority(next) });
+                          } else {
+                            onChange({ ...data, rec_allce_rows: next });
+                          }
+                        }}
+                      />
+                    </div>
+                    <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, rec_allce_rows: data.rec_allce_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -1833,8 +2109,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               shownCount={displayedHra.length}
               totalCount={visibleHraEntries.length}
             />
-            <div className="max-h-64 overflow-auto space-y-1.5 pr-1">
-              <div className="min-w-[580px] space-y-1.5">
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+              <div className="md:min-w-[610px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
                   <span>BD/No</span>
                   <span>Rk</span>
@@ -1867,28 +2143,43 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     <div
                       key={rowKey}
                       onBlurCapture={(e) => handleRowBlurSort('hra_rows', r, rowKey, isHraRowComplete, e)}
-                      className={`grid ${AUTH_GRID_COLS} gap-1.5 items-center bg-[#0C1526] border border-slate-800 rounded-md p-1.5`}
+                      className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                     >
                       {isLinked ? (
                         <>
-                          <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                            {r.bd_no || '—'}
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
+                              {r.bd_no || '—'}
+                            </div>
                           </div>
-                          <div className={`${readonlyCellCls} text-center`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                            {r.rank || '—'}
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Rank</span>
+                            <div className={`${readonlyCellCls} text-center`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
+                              {r.rank || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyCellCls} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                            {r.name || '—'}
+                          <div className="col-span-7 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Name</span>
+                            <div className={readonlyCellCls} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
+                              {r.name || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyCellCls} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                            {r.trade || '—'}
+                          <div className="col-span-5 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Trade</span>
+                            <div className={readonlyCellCls} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
+                              {r.trade || '—'}
+                            </div>
                           </div>
-                          <div className={readonlyBoxCls} title="Auto-filled from 'L' Marriage Date (read-only)">
-                            <span className="truncate">{r.wef || '—'}</span>
-                            <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                          <div className="col-span-10 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Wef (Dt)</span>
+                            <div className={readonlyBoxCls} title="Auto-filled from 'L' Marriage Date (read-only)">
+                              <span className="truncate">{r.wef || '—'}</span>
+                              <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                            </div>
                           </div>
                           <span
-                            className="p-1 text-slate-500 justify-self-center cursor-not-allowed"
+                            className="col-span-2 md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
                             title="Auto-added from 'L' Marriage (remove in 'L' Marriage)"
                           >
                             <Lock className="w-3.5 h-3.5" />
@@ -1896,41 +2187,56 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         </>
                       ) : (
                         <>
-                          <input value={r.bd_no} placeholder="BD/No" onChange={(e) => { const next = [...data.hra_rows]; next[idx] = { ...r, bd_no: e.target.value }; onChange({ ...data, hra_rows: next }); }} className={inputCls} />
-                          <OptionSelect
-                            value={r.rank}
-                            options={rankOptions}
-                            placeholder="Select..."
-                            ariaLabel={`HRA Rank Row ${idx + 1}`}
-                            onChange={(val) => { const next = [...data.hra_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, hra_rows: next }); }}
-                          />
-                          <input value={r.name} placeholder="Name" onChange={(e) => { const next = [...data.hra_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, hra_rows: next }); }} className={inputCls} />
-                          <OptionSelect
-                            value={r.trade}
-                            options={tradeOptions}
-                            placeholder="Select..."
-                            ariaLabel={`HRA Trade Row ${idx + 1}`}
-                            onChange={(val) => { const next = [...data.hra_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, hra_rows: next }); }}
-                          />
-                          <DatePickerField
-                            value={r.wef}
-                            dateFormat="DD.MM.YY"
-                            compact
-                            placeholder="DD.MM.YY"
-                            ariaLabel={`HRA Wef Date Row ${idx + 1}`}
-                            onChange={(formatted) => {
-                              const updated = { ...r, wef: formatted };
-                              const next = [...data.hra_rows];
-                              next[idx] = updated;
-                              if (isHraRowComplete(updated)) {
-                                releaseDraftKey(rowKey);
-                                onChange({ ...data, hra_rows: sortBySeniority(next) });
-                              } else {
-                                onChange({ ...data, hra_rows: next });
-                              }
-                            }}
-                          />
-                          <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, hra_rows: data.hra_rows.filter((_, i) => i !== idx) }); }} className="p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.hra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, hra_rows: next }); }} className={inputCls} />
+                          </div>
+                          <div className="col-span-6 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Rank</span>
+                            <OptionSelect
+                              value={r.rank}
+                              options={rankOptions}
+                              placeholder="Rank"
+                              ariaLabel={`HRA Rank Row ${idx + 1}`}
+                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.hra_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, hra_rows: next }); }}
+                            />
+                          </div>
+                          <div className="col-span-7 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Name</span>
+                            <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.hra_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, hra_rows: next }); }} className={inputCls} />
+                          </div>
+                          <div className="col-span-5 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Trade</span>
+                            <OptionSelect
+                              value={r.trade}
+                              options={tradeOptions}
+                              placeholder="Trade"
+                              ariaLabel={`HRA Trade Row ${idx + 1}`}
+                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.hra_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, hra_rows: next }); }}
+                            />
+                          </div>
+                          <div className="col-span-10 md:col-span-1 min-w-0">
+                            <span className={mobileFieldLblCls}>Wef (Dt)</span>
+                            <DatePickerField
+                              value={r.wef}
+                              dateFormat="DD.MM.YY"
+                              compact
+                              placeholder="DD.MM.YY"
+                              ariaLabel={`HRA Wef Date Row ${idx + 1}`}
+                              onChange={(formatted) => {
+                                const updated = { ...r, wef: formatted };
+                                const next = [...data.hra_rows];
+                                next[idx] = updated;
+                                if (isHraRowComplete(updated)) {
+                                  releaseDraftKey(rowKey);
+                                  onChange({ ...data, hra_rows: sortBySeniority(next) });
+                                } else {
+                                  onChange({ ...data, hra_rows: next });
+                                }
+                              }}
+                            />
+                          </div>
+                          <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, hra_rows: data.hra_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </>
@@ -2105,6 +2411,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
   return (
     <div className="space-y-2.5">
+      {renderBdDatalist()}
       {(occParentHidden || !activeOccEnabled) && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
           <span>
@@ -2239,13 +2546,15 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">BD/No</label>
                     <input
                       value={entry.bd_no}
+                      list={bdDatalistId}
                       placeholder="BD/No"
                       onChange={(e) => {
+                        const updated = applyBdChangeForOccRow(entry, e.target.value, rowKey);
                         if (occTab === 'marriage') {
-                          updateMarriageEntry(idx, { ...entry, bd_no: e.target.value });
+                          updateMarriageEntry(idx, updated);
                         } else {
                           const next = [...activeEntries];
-                          next[idx] = { ...entry, bd_no: e.target.value };
+                          next[idx] = updated;
                           updateEntries(next);
                         }
                       }}
@@ -2260,6 +2569,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       placeholder="Select..."
                       ariaLabel={`Occurrence Rank Entry ${idx + 1}`}
                       onChange={(val) => {
+                        markRowEdited(rowKey);
                         if (occTab === 'marriage') {
                           updateMarriageEntry(idx, { ...entry, rank: val });
                         } else {
@@ -2276,6 +2586,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       value={entry.name}
                       placeholder="Name"
                       onChange={(e) => {
+                        markRowEdited(rowKey);
                         if (occTab === 'marriage') {
                           updateMarriageEntry(idx, { ...entry, name: e.target.value });
                         } else {
@@ -2295,6 +2606,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       placeholder="Select..."
                       ariaLabel={`Occurrence Trade Entry ${idx + 1}`}
                       onChange={(val) => {
+                        markRowEdited(rowKey);
                         if (occTab === 'marriage') {
                           updateMarriageEntry(idx, { ...entry, trade_gp: val });
                         } else {

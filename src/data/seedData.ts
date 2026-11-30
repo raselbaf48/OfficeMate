@@ -60,6 +60,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tradesBn: DEFAULT_BAF_TRADES_BN,
   pinEnabled: false,
   pinCode: '',
+  loginPortalEnabled: true,
+  defaultMemberPin: '1124',
+  masterUserId: '48456',
+  registeredOffices: [
+    {
+      id: 'office-default',
+      unitName: '155 UASU BAF',
+      command: 'Bangladesh Air Force',
+      createdAt: '2026-10-01T08:00:00.000Z',
+    },
+  ],
   backupReminderDays: 7,
   lastBackupAt: undefined,
   themeMode: 'system',

@@ -2311,7 +2311,7 @@ export async function exportHtmlItemsToPdf(
 }
 
 export function exportPersonnelToCsv(people: Person[]): void {
-  const headers = ['BD/No', 'Rank', 'Name', 'Unit', 'Trade', 'Phone', 'Notes'];
+  const headers = ['Ser No', 'BD/No', 'Rank', 'Name', 'Trade', 'Unit', 'Phone', 'Notes'];
   const csvEscape = (val: string) => {
     const str = val ?? '';
     if (str.includes(',') || str.includes('"') || str.includes('\n')) {
@@ -2319,8 +2319,17 @@ export function exportPersonnelToCsv(people: Person[]): void {
     }
     return str;
   };
-  const rows = people.map((p) =>
-    [p.bd_no, p.rank, p.name, p.unit, p.trade, p.phone ?? '', p.notes ?? '']
+  const rows = people.map((p, idx) =>
+    [
+      String(idx + 1).padStart(2, '0'),
+      p.bd_no,
+      p.rank,
+      p.name,
+      p.trade,
+      p.unit,
+      p.phone ?? '',
+      p.notes ?? '',
+    ]
       .map(csvEscape)
       .join(','),
   );
@@ -2367,12 +2376,13 @@ export function parseSpreadsheetPasteOrCsv(raw: string): Array<Record<string, st
 
   const normalizedHeaders = firstRow.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
   const looksLikeHeader = normalizedHeaders.some((h) =>
-    ['bdno', 'bd', 'rank', 'name', 'unit', 'trade', 'leaveto', 'leavefrom'].includes(h),
+    ['bdno', 'bd', 'rank', 'name', 'unit', 'trade', 'leaveto', 'leavefrom', 'serno'].includes(h),
   );
 
   const headers = looksLikeHeader
     ? firstRow.map((h) => {
         const clean = h.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (clean === 'serno' || clean === 'sl' || clean === 'slno' || clean === 'serialno') return 'ser_no';
         if (clean === 'bdno' || clean === 'bd' || clean === 'serviceno') return 'bd_no';
         if (clean === 'rank') return 'rank';
         if (clean === 'name' || clean === 'fullname') return 'name';
@@ -2382,7 +2392,7 @@ export function parseSpreadsheetPasteOrCsv(raw: string): Array<Record<string, st
         if (clean === 'notes' || clean === 'remarks') return 'notes';
         return h.toLowerCase().replace(/\s+/g, '_');
       })
-    : ['bd_no', 'rank', 'name', 'unit', 'trade', 'phone', 'notes'];
+    : ['bd_no', 'rank', 'name', 'trade', 'unit', 'phone', 'notes'];
 
   const dataRows = looksLikeHeader ? lines.slice(1) : lines;
 

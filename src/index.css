@@ -52,35 +52,44 @@ html[data-theme='light'] .om-hero-banner {
 }
 
 /* Canvas, Header & Preview Desk */
-html[data-theme='light'] .bg-\[\#060B16\] {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.bg-\[\#060B16\], .bg-slate-950) {
   background-color: #f1f5f9;
 }
 
-html[data-theme='light'] .bg-\[\#08101E\]\/95 {
-  background-color: rgba(255, 255, 255, 0.94);
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.bg-\[\#08101E\]\/95) {
+  background-color: rgba(255, 255, 255, 0.95);
 }
 
-html[data-theme='light'] .bg-\[\#080E1B\] {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.bg-\[\#080E1B\]) {
   background-color: #e2e8f0;
 }
 
-/* Secondary strips, table headers & sub-panels */
-html[data-theme='light'] .bg-\[\#0A1120\],
-html[data-theme='light'] .bg-\[\#070E1A\]\/65,
-html[data-theme='light'] .bg-\[\#070E1A\]\/60,
-html[data-theme='light'] .bg-\[\#09101E\],
-html[data-theme='light'] .bg-\[\#09101E\]\/75 {
-  background-color: #f8fafc;
+/* Secondary strips, filter bars, readonly wells & sub-panels */
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
+    .bg-\[\#0A1120\],
+    .bg-\[\#070E1A\]\/65,
+    .bg-\[\#070E1A\]\/60,
+    .bg-\[\#09101E\],
+    .bg-\[\#09101E\]\/75,
+    .bg-\[\#091120\],
+    .bg-\[\#0B1424\],
+    .bg-\[\#0D1628\]
+  ) {
+  background-color: #f1f5f9;
 }
 
 /* Primary Cards, Modals & Popovers */
-html[data-theme='light'] .bg-\[\#091220\],
-html[data-theme='light'] .bg-\[\#0B1525\],
-html[data-theme='light'] .bg-\[\#0C1526\],
-html[data-theme='light'] .bg-\[\#0C182B\],
-html[data-theme='light'] .bg-\[\#0E182B\],
-html[data-theme='light'] .bg-\[\#0F1A2E\],
-html[data-theme='light'] .bg-\[\#131B2E\] {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
+    .bg-\[\#09111F\],
+    .bg-\[\#091220\],
+    .bg-\[\#0B1525\],
+    .bg-\[\#0C1526\],
+    .bg-\[\#0C182B\],
+    .bg-\[\#0E182B\],
+    .bg-\[\#0F1726\],
+    .bg-\[\#0F1A2E\],
+    .bg-\[\#131B2E\]
+  ) {
   background-color: #ffffff;
 }
 
@@ -89,26 +98,32 @@ html[data-theme='light'] .hover\:bg-\[\#0C182B\]:hover {
 }
 
 /* Inputs, Pills & Icon Wells */
-html[data-theme='light'] .bg-\[\#0F1B2E\] {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.bg-\[\#0F1B2E\]) {
   background-color: #ecfdf5;
 }
 
-html[data-theme='light'] .bg-\[\#111C31\],
-html[data-theme='light'] .bg-\[\#111C31\]\/90,
-html[data-theme='light'] .bg-\[\#111C31\]\/80,
-html[data-theme='light'] .bg-\[\#111C31\]\/70,
-html[data-theme='light'] .bg-\[\#1B253E\] {
-  background-color: #f8fafc;
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
+    .bg-\[\#111C31\],
+    .bg-\[\#111C31\]\/90,
+    .bg-\[\#111C31\]\/80,
+    .bg-\[\#111C31\]\/70,
+    .bg-\[\#1B253E\]
+  ) {
+  background-color: #ffffff;
 }
 
 html[data-theme='light'] .hover\:bg-\[\#111C31\]:hover,
 html[data-theme='light'] .hover\:bg-\[\#1E2A45\]:hover,
 html[data-theme='light'] .hover\:bg-\[\#243254\]:hover {
-  background-color: #eef2f6;
+  background-color: #f1f5f9;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *)):is(.bg-slate-800) {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.bg-slate-800) {
   background-color: #e2e8f0;
+}
+
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.bg-slate-950\/20) {
+  background-color: rgba(15, 23, 42, 0.08);
 }
 
 html[data-theme='light'] .hover\:bg-slate-800:hover,
@@ -125,8 +140,14 @@ html[data-theme='light'] .active\:bg-slate-800\/65:active {
   background-color: rgba(15, 23, 42, 0.08);
 }
 
-/* Borders & Dividers on Dark-First Pages (excludes .om-sidebar and .a4-paper) */
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(
+/* Native select option dropdown legibility in Light mode */
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)) option {
+  color: #0f172a;
+  background-color: #ffffff;
+}
+
+/* Borders & Dividers on Dark-First Pages (excludes .om-sidebar, .om-auth-portal, and .a4-paper) */
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(
     .border-slate-800,
     .border-slate-800\/90,
     .border-slate-800\/80,
@@ -136,7 +157,7 @@ html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-pap
   border-color: #e2e8f0;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(
     .divide-slate-800,
     .divide-slate-800\/80,
     .divide-slate-800\/70
@@ -144,8 +165,9 @@ html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-pap
   border-color: #e2e8f0;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(
     .border-slate-700,
+    .border-slate-700\/90,
     .border-slate-700\/80,
     .border-slate-700\/70
   ),
@@ -153,86 +175,104 @@ html[data-theme='light'] .hover\:border-slate-700:hover {
   border-color: #cbd5e1;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.border-slate-600),
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.border-slate-600),
 html[data-theme='light'] .hover\:border-slate-600:hover {
   border-color: #94a3b8;
 }
 
-/* Typography Contrast on Light Surfaces (excludes .om-sidebar and .a4-paper) */
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-white),
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *)):is(.hover\:text-white):hover,
-html[data-theme='light'] .group:hover :where(:not(.om-sidebar *)):is(.group-hover\:text-white) {
+/* Typography Contrast on Light Surfaces (excludes .om-sidebar, .om-auth-portal, and .a4-paper) */
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-white),
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.hover\:text-white):hover,
+html[data-theme='light'] .group:hover :where(:not(.om-sidebar *):not(.om-auth-portal *)):is(.group-hover\:text-white) {
   color: #0f172a;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-slate-100) {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-slate-100) {
   color: #0f172a;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-slate-200) {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-slate-200) {
   color: #1e293b;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-slate-300),
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-slate-300),
 html[data-theme='light'] .hover\:text-slate-300:hover {
   color: #334155;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-slate-400) {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-slate-400) {
   color: #475569;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-slate-500),
-html[data-theme='light'] .placeholder\:text-slate-500::placeholder {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-slate-500),
+html[data-theme='light'] .placeholder\:text-slate-500::placeholder,
+html[data-theme='light'] .placeholder-slate-400::placeholder,
+html[data-theme='light'] .placeholder\:text-slate-400::placeholder {
   color: #64748b;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.a4-paper)):is(.text-slate-600) {
-  color: #94a3b8;
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *):not(.a4-paper)):is(.text-slate-600) {
+  color: #64748b;
 }
 
 /* Semantic Accent Typography on Light Surfaces */
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *)):is(.text-emerald-200, .text-emerald-200\/85) {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
+    .text-emerald-100,
+    .text-emerald-200,
+    .text-emerald-200\/85,
+    .text-emerald-200\/70
+  ) {
   color: #065f46;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *)):is(.text-emerald-300),
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
+    .text-emerald-300,
+    .text-emerald-300\/90,
+    .text-emerald-300\/80,
+    .text-emerald-300\/75,
+    .text-emerald-300\/60
+  ),
 html[data-theme='light'] .hover\:text-emerald-300:hover,
 html[data-theme='light'] .group:hover .group-hover\:text-emerald-300 {
   color: #047857;
 }
 
-html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *)):is(
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
     .text-emerald-400,
     .text-emerald-400\/90,
     .text-emerald-400\/85,
-    .text-emerald-400\/80
+    .text-emerald-400\/80,
+    .text-emerald-400\/70
   ),
 html[data-theme='light'] .group:hover .group-hover\:text-emerald-400 {
   color: #059669;
 }
 
-html[data-theme='light'] .text-amber-200,
-html[data-theme='light'] .text-amber-300,
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(
+    .text-amber-100,
+    .text-amber-200,
+    .text-amber-200\/75,
+    .text-amber-300,
+    .text-amber-400,
+    .text-amber-400\/70
+  ),
 html[data-theme='light'] .group:hover .group-hover\:text-amber-300 {
   color: #b45309;
 }
 
-html[data-theme='light'] .text-sky-300,
-html[data-theme='light'] .text-sky-400 {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.text-sky-300, .text-sky-400) {
   color: #0369a1;
 }
 
-html[data-theme='light'] .text-indigo-300 {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.text-indigo-300, .text-indigo-400) {
   color: #4338ca;
 }
 
-html[data-theme='light'] .text-rose-400 {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.text-rose-400) {
   color: #e11d48;
 }
 
-html[data-theme='light'] .text-red-200,
-html[data-theme='light'] .text-red-400 {
+html[data-theme='light'] :where(:not(.om-sidebar):not(.om-sidebar *):not(.om-auth-portal):not(.om-auth-portal *)):is(.text-red-200, .text-red-300, .text-red-400) {
   color: #dc2626;
 }
 

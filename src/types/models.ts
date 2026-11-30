@@ -93,6 +93,26 @@ export interface Person {
   trade: string;
   phone?: string;
   notes?: string;
+  loginPin?: string;
+  loginPinHash?: string;
+  loginDisabled?: boolean;
+  pinUpdatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SignupRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface SignupRequest {
+  id: string;
+  bdNo: string;
+  pinHash: string;
+  rank: string;
+  name: string;
+  nameBn?: string;
+  trade: string;
+  unit: string;
+  status: SignupRequestStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -134,6 +154,39 @@ export type DateFormatOption =
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type AnimationPace = 'relaxed' | 'normal' | 'minimal';
 
+export interface RegisteredOffice {
+  id: string;
+  unitName: string;
+  command?: string;
+  createdAt: string;
+}
+
+export interface LoggedInSession {
+  bd_no: string;
+  rank: string;
+  name: string;
+  trade: string;
+  unit: string;
+  role: 'member' | 'master';
+}
+
+export type LoginLogStatus = 'success' | 'failed';
+export type LoginLogRole = 'member' | 'master';
+
+export interface LoginLogEntry {
+  id: string;
+  bdNo: string;
+  rank: string;
+  name: string;
+  unit: string;
+  role: LoginLogRole;
+  status: LoginLogStatus;
+  reason?: string;
+  device: string;
+  timestamp: string;
+  source?: 'firebase' | 'local';
+}
+
 export interface AppSettings {
   id: 'default';
   defaultUnit: string;
@@ -146,6 +199,12 @@ export interface AppSettings {
   tradesBn?: string[];
   pinEnabled: boolean;
   pinCode: string;
+  loginPortalEnabled?: boolean;
+  defaultMemberPin?: string;
+  masterUserId?: string;
+  masterPasswordHash?: string;
+  masterPinUpdatedAt?: string;
+  registeredOffices?: RegisteredOffice[];
   backupReminderDays: number;
   lastBackupAt?: string;
   themeMode?: ThemeMode;

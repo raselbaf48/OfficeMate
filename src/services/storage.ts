@@ -23,6 +23,7 @@ import {
   toEnglishRank,
   toEnglishTrade,
 } from '../utils/airmenDatabase';
+import { normalizeUserScopeKey } from '../utils/userScopedStorage';
 
 export interface OfficeMateBackupPayload {
   version: number;
@@ -35,6 +36,12 @@ export interface OfficeMateBackupPayload {
 }
 
 export interface StorageService {
+  setActiveUser(
+    userKey: string,
+    seedMember?: Person | null,
+    globalSettings?: AppSettings,
+  ): Promise<void>;
+  getActiveUserKey(): string;
   seedInitialData(): Promise<void>;
   getTemplates(): Promise<Template[]>;
   getTemplate(id: string): Promise<Template | undefined>;
@@ -72,8 +79,8 @@ class OfficeMateDB extends Dexie {
   documents!: Table<GeneratedDocument, string>;
   settings!: Table<AppSettings, string>;
 
-  constructor() {
-    super('officemate_db');
+  constructor(dbName: string) {
+    super(dbName);
     this.version(1).stores({
       templates: 'id, name, category, updatedAt',
       personnel: 'id, bd_no, rank, name, unit, trade',
@@ -84,16 +91,90 @@ class OfficeMateDB extends Dexie {
   }
 }
 
-const db = new OfficeMateDB();
-
 class DexieStorageService implements StorageService {
-  private seeded = false;
+  private currentScope = 'default';
+  private dbByScope = new Map<string, OfficeMateDB>();
+  private seededScopes = new Set<string>();
+  private seedMemberByScope = new Map<string, Person | null>();
+  private globalSettingsByScope = new Map<string, AppSettings>();
+  private upsertQueue: Promise<unknown> = Promise.resolve();
+
+  private getDb(scope = this.currentScope): OfficeMateDB {
+    let instance = this.dbByScope.get(scope);
+    if (!instance) {
+      const dbName =
+        scope === 'default'
+          ? 'officemate_db'
+          : `officemate_workspace_${scope}`;
+      instance = new OfficeMateDB(dbName);
+      this.dbByScope.set(scope, instance);
+    }
+    return instance;
+  }
+
+  getActiveUserKey(): string {
+    return this.currentScope;
+  }
+
+  async setActiveUser(
+    userKey: string,
+    seedMember?: Person | null,
+    globalSettings?: AppSettings,
+  ): Promise<void> {
+    const scope = normalizeUserScopeKey(userKey);
+    this.currentScope = scope;
+    if (seedMember !== undefined) {
+      this.seedMemberByScope.set(scope, seedMember);
+    }
+    if (globalSettings !== undefined) {
+      this.globalSettingsByScope.set(scope, globalSettings);
+    }
+    await this.seedInitialData();
+  }
 
   async seedInitialData(): Promise<void> {
-    if (this.seeded) return;
+    const scope = this.currentScope;
+    if (this.seededScopes.has(scope)) return;
+
+    const db = this.getDb(scope);
+    const inheritedGlobal = this.globalSettingsByScope.get(scope);
+    const seedMember = this.seedMemberByScope.get(scope);
+
     const settingsCount = await db.settings.count();
     if (settingsCount === 0) {
-      await db.settings.put(DEFAULT_SETTINGS);
+      const memberUnit = seedMember?.unit?.trim();
+      const initialSettings: AppSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(inheritedGlobal
+          ? {
+              defaultUnit: memberUnit || inheritedGlobal.defaultUnit || DEFAULT_SETTINGS.defaultUnit,
+              dateFormat: inheritedGlobal.dateFormat || DEFAULT_SETTINGS.dateFormat,
+              ranks: inheritedGlobal.ranks?.length
+                ? inheritedGlobal.ranks
+                : DEFAULT_BAF_RANKS,
+              ranksBn: inheritedGlobal.ranksBn?.length
+                ? inheritedGlobal.ranksBn
+                : DEFAULT_BAF_RANKS_BN,
+              trades: inheritedGlobal.trades?.length
+                ? inheritedGlobal.trades
+                : DEFAULT_BAF_TRADES,
+              tradesBn: inheritedGlobal.tradesBn?.length
+                ? inheritedGlobal.tradesBn
+                : DEFAULT_BAF_TRADES_BN,
+              themeMode: inheritedGlobal.themeMode ?? DEFAULT_SETTINGS.themeMode,
+              animationPace:
+                inheritedGlobal.animationPace ?? DEFAULT_SETTINGS.animationPace,
+              loginPortalEnabled:
+                inheritedGlobal.loginPortalEnabled ?? DEFAULT_SETTINGS.loginPortalEnabled,
+            }
+          : memberUnit
+            ? { defaultUnit: memberUnit }
+            : {}),
+        id: 'default',
+        pinEnabled: false,
+        pinCode: '',
+      };
+      await db.settings.put(initialSettings);
     } else {
       const existingSettings = await db.settings.get('default');
       if (existingSettings) {
@@ -156,40 +237,50 @@ class DexieStorageService implements StorageService {
 
     const peopleCount = await db.personnel.count();
     if (peopleCount === 0) {
-      await db.personnel.bulkPut(INITIAL_PERSONNEL);
+      if (scope === 'default' || scope === 'master') {
+        await db.personnel.bulkPut(INITIAL_PERSONNEL);
+      } else if (seedMember) {
+        await db.personnel.put({
+          ...seedMember,
+          id: seedMember.id || `person-${scope}`,
+        });
+      }
     }
 
-    this.seeded = true;
+    this.seededScopes.add(scope);
   }
 
   async getTemplates(): Promise<Template[]> {
     await this.seedInitialData();
-    return db.templates.orderBy('updatedAt').reverse().toArray();
+    return this.getDb().templates.orderBy('updatedAt').reverse().toArray();
   }
 
   async getTemplate(id: string): Promise<Template | undefined> {
     await this.seedInitialData();
-    return db.templates.get(id);
+    return this.getDb().templates.get(id);
   }
 
   async saveTemplate(template: Template): Promise<void> {
-    await db.templates.put({
+    await this.seedInitialData();
+    await this.getDb().templates.put({
       ...template,
       updatedAt: new Date().toISOString(),
     });
   }
 
   async deleteTemplate(id: string): Promise<void> {
-    await db.templates.delete(id);
+    await this.seedInitialData();
+    await this.getDb().templates.delete(id);
   }
 
   async getPeople(): Promise<Person[]> {
     await this.seedInitialData();
-    return db.personnel.orderBy('name').toArray();
+    return this.getDb().personnel.orderBy('name').toArray();
   }
 
   async savePerson(person: Person): Promise<void> {
-    await db.personnel.put({
+    await this.seedInitialData();
+    await this.getDb().personnel.put({
       ...person,
       updatedAt: new Date().toISOString(),
     });
@@ -199,7 +290,17 @@ class DexieStorageService implements StorageService {
     input: AirmanUpsertPayload,
     settings?: Pick<AppSettings, 'ranks' | 'ranksBn' | 'trades' | 'tradesBn' | 'defaultUnit'>,
   ): Promise<Person | null> {
+    const task = this.upsertQueue.then(() => this.performUpsertPersonByBdNo(input, settings));
+    this.upsertQueue = task.catch(() => undefined);
+    return task;
+  }
+
+  private async performUpsertPersonByBdNo(
+    input: AirmanUpsertPayload,
+    settings?: Pick<AppSettings, 'ranks' | 'ranksBn' | 'trades' | 'tradesBn' | 'defaultUnit'>,
+  ): Promise<Person | null> {
     await this.seedInitialData();
+    const db = this.getDb();
     const normBd = normalizeBdNo(input.bd_no);
     if (!normBd || normBd.length < 3) return null;
 
@@ -223,7 +324,7 @@ class DexieStorageService implements StorageService {
         rank: incomingRank,
         name: incomingNameEn || incomingNameBn,
         name_bn: incomingNameBn || undefined,
-        unit: incomingUnit || settings?.defaultUnit || DEFAULT_SETTINGS.defaultUnit,
+        unit: incomingUnit || settings?.defaultUnit || '',
         trade: incomingTrade,
         phone: '',
         notes: '',
@@ -238,7 +339,10 @@ class DexieStorageService implements StorageService {
     const nextName = incomingNameEn || existing.name;
     const nextNameBn = incomingNameBn || existing.name_bn;
     const nextTrade = incomingTrade || existing.trade;
-    const nextUnit = incomingUnit || existing.unit || settings?.defaultUnit || DEFAULT_SETTINGS.defaultUnit;
+    const nextUnit =
+      incomingUnit && (!existing.unit || !isBanglaScriptText(incomingUnit))
+        ? incomingUnit
+        : existing.unit || incomingUnit || settings?.defaultUnit || '';
     const nextBd = existing.bd_no || normBd;
 
     if (
@@ -267,45 +371,51 @@ class DexieStorageService implements StorageService {
   }
 
   async bulkSavePeople(people: Person[]): Promise<void> {
-    await db.personnel.bulkPut(people);
+    await this.seedInitialData();
+    await this.getDb().personnel.bulkPut(people);
   }
 
   async deletePerson(id: string): Promise<void> {
-    await db.personnel.delete(id);
+    await this.seedInitialData();
+    await this.getDb().personnel.delete(id);
   }
 
   async getSigners(): Promise<Signer[]> {
     await this.seedInitialData();
-    return db.signers.toArray();
+    return this.getDb().signers.toArray();
   }
 
   async saveSigner(signer: Signer): Promise<void> {
-    await db.signers.put(signer);
+    await this.seedInitialData();
+    await this.getDb().signers.put(signer);
   }
 
   async deleteSigner(id: string): Promise<void> {
-    await db.signers.delete(id);
+    await this.seedInitialData();
+    await this.getDb().signers.delete(id);
   }
 
   async getDocuments(): Promise<GeneratedDocument[]> {
     await this.seedInitialData();
-    return db.documents.orderBy('createdAt').reverse().toArray();
+    return this.getDb().documents.orderBy('createdAt').reverse().toArray();
   }
 
   async saveDocument(doc: GeneratedDocument): Promise<void> {
-    await db.documents.put({
+    await this.seedInitialData();
+    await this.getDb().documents.put({
       ...doc,
       updatedAt: new Date().toISOString(),
     });
   }
 
   async deleteDocument(id: string): Promise<void> {
-    await db.documents.delete(id);
+    await this.seedInitialData();
+    await this.getDb().documents.delete(id);
   }
 
   async getSettings(): Promise<AppSettings> {
     await this.seedInitialData();
-    const s = await db.settings.get('default');
+    const s = await this.getDb().settings.get('default');
     if (!s) return DEFAULT_SETTINGS;
     return {
       ...DEFAULT_SETTINGS,
@@ -314,11 +424,18 @@ class DexieStorageService implements StorageService {
       ranksBn: s.ranksBn?.length ? s.ranksBn : DEFAULT_BAF_RANKS_BN,
       trades: s.trades?.length ? s.trades : DEFAULT_BAF_TRADES,
       tradesBn: s.tradesBn?.length ? s.tradesBn : DEFAULT_BAF_TRADES_BN,
+      loginPortalEnabled: s.loginPortalEnabled ?? DEFAULT_SETTINGS.loginPortalEnabled,
+      defaultMemberPin: s.defaultMemberPin || DEFAULT_SETTINGS.defaultMemberPin,
+      masterUserId: s.masterUserId || DEFAULT_SETTINGS.masterUserId,
+      registeredOffices: s.registeredOffices?.length
+        ? s.registeredOffices
+        : DEFAULT_SETTINGS.registeredOffices,
     };
   }
 
   async saveSettings(settings: AppSettings): Promise<void> {
-    await db.settings.put({ ...settings, id: 'default' });
+    await this.seedInitialData();
+    await this.getDb().settings.put({ ...settings, id: 'default' });
   }
 
   async exportBackup(): Promise<OfficeMateBackupPayload> {
@@ -349,6 +466,7 @@ class DexieStorageService implements StorageService {
       throw new Error('Invalid OfficeMate backup JSON file.');
     }
 
+    const db = this.getDb();
     await db.transaction(
       'rw',
       [db.templates, db.personnel, db.signers, db.documents, db.settings],
