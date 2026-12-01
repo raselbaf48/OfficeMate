@@ -83,6 +83,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       unit: '',
       trade: '',
       phone: '',
+      living_status: '',
       permanent_district: '',
       permanent_district_bn: '',
       notes: '',
@@ -113,6 +114,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
           trade: editing.trade.trim() || existingByBd.trade,
           unit: editing.unit.trim() || existingByBd.unit || '',
           phone: editing.phone?.trim() || existingByBd.phone || '',
+          living_status: editing.living_status?.trim() || existingByBd.living_status,
           permanent_district:
             editing.permanent_district?.trim() || existingByBd.permanent_district,
           permanent_district_bn:
@@ -163,6 +165,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
           unit: (r.unit ?? '').trim() || prev?.unit || settings.defaultUnit,
           trade: (r.trade ?? '').trim() || prev?.trade || '',
           phone: (r.phone ?? '').trim() || prev?.phone || '',
+          living_status: prev?.living_status,
           permanent_district: prev?.permanent_district,
           permanent_district_bn: prev?.permanent_district_bn,
           notes: (r.notes ?? '').trim() || prev?.notes || '',
@@ -367,6 +370,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                         trade: matched.trade || editing.trade,
                         unit: matched.unit || editing.unit,
                         phone: matched.phone || editing.phone,
+                        living_status: matched.living_status || editing.living_status,
                         permanent_district:
                           matched.permanent_district || editing.permanent_district,
                         permanent_district_bn:
@@ -624,6 +628,24 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Living Status
+                </label>
+                <select
+                  value={editing.living_status ?? ''}
+                  onChange={(e) => setEditing({ ...editing, living_status: e.target.value })}
+                  className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
+                >
+                  <option value="">Select</option>
+                  <option value="L/In">L/In</option>
+                  <option value="L/O">L/O</option>
+                </select>
+              </div>
+              <div />
             </div>
 
             <div className="pt-2 flex justify-end gap-2">

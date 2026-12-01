@@ -92,6 +92,8 @@ export interface Person {
   unit: string;
   trade: string;
   phone?: string;
+  /** Living status: 'L/In' or 'L/O'. */
+  living_status?: string;
   /** Permanent address — district only. */
   permanent_district?: string;
   /** Permanent district, Bangla (auto-filled from the English district). */

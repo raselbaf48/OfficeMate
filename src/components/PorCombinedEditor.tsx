@@ -885,6 +885,12 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     return { ...row, bd_no: nextBd };
   };
 
+  /** TJRA "Places" auto-fills with the member's Home District from the Member Database. */
+  const homeDistrictForBd = (bdNo: string): string => {
+    const person = findPersonByBdNo(personnel, bdNo);
+    return (person?.permanent_district ?? '').trim();
+  };
+
   const applyBdChangeForOccRow = (
     entry: PorOccurrenceEntry,
     nextBd: string,
@@ -1210,6 +1216,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           rank: ensuredNext.rank,
           name: ensuredNext.name,
           trade: ensuredNext.trade,
+          // Places auto-fills with the Home District when still blank.
+          places: t.places?.trim() ? t.places : homeDistrictForBd(ensuredNext.bd_no) || t.places,
           ...split,
         };
       });
@@ -1385,7 +1393,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         name: newLeave.name,
         trade: newLeave.trade,
         ...split,
-        places: '',
+        // Places = the member's Home District (from the Member Database).
+        places: homeDistrictForBd(newLeave.bd_no),
       };
       const livingOut = isLeaveLivingOut(newLeave);
       const newMlrCont: PorMlrContRow = {
@@ -2178,7 +2187,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>BD No</span>
-                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.tjra_rows]; const filled = applyBdChangeForStandardRow(r, e.target.value, rowKey); if (!filled.places?.trim()) { const dist = homeDistrictForBd(filled.bd_no); if (dist) filled.places = dist; } next[idx] = filled; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
                           </div>
                           <div className="col-span-6 md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Rank</span>
@@ -2242,7 +2251,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       )}
                       <div className="col-span-5 md:col-span-1 min-w-0">
                         <span className={mobileFieldLblCls}>Places</span>
-                        <input value={r.places} placeholder="Places" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                        <input value={r.places} placeholder="Home District" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
                       </div>
                       {isLinked ? (
                         <span
@@ -2860,6 +2869,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               const row: PorTjraRow = {
                 ...tjraDraft,
                 total: tjraDraft.total.trim() || (sum > 0 ? formatPorDay(sum, false) : ''),
+                // Places = the member's Home District when left blank.
+                places: tjraDraft.places.trim() || homeDistrictForBd(tjraDraft.bd_no),
               };
               if (!isTjraRowComplete(row)) {
                 setTjraError('All fields must be filled: BD No, Rank, Name, Trade, TJRA or LRA, Total and Places.');
@@ -2887,7 +2898,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
-                <input value={tjraDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setTjraDraft(applyBdChangeForStandardRow(tjraDraft, e.target.value, tjraDraft.id || 'add-tjra'))} className={inputCls} />
+                <input value={tjraDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => { const next = applyBdChangeForStandardRow(tjraDraft, e.target.value, tjraDraft.id || 'add-tjra'); if (!next.places?.trim()) { const dist = homeDistrictForBd(next.bd_no); if (dist) next.places = dist; } setTjraDraft(next); }} className={inputCls} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
@@ -2918,7 +2929,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             </div>
             <div>
               <label className="block text-[11px] font-medium text-slate-300 mb-1">Places *</label>
-              <input value={tjraDraft.places} placeholder="Places" onChange={(e) => setTjraDraft({ ...tjraDraft, places: e.target.value })} className={inputCls} />
+              <input value={tjraDraft.places} placeholder="Home District (auto)" onChange={(e) => setTjraDraft({ ...tjraDraft, places: e.target.value })} className={inputCls} />
             </div>
           </AddModal>
         )}

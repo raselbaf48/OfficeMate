@@ -62,7 +62,12 @@ import {
   SignupRequest,
   Template,
 } from '../types/models';
-import { findPersonByBdNo, normalizeBdNo } from '../utils/airmenDatabase';
+import {
+  findPersonByBdNo,
+  normalizeBdNo,
+  toBanglaRank,
+  toBanglaTrade,
+} from '../utils/airmenDatabase';
 import {
   getEffectiveDefaultMemberPin,
   getEffectiveMasterUserId,
@@ -79,7 +84,7 @@ import {
   parseSpreadsheetPasteOrCsv,
 } from '../utils/exporters';
 import { BACKDROP_TRANSITION, SMOOTH_EASE } from '../utils/motionConfig';
-import { formatDateByPattern } from '../utils/placeholderEngine';
+import { formatDateByPattern, toBanglaDigits } from '../utils/placeholderEngine';
 import { sortBySeniority } from '../utils/porCombinedRenderer';
 
 type MasterTab =
@@ -416,7 +421,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     const q = search.trim().toLowerCase();
     if (!q) return sortedDatabase;
     return sortedDatabase.filter(({ person }) =>
-      `${person.bd_no} ${person.rank} ${person.name} ${person.name_bn ?? ''} ${person.trade} ${person.unit} ${person.phone ?? ''} ${person.permanent_district ?? ''} ${person.permanent_district_bn ?? ''}`
+      `${person.bd_no} ${person.rank} ${person.name} ${person.name_bn ?? ''} ${person.trade} ${person.unit} ${person.phone ?? ''} ${person.permanent_district ?? ''} ${person.permanent_district_bn ?? ''} ${person.living_status ?? ''}`
         .toLowerCase()
         .includes(q),
     );
@@ -525,6 +530,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
       trade: '',
       unit: '',
       phone: '',
+      living_status: '',
       permanent_district: '',
       permanent_district_bn: '',
       notes: '',
@@ -567,6 +573,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           trade: editingMember.trade.trim() || existingByBd.trade,
           unit: editingMember.unit.trim() || existingByBd.unit || '',
           phone: editingMember.phone?.trim() || existingByBd.phone,
+          living_status: editingMember.living_status?.trim() || existingByBd.living_status,
           permanent_district:
             editingMember.permanent_district?.trim() || existingByBd.permanent_district,
           permanent_district_bn:
@@ -584,6 +591,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           name_bn: editingMember.name_bn?.trim() || undefined,
           unit: editingMember.unit.trim(),
           phone: editingMember.phone?.trim() || undefined,
+          living_status: editingMember.living_status?.trim() || undefined,
           permanent_district: editingMember.permanent_district?.trim() || undefined,
           permanent_district_bn: editingMember.permanent_district_bn?.trim() || undefined,
           loginPin: trimmedPin || undefined,
@@ -641,6 +649,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           unit: (r.unit ?? '').trim() || prev?.unit || settings.defaultUnit,
           trade: (r.trade ?? '').trim() || prev?.trade || '',
           phone: (r.phone ?? '').trim() || prev?.phone || '',
+          living_status: prev?.living_status,
           permanent_district: prev?.permanent_district,
           permanent_district_bn: prev?.permanent_district_bn,
           notes: (r.notes ?? '').trim() || prev?.notes || '',
@@ -1165,12 +1174,11 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Inline Add / Edit Member Form */}
+                {/* Add / Edit Member — separate modal window (like every other Add) */}
                 {editingMember ? (
-                  <form
-                    onSubmit={handleSaveMember}
-                    className="border border-emerald-500/35 bg-emerald-500/5 rounded-xl p-4 space-y-3 text-xs"
-                  >
+                  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+                    <div className="bg-[#0b1424] border border-slate-700 w-full max-w-4xl rounded-xl shadow-2xl p-5 max-h-[92vh] overflow-y-auto">
+                  <form onSubmit={handleSaveMember} className="space-y-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-white">
                         {personnel.some((p) => p.id === editingMember.id)
@@ -1215,6 +1223,15 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                                     name_bn: matched.name_bn ?? editingMember.name_bn,
                                     trade: matched.trade || editingMember.trade,
                                     unit: matched.unit || editingMember.unit,
+                                    phone: matched.phone ?? editingMember.phone,
+                                    living_status:
+                                      matched.living_status ?? editingMember.living_status,
+                                    permanent_district:
+                                      matched.permanent_district ??
+                                      editingMember.permanent_district,
+                                    permanent_district_bn:
+                                      matched.permanent_district_bn ??
+                                      editingMember.permanent_district_bn,
                                     loginPin: matched.loginPin ?? editingMember.loginPin,
                                     loginDisabled: matched.loginDisabled ?? false,
                                   }
@@ -1408,6 +1425,26 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
 
                       <div>
                         <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                          Living Status
+                        </label>
+                        <select
+                          value={editingMember.living_status ?? ''}
+                          onChange={(e) =>
+                            setEditingMember({
+                              ...editingMember,
+                              living_status: e.target.value,
+                            })
+                          }
+                          className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                        >
+                          <option value="">Select</option>
+                          <option value="L/In">L/In</option>
+                          <option value="L/O">L/O</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-300 mb-1">
                           Name (Bangla, Auto)
                         </label>
                         <input
@@ -1471,6 +1508,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                       </button>
                     </div>
                   </form>
+                    </div>
+                  </div>
                 ) : null}
 
                 {/* Import CSV / Paste Box */}
@@ -1542,6 +1581,9 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                             <th className="py-2.5 px-3">Name</th>
                             <th className="py-2.5 px-3">Trade</th>
                             <th className="py-2.5 px-3">Unit</th>
+                            <th className="py-2.5 px-3">Contact</th>
+                            <th className="py-2.5 px-3">Home District</th>
+                            <th className="py-2.5 px-3 text-center w-24">Living Status</th>
                             <th className="py-2.5 px-3 text-center w-24">Login PIN</th>
                             <th className="py-2.5 px-3 text-center w-24">Status</th>
                             <th className="py-2.5 px-3 text-right w-28">Actions</th>
@@ -1558,10 +1600,18 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                                   {serNo}
                                 </td>
                                 <td className="py-2.5 px-3 text-center font-mono text-emerald-400 font-semibold tabular-nums">
-                                  {p.bd_no}
+                                  <div>{p.bd_no}</div>
+                                  <div className="font-sans font-normal text-[11px] text-slate-400">
+                                    {toBanglaDigits(p.bd_no)}
+                                  </div>
                                 </td>
                                 <td className="py-2.5 px-3 text-center font-medium text-slate-200">
-                                  {p.rank || '—'}
+                                  <div>{p.rank || '—'}</div>
+                                  {p.rank ? (
+                                    <div className="text-[11px] font-normal text-slate-400">
+                                      {toBanglaRank(p.rank, settings.ranks, settings.ranksBn)}
+                                    </div>
+                                  ) : null}
                                 </td>
                                 <td className="py-2.5 px-3 text-white">
                                   <div>{p.name}</div>
@@ -1569,22 +1619,52 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                                     <div className="text-[11px] text-slate-400">{p.name_bn}</div>
                                   ) : null}
                                 </td>
-                                <td className="py-2.5 px-3 text-slate-300">{p.trade || '—'}</td>
-                                <td className="py-2.5 px-3 text-slate-400">
-                                  <div>{p.unit || '—'}</div>
-                                  {p.permanent_district ? (
-                                    <div className="text-[11px] text-slate-500">
-                                      Dist: {p.permanent_district}
-                                      {p.permanent_district_bn
-                                        ? ` (${p.permanent_district_bn})`
-                                        : ''}
+                                <td className="py-2.5 px-3 text-slate-300">
+                                  <div>{p.trade || '—'}</div>
+                                  {p.trade ? (
+                                    <div className="text-[11px] text-slate-400">
+                                      {toBanglaTrade(p.trade, settings.trades, settings.tradesBn)}
                                     </div>
                                   ) : null}
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-400">{p.unit || '—'}</td>
+                                <td className="py-2.5 px-3 text-slate-300 font-mono tabular-nums">
                                   {p.phone ? (
-                                    <div className="text-[11px] text-slate-500">
-                                      Contact: {p.phone}
-                                    </div>
-                                  ) : null}
+                                    <>
+                                      <div>{p.phone}</div>
+                                      <div className="font-sans text-[11px] text-slate-400">
+                                        {toBanglaDigits(p.phone)}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-300">
+                                  {p.permanent_district ? (
+                                    <>
+                                      <div>{p.permanent_district}</div>
+                                      {p.permanent_district_bn ? (
+                                        <div className="text-[11px] text-slate-400">
+                                          {p.permanent_district_bn}
+                                        </div>
+                                      ) : null}
+                                    </>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-center text-slate-300">
+                                  {p.living_status ? (
+                                    <>
+                                      <div>{p.living_status}</div>
+                                      <div className="text-[11px] text-slate-400">
+                                        {transliterateToBangla(p.living_status)}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    '—'
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-3 text-center font-mono tabular-nums">
                                   <div>

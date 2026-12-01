@@ -790,10 +790,10 @@ function renderPageTopHeader(data: PorCombinedData, pageNumber: number): string 
     <tr>
       <td style="width: 9%; text-align: center;">Entry No</td>
       <td style="width: 8%; text-align: center;">Svc No</td>
-      <td style="width: 5%; text-align: center;">Rank</td>
+      <td style="width: 8%; text-align: center;">Rank</td>
       <td style="width: 16%; text-align: center;">Name &amp; Initial</td>
       <td style="width: 13%; text-align: center;">Trade &amp; Gp</td>
-      <td style="width: 49%; text-align: center;">Nature of Occurrence, Dt of Eff and Auth</td>
+      <td style="width: 46%; text-align: center;">Nature of Occurrence, Dt of Eff and Auth</td>
     </tr>
   </tbody>
 </table>`;
