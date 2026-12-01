@@ -69,7 +69,11 @@ import {
   hashCredentialSecret,
   secretMatchesStoredHash,
 } from '../utils/auth';
-import { filterEnglishOnlyInput, filterNumericOnlyInput } from '../utils/bengaliPhonetic';
+import {
+  filterEnglishOnlyInput,
+  filterNumericOnlyInput,
+  transliterateToBangla,
+} from '../utils/bengaliPhonetic';
 import {
   exportPersonnelToCsv,
   parseSpreadsheetPasteOrCsv,
@@ -412,7 +416,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     const q = search.trim().toLowerCase();
     if (!q) return sortedDatabase;
     return sortedDatabase.filter(({ person }) =>
-      `${person.bd_no} ${person.rank} ${person.name} ${person.name_bn ?? ''} ${person.trade} ${person.unit}`
+      `${person.bd_no} ${person.rank} ${person.name} ${person.name_bn ?? ''} ${person.trade} ${person.unit} ${person.phone ?? ''} ${person.permanent_district ?? ''} ${person.permanent_district_bn ?? ''}`
         .toLowerCase()
         .includes(q),
     );
@@ -521,6 +525,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
       trade: '',
       unit: '',
       phone: '',
+      permanent_district: '',
+      permanent_district_bn: '',
       notes: '',
       loginPin: '',
       loginDisabled: false,
@@ -560,6 +566,11 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           name_bn: editingMember.name_bn?.trim() || existingByBd.name_bn,
           trade: editingMember.trade.trim() || existingByBd.trade,
           unit: editingMember.unit.trim() || existingByBd.unit || '',
+          phone: editingMember.phone?.trim() || existingByBd.phone,
+          permanent_district:
+            editingMember.permanent_district?.trim() || existingByBd.permanent_district,
+          permanent_district_bn:
+            editingMember.permanent_district_bn?.trim() || existingByBd.permanent_district_bn,
           loginPin: trimmedPin || undefined,
           loginPinHash: nextPinHash,
           pinUpdatedAt: pinChanged ? now : existingByBd.pinUpdatedAt,
@@ -572,6 +583,9 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           name: editingMember.name.trim(),
           name_bn: editingMember.name_bn?.trim() || undefined,
           unit: editingMember.unit.trim(),
+          phone: editingMember.phone?.trim() || undefined,
+          permanent_district: editingMember.permanent_district?.trim() || undefined,
+          permanent_district_bn: editingMember.permanent_district_bn?.trim() || undefined,
           loginPin: trimmedPin || undefined,
           loginPinHash: nextPinHash,
           pinUpdatedAt: trimmedPin ? now : undefined,
@@ -627,6 +641,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           unit: (r.unit ?? '').trim() || prev?.unit || settings.defaultUnit,
           trade: (r.trade ?? '').trim() || prev?.trade || '',
           phone: (r.phone ?? '').trim() || prev?.phone || '',
+          permanent_district: prev?.permanent_district,
+          permanent_district_bn: prev?.permanent_district_bn,
           notes: (r.notes ?? '').trim() || prev?.notes || '',
           loginPin: prev?.loginPin,
           loginDisabled: prev?.loginDisabled,
@@ -1250,12 +1266,21 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                           required
                           placeholder="Full Name"
                           value={editingMember.name}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextName = filterEnglishOnlyInput(e.target.value);
+                            const prevAutoBn = transliterateToBangla(editingMember.name);
+                            const curBn = editingMember.name_bn ?? '';
                             setEditingMember({
                               ...editingMember,
-                              name: filterEnglishOnlyInput(e.target.value),
-                            })
-                          }
+                              name: nextName,
+                              // Bangla name auto-fills from the English name —
+                              // unless the Bangla field was edited by hand.
+                              name_bn:
+                                !curBn.trim() || curBn === prevAutoBn
+                                  ? transliterateToBangla(nextName)
+                                  : curBn,
+                            });
+                          }}
                           className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
                         />
                       </div>
@@ -1317,7 +1342,73 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
 
                       <div>
                         <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                          Name (Bangla, Optional)
+                          Contact No
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="01XXXXXXXXX"
+                          value={editingMember.phone ?? ''}
+                          onChange={(e) =>
+                            setEditingMember({
+                              ...editingMember,
+                              phone: filterNumericOnlyInput(e.target.value, 'en'),
+                            })
+                          }
+                          className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                          Permanent Address (District)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="District (e.g. Pabna)"
+                          value={editingMember.permanent_district ?? ''}
+                          onChange={(e) => {
+                            const nextDistrict = filterEnglishOnlyInput(e.target.value);
+                            const prevAutoBn = transliterateToBangla(
+                              editingMember.permanent_district ?? '',
+                            );
+                            const curBn = editingMember.permanent_district_bn ?? '';
+                            setEditingMember({
+                              ...editingMember,
+                              permanent_district: nextDistrict,
+                              // Bangla district auto-fills from the English
+                              // district — unless edited by hand.
+                              permanent_district_bn:
+                                !curBn.trim() || curBn === prevAutoBn
+                                  ? transliterateToBangla(nextDistrict)
+                                  : curBn,
+                            });
+                          }}
+                          className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                          Permanent District (Bangla, Auto)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="জেলা (auto)"
+                          value={editingMember.permanent_district_bn ?? ''}
+                          onChange={(e) =>
+                            setEditingMember({
+                              ...editingMember,
+                              permanent_district_bn: e.target.value,
+                            })
+                          }
+                          className="w-full px-2.5 py-2 border border-slate-700 rounded-lg bg-[#111C31] text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-300 mb-1">
+                          Name (Bangla, Auto)
                         </label>
                         <input
                           type="text"
@@ -1479,7 +1570,22 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                                   ) : null}
                                 </td>
                                 <td className="py-2.5 px-3 text-slate-300">{p.trade || '—'}</td>
-                                <td className="py-2.5 px-3 text-slate-400">{p.unit || '—'}</td>
+                                <td className="py-2.5 px-3 text-slate-400">
+                                  <div>{p.unit || '—'}</div>
+                                  {p.permanent_district ? (
+                                    <div className="text-[11px] text-slate-500">
+                                      Dist: {p.permanent_district}
+                                      {p.permanent_district_bn
+                                        ? ` (${p.permanent_district_bn})`
+                                        : ''}
+                                    </div>
+                                  ) : null}
+                                  {p.phone ? (
+                                    <div className="text-[11px] text-slate-500">
+                                      Contact: {p.phone}
+                                    </div>
+                                  ) : null}
+                                </td>
                                 <td className="py-2.5 px-3 text-center font-mono tabular-nums">
                                   <div>
                                     {hasCustomPin ? (

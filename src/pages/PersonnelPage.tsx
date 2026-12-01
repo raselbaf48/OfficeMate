@@ -18,6 +18,7 @@ import {
 import {
   filterEnglishOnlyInput,
   filterNumericOnlyInput,
+  transliterateToBangla,
 } from '../utils/bengaliPhonetic';
 import { findPersonByBdNo, normalizeBdNo } from '../utils/airmenDatabase';
 import { sortBySeniority } from '../utils/porCombinedRenderer';
@@ -78,9 +79,12 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       bd_no: '',
       rank: settings.ranks[0] ?? 'LAC',
       name: '',
+      name_bn: '',
       unit: '',
       trade: '',
       phone: '',
+      permanent_district: '',
+      permanent_district_bn: '',
       notes: '',
       createdAt: now,
       updatedAt: now,
@@ -105,9 +109,14 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
           bd_no: cleanBd,
           rank: editing.rank.trim() || existingByBd.rank,
           name: editing.name.trim(),
+          name_bn: editing.name_bn?.trim() || existingByBd.name_bn,
           trade: editing.trade.trim() || existingByBd.trade,
           unit: editing.unit.trim() || existingByBd.unit || '',
           phone: editing.phone?.trim() || existingByBd.phone || '',
+          permanent_district:
+            editing.permanent_district?.trim() || existingByBd.permanent_district,
+          permanent_district_bn:
+            editing.permanent_district_bn?.trim() || existingByBd.permanent_district_bn,
           notes: editing.notes?.trim() || existingByBd.notes || '',
           updatedAt: now,
         }
@@ -154,6 +163,8 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
           unit: (r.unit ?? '').trim() || prev?.unit || settings.defaultUnit,
           trade: (r.trade ?? '').trim() || prev?.trade || '',
           phone: (r.phone ?? '').trim() || prev?.phone || '',
+          permanent_district: prev?.permanent_district,
+          permanent_district_bn: prev?.permanent_district_bn,
           notes: (r.notes ?? '').trim() || prev?.notes || '',
           createdAt: prev?.createdAt ?? now,
           updatedAt: now,
@@ -352,9 +363,14 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                         bd_no: nextBd,
                         rank: matched.rank || editing.rank,
                         name: matched.name || editing.name,
+                        name_bn: matched.name_bn || editing.name_bn,
                         trade: matched.trade || editing.trade,
                         unit: matched.unit || editing.unit,
                         phone: matched.phone || editing.phone,
+                        permanent_district:
+                          matched.permanent_district || editing.permanent_district,
+                        permanent_district_bn:
+                          matched.permanent_district_bn || editing.permanent_district_bn,
                         notes: matched.notes || editing.notes,
                       });
                     } else {
@@ -390,9 +406,33 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                 type="text"
                 required
                 value={editing.name}
-                onChange={(e) =>
-                  setEditing({ ...editing, name: filterEnglishOnlyInput(e.target.value) })
-                }
+                onChange={(e) => {
+                  const nextName = filterEnglishOnlyInput(e.target.value);
+                  const prevAutoBn = transliterateToBangla(editing.name);
+                  const curBn = editing.name_bn ?? '';
+                  setEditing({
+                    ...editing,
+                    name: nextName,
+                    // Bangla name auto-fills from the English name — unless
+                    // the Bangla field was edited by hand.
+                    name_bn:
+                      !curBn.trim() || curBn === prevAutoBn
+                        ? transliterateToBangla(nextName)
+                        : curBn,
+                  });
+                }}
+                className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
+              />
+            </div>
+
+            <div className="text-sm">
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Name (Bangla, Auto)
+              </label>
+              <input
+                type="text"
+                value={editing.name_bn ?? ''}
+                onChange={(e) => setEditing({ ...editing, name_bn: e.target.value })}
                 className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
               />
             </div>
@@ -513,7 +553,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Phone (Optional)
+                  Contact No (Optional)
                 </label>
                 <input
                   type="text"
@@ -537,6 +577,49 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                   value={editing.notes ?? ''}
                   onChange={(e) =>
                     setEditing({ ...editing, notes: filterEnglishOnlyInput(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Permanent Address (District)
+                </label>
+                <input
+                  type="text"
+                  placeholder="District (e.g. Pabna)"
+                  value={editing.permanent_district ?? ''}
+                  onChange={(e) => {
+                    const nextDistrict = filterEnglishOnlyInput(e.target.value);
+                    const prevAutoBn = transliterateToBangla(editing.permanent_district ?? '');
+                    const curBn = editing.permanent_district_bn ?? '';
+                    setEditing({
+                      ...editing,
+                      permanent_district: nextDistrict,
+                      // Bangla district auto-fills from the English district —
+                      // unless edited by hand.
+                      permanent_district_bn:
+                        !curBn.trim() || curBn === prevAutoBn
+                          ? transliterateToBangla(nextDistrict)
+                          : curBn,
+                    });
+                  }}
+                  className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Permanent District (Bangla, Auto)
+                </label>
+                <input
+                  type="text"
+                  placeholder="জেলা (auto)"
+                  value={editing.permanent_district_bn ?? ''}
+                  onChange={(e) =>
+                    setEditing({ ...editing, permanent_district_bn: e.target.value })
                   }
                   className="w-full px-3 py-2 bg-[#111C31] text-white border border-slate-700 rounded-lg"
                 />

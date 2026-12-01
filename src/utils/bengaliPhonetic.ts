@@ -242,6 +242,19 @@ export function applyBanglaPhoneticChange(prevValue: string, nextValue: string):
 }
 
 /**
+ * Transliterates a complete English string into Bangla in one pass, by feeding
+ * it through the incremental phonetic converter character by character —
+ * the same result as typing the English text into a Bangla field.
+ */
+export function transliterateToBangla(text: string): string {
+  let acc = '';
+  for (const ch of text ?? '') {
+    acc = applyBanglaPhoneticChange(acc, acc + ch);
+  }
+  return acc;
+}
+
+/**
  * Strips Bengali Unicode characters for English-only forms.
  * Converts Bengali digits (০-৯) to ASCII digits (0-9) when numeric conversion is desired.
  */
