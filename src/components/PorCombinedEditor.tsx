@@ -459,6 +459,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   const [sortMode, setSortMode] = useState<EditorSortMode>('seniority');
   const [draftIds, setDraftIds] = useState<Record<string, true>>({});
   const [addedSeqMap, setAddedSeqMap] = useState<Record<string, number>>({});
+  const [showAddLeaveModal, setShowAddLeaveModal] = useState(false);
+  const [addLeaveDraft, setAddLeaveDraft] = useState<PorLeaveRow | null>(null);
+  const [addLeaveError, setAddLeaveError] = useState<string | null>(null);
   const seqCounterRef = useRef(1);
   const editedRowKeysRef = useRef<Set<string>>(new Set());
 
@@ -1019,10 +1022,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
       });
     };
 
+    // "Add Leave Row" opens a full modal window (Night Count State "Add Airman"
+    // style): nothing is added to the table until the form is submitted.
     const handleAddLeaveRow = () => {
-      const id = makeLeaveId();
-      const newLeave: PorLeaveRow = {
-        id,
+      setAddLeaveDraft({
+        id: makeLeaveId(),
         bd_no: '',
         rank: '',
         name: '',
@@ -1032,27 +1036,44 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         days: '',
         kind: '',
         living_status: 'L/O',
-      };
+      });
+      setAddLeaveError(null);
+      setShowAddLeaveModal(true);
+    };
+
+    const handleSubmitAddLeave = () => {
+      const draft = addLeaveDraft;
+      if (!draft) return;
+      if (!isLeaveRowComplete(draft)) {
+        setAddLeaveError(
+          'All fields must be filled: BD/No, Rank, Name, Trade, From, To, Days and Kind.',
+        );
+        return;
+      }
+      const id = draft.id || makeLeaveId();
+      const newLeave: PorLeaveRow = { ...draft, id };
+      const totalDays = parseDayInt(newLeave.days);
+      const split = buildTjraSplit(totalDays);
       const newTjra: PorTjraRow = {
         leaveId: id,
-        bd_no: '',
-        rank: '',
-        name: '',
-        trade: '',
-        tjra: '',
-        lra: '',
-        total: '',
+        bd_no: newLeave.bd_no,
+        rank: newLeave.rank,
+        name: newLeave.name,
+        trade: newLeave.trade,
+        ...split,
         places: '',
       };
+      const livingOut = isLeaveLivingOut(newLeave);
       const newMlrCont: PorMlrContRow = {
         leaveId: id,
-        bd_no: '',
-        rank: '',
-        name: '',
-        trade: '',
-        dt_ceased: '',
-        dt_cont: '',
+        bd_no: newLeave.bd_no,
+        rank: newLeave.rank,
+        name: newLeave.name,
+        trade: newLeave.trade,
+        dt_ceased: newLeave.from,
+        dt_cont: addOneDayFormatted(newLeave.to),
       };
+      upsertRowAirmanIfEdited(newLeave, id);
       registerNewDraft(id);
       onChange({
         ...data,
@@ -1060,9 +1081,20 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         leave_rows: [newLeave, ...data.leave_rows],
         tjra_enabled: true,
         tjra_rows: [newTjra, ...data.tjra_rows],
-        mlr_cont_enabled: true,
-        mlr_cont_rows: [newMlrCont, ...data.mlr_cont_rows],
+        mlr_cont_enabled: livingOut ? true : data.mlr_cont_enabled,
+        mlr_cont_rows: livingOut
+          ? [newMlrCont, ...data.mlr_cont_rows]
+          : data.mlr_cont_rows,
       });
+      setShowAddLeaveModal(false);
+      setAddLeaveDraft(null);
+      setAddLeaveError(null);
+    };
+
+    const handleCloseAddLeave = () => {
+      setShowAddLeaveModal(false);
+      setAddLeaveDraft(null);
+      setAddLeaveError(null);
     };
 
     const handleDeleteLeaveRow = (idx: number) => {
@@ -1310,6 +1342,187 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             ))}
           </div>
         </div>
+        {showAddLeaveModal && addLeaveDraft && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div className="bg-[#0b1424] border border-slate-700 w-full max-w-lg rounded-xl shadow-2xl p-5 text-slate-200 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-start justify-between pb-2 mb-3 border-b border-slate-800">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-100">Add New Leave</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Fill all info, then Submit — the row is added only on Submit. MLR Cont is
+                    auto-added only when Living Status is L/O.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseAddLeave}
+                  className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {addLeaveError && (
+                <div className="mb-3 p-2.5 rounded bg-rose-950/70 border border-rose-800/80 text-rose-300 text-xs">
+                  {addLeaveError}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSubmitAddLeave();
+                }}
+                className="space-y-3"
+              >
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+                    <input
+                      value={addLeaveDraft.bd_no}
+                      list={bdDatalistId}
+                      placeholder="BD/No"
+                      autoFocus
+                      onChange={(e) =>
+                        setAddLeaveDraft(
+                          applyBdChangeForStandardRow(
+                            addLeaveDraft,
+                            e.target.value,
+                            addLeaveDraft.id || 'add-leave',
+                          ),
+                        )
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+                    <OptionSelect
+                      value={addLeaveDraft.rank}
+                      options={rankOptions}
+                      placeholder="Rank"
+                      ariaLabel="Add Leave Rank"
+                      onChange={(val) => {
+                        markRowEdited(addLeaveDraft.id || 'add-leave');
+                        setAddLeaveDraft({ ...addLeaveDraft, rank: val });
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+                  <input
+                    value={addLeaveDraft.name}
+                    placeholder="Name"
+                    onChange={(e) => {
+                      markRowEdited(addLeaveDraft.id || 'add-leave');
+                      setAddLeaveDraft({ ...addLeaveDraft, name: e.target.value });
+                    }}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+                  <OptionSelect
+                    value={addLeaveDraft.trade}
+                    options={tradeOptions}
+                    placeholder="Trade"
+                    ariaLabel="Add Leave Trade"
+                    onChange={(val) => {
+                      markRowEdited(addLeaveDraft.id || 'add-leave');
+                      setAddLeaveDraft({ ...addLeaveDraft, trade: val });
+                    }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">From (Dt) *</label>
+                    <DatePickerField
+                      value={addLeaveDraft.from}
+                      dateFormat="DD.MM.YY"
+                      compact
+                      placeholder="DD.MM.YY"
+                      ariaLabel="Add Leave From Date"
+                      onChange={(formatted) => {
+                        const autoDays = computeInclusiveDays(formatted, addLeaveDraft.to);
+                        setAddLeaveDraft({
+                          ...addLeaveDraft,
+                          from: formatted,
+                          days: autoDays ?? addLeaveDraft.days,
+                        });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">To (Dt) *</label>
+                    <DatePickerField
+                      value={addLeaveDraft.to}
+                      dateFormat="DD.MM.YY"
+                      compact
+                      placeholder="DD.MM.YY"
+                      ariaLabel="Add Leave To Date"
+                      onChange={(formatted) => {
+                        const autoDays = computeInclusiveDays(addLeaveDraft.from, formatted);
+                        setAddLeaveDraft({
+                          ...addLeaveDraft,
+                          to: formatted,
+                          days: autoDays ?? addLeaveDraft.days,
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">Days *</label>
+                    <input
+                      value={addLeaveDraft.days}
+                      placeholder="Days"
+                      onChange={(e) => setAddLeaveDraft({ ...addLeaveDraft, days: e.target.value })}
+                      className={`${inputCls} text-center`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">Kind *</label>
+                    <OptionSelect
+                      value={addLeaveDraft.kind}
+                      options={leaveKindOptions}
+                      placeholder="Kind"
+                      ariaLabel="Add Leave Kind"
+                      centered
+                      onChange={(val) => setAddLeaveDraft({ ...addLeaveDraft, kind: val })}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">Living Status *</label>
+                    <OptionSelect
+                      value={getLeaveLivingStatus(addLeaveDraft)}
+                      options={LIVING_STATUS_OPTIONS}
+                      placeholder="L/O"
+                      ariaLabel="Add Leave Living Status"
+                      centered
+                      onChange={(val) => setAddLeaveDraft({ ...addLeaveDraft, living_status: val })}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCloseAddLeave}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800/60 border border-slate-700 rounded-md hover:bg-slate-800"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 text-xs font-semibold text-emerald-950 bg-emerald-500 rounded-md hover:bg-emerald-400"
+                  >
+                    Submit — Add Row
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
