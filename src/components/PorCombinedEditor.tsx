@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, Lock, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, Lock, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { DatePickerField } from './DatePickerModal';
 import { DEFAULT_BAF_RANKS, DEFAULT_BAF_TRADES } from '../data/seedData';
 import { Person } from '../types/models';
@@ -22,7 +22,6 @@ import {
   PorRecAllceRow,
   PorTjraRow,
   buildMarriageOccurrenceText,
-  compareBySeniority,
   getLeaveLivingStatus,
   isLeaveLivingOut,
   parseMarriageOccurrenceFields,
@@ -44,7 +43,6 @@ interface PorCombinedEditorProps {
 
 type AllowanceSubTab = 'tjra' | 'mlr_auth' | 'mlr_cont' | 'rec' | 'hra';
 type OccurrenceSubTab = 'marriage' | 'child' | 'name_change' | 'punishment';
-type EditorSortMode = 'seniority' | 'newest';
 
 const POR_CANONICAL_RANKS = ['MWO', 'SWO', 'WO', 'FSgt', 'Sgt', 'Cpl', 'LAC', 'AC-1', 'AC-2'];
 
@@ -484,21 +482,22 @@ const PlainSelect: React.FC<PlainSelectProps> = ({
 interface FilterSortBarProps {
   searchQuery: string;
   onSearchChange: (val: string) => void;
-  sortMode: EditorSortMode;
-  onSortModeChange: (mode: EditorSortMode) => void;
   shownCount: number;
   totalCount: number;
   placeholder?: string;
+  /** Big, easy-to-see Add button shown where the sort toggle used to be. */
+  addLabel?: string;
+  onAdd?: () => void;
 }
 
 const FilterSortBar: React.FC<FilterSortBarProps> = ({
   searchQuery,
   onSearchChange,
-  sortMode,
-  onSortModeChange,
   shownCount,
   totalCount,
   placeholder = 'Search BD No, Rank, Name, Trade...',
+  addLabel,
+  onAdd,
 }) => (
   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0B1424] border border-slate-800/90 rounded-md px-2 py-1.5">
     <div className="relative flex-1 min-w-[200px]">
@@ -526,30 +525,16 @@ const FilterSortBar: React.FC<FilterSortBarProps> = ({
       <span className="text-[11px] text-slate-400 tabular-nums">
         {searchQuery.trim() ? `${shownCount} / ${totalCount}` : `${totalCount} rows`}
       </span>
-      <div className="inline-flex items-center rounded-md border border-slate-700/80 bg-[#111C31] p-0.5">
+      {onAdd ? (
         <button
           type="button"
-          onClick={() => onSortModeChange('seniority')}
-          className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
-            sortMode === 'seniority'
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-              : 'text-slate-400 hover:text-white border border-transparent'
-          }`}
+          onClick={onAdd}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold text-emerald-950 bg-emerald-500 rounded-md hover:bg-emerald-400 shadow"
         >
-          Seniority
+          <Plus className="w-4 h-4" />
+          <span>{addLabel ?? 'Add Entry'}</span>
         </button>
-        <button
-          type="button"
-          onClick={() => onSortModeChange('newest')}
-          className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
-            sortMode === 'newest'
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-              : 'text-slate-400 hover:text-white border border-transparent'
-          }`}
-        >
-          Newest
-        </button>
-      </div>
+      ) : null}
     </div>
   </div>
 );
@@ -624,6 +609,67 @@ const AddModal: React.FC<AddModalProps> = ({
   </div>
 );
 
+// Confirmation popup for every Remove / Clear action: nothing is deleted
+// until the user confirms here.
+const ConfirmDialog: React.FC<{
+  message: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}> = ({ message, onCancel, onConfirm }) => (
+  <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div className="bg-[#0b1424] border border-rose-800/60 w-full max-w-sm rounded-xl shadow-2xl p-5 text-slate-200">
+      <h3 className="font-bold text-sm text-rose-300 mb-1.5">Are you sure?</h3>
+      <p className="text-xs text-slate-300 leading-relaxed">{message}</p>
+      <div className="flex items-center justify-end gap-2 pt-4">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800/60 border border-slate-700 rounded-md hover:bg-slate-800"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500"
+        >
+          Yes, Remove
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+// Edit + Remove buttons shown on read-only rows (TJRA / Rec Allce rows keep
+// inline editing, so they only use the Remove half via onRemove).
+const RowActionButtons: React.FC<{
+  onEdit?: () => void;
+  onRemove: () => void;
+}> = ({ onEdit, onRemove }) => (
+  <div className="flex items-center gap-1.5 shrink-0">
+    {onEdit ? (
+      <button
+        type="button"
+        onClick={onEdit}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 bg-sky-500/10 border border-sky-500/40 rounded-md hover:bg-sky-500/20"
+        title="Edit in a separate window"
+      >
+        <Pencil className="w-3.5 h-3.5" />
+        <span>Edit</span>
+      </button>
+    ) : null}
+    <button
+      type="button"
+      onClick={onRemove}
+      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/40 rounded-md hover:bg-rose-500/20"
+      title="Remove this row"
+    >
+      <Trash2 className="w-3.5 h-3.5" />
+      <span>Remove</span>
+    </button>
+  </div>
+);
+
 export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   activeSection,
   data,
@@ -639,8 +685,25 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   const [allceTab, setAllceTab] = useState<AllowanceSubTab>('tjra');
   const [occTab, setOccTab] = useState<OccurrenceSubTab>('marriage');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortMode, setSortMode] = useState<EditorSortMode>('seniority');
   const [draftIds, setDraftIds] = useState<Record<string, true>>({});
+  // Edit-mode state: rows are read-only until Edit is clicked; Edit reopens the
+  // section's modal prefilled. null = the modal is in "Add" mode.
+  const [editingLeaveIdx, setEditingLeaveIdx] = useState<number | null>(null);
+  const [editingDistrIdx, setEditingDistrIdx] = useState<number | null>(null);
+  const [editingMlrAuthIdx, setEditingMlrAuthIdx] = useState<number | null>(null);
+  const [editingHraIdx, setEditingHraIdx] = useState<number | null>(null);
+  const [editingOccId, setEditingOccId] = useState<string | null>(null);
+  const [showMlrContModal, setShowMlrContModal] = useState(false);
+  const [mlrContDraft, setMlrContDraft] = useState<PorMlrContRow | null>(null);
+  const [mlrContError, setMlrContError] = useState<string | null>(null);
+  const [editingMlrContIdx, setEditingMlrContIdx] = useState<number | null>(null);
+  // Shared remove/clear confirmation: nothing is deleted until confirmed.
+  const [confirmState, setConfirmState] = useState<{
+    message: string;
+    action: () => void;
+  } | null>(null);
+  const requestConfirm = (message: string, action: () => void) =>
+    setConfirmState({ message, action });
   const [addedSeqMap, setAddedSeqMap] = useState<Record<string, number>>({});
   const [showAddLeaveModal, setShowAddLeaveModal] = useState(false);
   const [addLeaveDraft, setAddLeaveDraft] = useState<PorLeaveRow | null>(null);
@@ -776,31 +839,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     });
   };
 
-  const handleSortModeChange = (nextMode: EditorSortMode) => {
-    setSortMode(nextMode);
-    if (nextMode === 'seniority') {
-      const nextTjra = sortBySeniority(data.tjra_rows);
-      const nextMlrAuth = sortBySeniority(data.mlr_auth_rows);
-      const nextMlrCont = sortBySeniority(data.mlr_cont_rows);
-      const nextRec = sortBySeniority(data.rec_allce_rows);
-      const nextHra = sortBySeniority(data.hra_rows);
-      const nextLeave = sortBySeniority(data.leave_rows);
-      onChange({
-        ...data,
-        tjra_rows: nextTjra,
-        mlr_auth_rows: nextMlrAuth,
-        mlr_cont_rows: nextMlrCont,
-        rec_allce_rows: nextRec,
-        hra_rows: nextHra,
-        leave_rows: nextLeave,
-        marriage_entries: sortBySeniority(data.marriage_entries),
-        child_entries: sortBySeniority(data.child_entries),
-        name_change_entries: sortBySeniority(data.name_change_entries),
-        punishment_entries: sortBySeniority(data.punishment_entries),
-      });
-    }
-  };
-
+  // Lists always show newest first (drafts / incomplete rows pinned on top);
+  // there is no seniority sort in the editor — seniority applies in the
+  // printed document only.
   const buildVisibleEntries = <T extends { rank: string; bd_no: string }>(
     entries: Array<{ row: T; idx: number }>,
     getKey: (row: T, idx: number) => string,
@@ -815,36 +856,21 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         })
       : entries;
 
-    const pinned: Array<{ row: T; idx: number; key: string }> = [];
-    const rest: Array<{ row: T; idx: number; key: string }> = [];
+    const rest: Array<{ row: T; idx: number; key: string }> = filtered.map((item) => ({
+      ...item,
+      key: getKey(item.row, item.idx),
+    }));
 
-    for (const item of filtered) {
-      const key = getKey(item.row, item.idx);
-      const isDraftPinned = Boolean(draftIds[key]) || !isCompleteFn(item.row);
-      if (sortMode === 'seniority' && isDraftPinned) {
-        pinned.push({ ...item, key });
-      } else {
-        rest.push({ ...item, key });
-      }
-    }
+    rest.sort((a, b) => {
+      const aPinned = Boolean(draftIds[a.key]) || !isCompleteFn(a.row);
+      const bPinned = Boolean(draftIds[b.key]) || !isCompleteFn(b.row);
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+      const seqDiff = (addedSeqMap[b.key] ?? 0) - (addedSeqMap[a.key] ?? 0);
+      if (seqDiff !== 0) return seqDiff;
+      return b.idx - a.idx;
+    });
 
-    if (sortMode === 'newest') {
-      rest.sort((a, b) => {
-        const aPinned = Boolean(draftIds[a.key]) || !isCompleteFn(a.row);
-        const bPinned = Boolean(draftIds[b.key]) || !isCompleteFn(b.row);
-        if (aPinned !== bPinned) return aPinned ? -1 : 1;
-        const seqDiff = (addedSeqMap[b.key] ?? 0) - (addedSeqMap[a.key] ?? 0);
-        if (seqDiff !== 0) return seqDiff;
-        return b.idx - a.idx;
-      });
-    } else {
-      rest.sort((a, b) => {
-        const diff = compareBySeniority(a.row, b.row);
-        return diff !== 0 ? diff : a.idx - b.idx;
-      });
-    }
-
-    return [...pinned, ...rest];
+    return rest;
   };
 
   const bdDatalistId = 'por-airmen-bd-datalist';
@@ -985,9 +1011,22 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     }
   };
 
+  const confirmDialog = confirmState ? (
+    <ConfirmDialog
+      message={confirmState.message}
+      onCancel={() => setConfirmState(null)}
+      onConfirm={() => {
+        const action = confirmState.action;
+        setConfirmState(null);
+        action();
+      }}
+    />
+  ) : null;
+
   if (activeSection === 'porc_header') {
     return (
       <div className="space-y-3">
+        {confirmDialog}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div>
             <label className="block text-[11px] font-medium text-slate-300 mb-1">Unit / Base</label>
@@ -1075,89 +1114,87 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <button
               type="button"
               onClick={() => {
+                setEditingDistrIdx(null);
                 setDistrDraft({ office: '', copies: '01 Copy' });
                 setDistrError(null);
                 setShowAddDistrModal(true);
               }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded hover:bg-emerald-500/20"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold text-emerald-950 bg-emerald-500 rounded-md hover:bg-emerald-400 shadow"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-4 h-4" />
               <span>Add Copy</span>
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
             {data.distr_rows.map((d, idx) => (
-              <div key={idx} className="flex items-center gap-1.5 bg-[#0C1526] border border-slate-800 rounded-md p-1.5">
+              <div key={idx} className="flex items-center gap-1.5 bg-[#0C1526] border border-slate-800 rounded-md px-2.5 py-2">
                 <span className="text-[11px] text-slate-400 w-4 shrink-0">{idx + 1}.</span>
-                <input
-                  type="text"
-                  value={d.office}
-                  placeholder="Office"
-                  onChange={(e) => {
-                    const next = [...data.distr_rows];
-                    next[idx] = { ...d, office: e.target.value };
-                    onChange({ ...data, distr_rows: next });
+                <span className="flex-1 min-w-0 text-xs text-slate-200 truncate" title={d.office}>
+                  {d.office || '—'}
+                </span>
+                <span className="text-[11px] text-slate-400 shrink-0">{d.copies}</span>
+                <RowActionButtons
+                  onEdit={() => {
+                    setEditingDistrIdx(idx);
+                    setDistrDraft({ office: d.office, copies: d.copies });
+                    setDistrError(null);
+                    setShowAddDistrModal(true);
                   }}
-                  className={inputCls}
-                />
-                <input
-                  type="text"
-                  value={d.copies}
-                  placeholder="01 Copy"
-                  onChange={(e) => {
-                    const next = [...data.distr_rows];
-                    next[idx] = { ...d, copies: e.target.value };
-                    onChange({ ...data, distr_rows: next });
-                  }}
-                  className={`${inputCls} max-w-[88px]`}
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange({
-                      ...data,
-                      distr_rows: data.distr_rows.filter((_, i) => i !== idx),
-                    })
+                  onRemove={() =>
+                    requestConfirm(
+                      `Remove "${d.office}" from the distribution list?`,
+                      () =>
+                        onChange({
+                          ...data,
+                          distr_rows: data.distr_rows.filter((_, i) => i !== idx),
+                        }),
+                    )
                   }
-                  className="p-1 text-slate-400 hover:text-red-400"
-                  title="Remove"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                />
               </div>
             ))}
           </div>
         </div>
         {showAddDistrModal && distrDraft && (
           <AddModal
-            title="Add Distribution Copy"
-            subtitle="Fill Office / Unit and copies, then Submit — the copy is added only on Submit."
+            title={editingDistrIdx !== null ? 'Edit Distribution Copy' : 'Add Distribution Copy'}
+            subtitle="Fill Office / Unit and copies, then Submit."
             error={distrError}
-            submitLabel="Submit — Add Copy"
+            submitLabel={editingDistrIdx !== null ? 'Submit — Save Changes' : 'Submit — Add Copy'}
             onClose={() => {
               setShowAddDistrModal(false);
               setDistrDraft(null);
               setDistrError(null);
+              setEditingDistrIdx(null);
             }}
             onSubmit={() => {
               if (!distrDraft.office.trim()) {
                 setDistrError('Office / Unit is required.');
                 return;
               }
-              if (data.distr_rows.some((x) => sameText(x.office, distrDraft.office))) {
+              if (
+                data.distr_rows.some(
+                  (x, i) => i !== editingDistrIdx && sameText(x.office, distrDraft.office),
+                )
+              ) {
                 setDistrError('Duplicate entry: this Office / Unit is already in the distribution list.');
                 return;
               }
-              onChange({
-                ...data,
-                distr_rows: [
-                  ...data.distr_rows,
-                  { office: distrDraft.office.trim(), copies: distrDraft.copies.trim() || '01 Copy' },
-                ],
-              });
+              const saved = {
+                office: distrDraft.office.trim(),
+                copies: distrDraft.copies.trim() || '01 Copy',
+              };
+              if (editingDistrIdx !== null) {
+                const next = [...data.distr_rows];
+                next[editingDistrIdx] = saved;
+                onChange({ ...data, distr_rows: next });
+              } else {
+                onChange({ ...data, distr_rows: [...data.distr_rows, saved] });
+              }
               setShowAddDistrModal(false);
               setDistrDraft(null);
               setDistrError(null);
+              setEditingDistrIdx(null);
             }}
           >
             <div>
@@ -1342,6 +1379,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     // "Add Leave Row" opens a full modal window (Night Count State "Add Airman"
     // style): nothing is added to the table until the form is submitted.
     const handleAddLeaveRow = () => {
+      setEditingLeaveIdx(null);
       setAddLeaveDraft({
         id: makeLeaveId(),
         bd_no: '',
@@ -1372,7 +1410,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         return;
       }
       const overlapping = data.leave_rows.find(
-        (l) =>
+        (l, i) =>
+          i !== editingLeaveIdx &&
           sameText(l.bd_no, draft.bd_no) &&
           leavePeriodsOverlap(l.from, l.to, draft.from, draft.to),
       );
@@ -1380,6 +1419,21 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         setAddLeaveError(
           `Duplicate leave: this member already has a leave from ${overlapping.from} to ${overlapping.to}. One member can have multiple leaves, but the From–To period must not match or overlap.`,
         );
+        return;
+      }
+      // Edit mode: write the changes back into the existing row — updateLeaveRow
+      // re-syncs the linked TJRA/LRA, MLR Cont and Rec Allce rows.
+      if (editingLeaveIdx !== null) {
+        const target = data.leave_rows[editingLeaveIdx];
+        if (target) {
+          const edited: PorLeaveRow = { ...draft, id: target.id || draft.id };
+          upsertRowAirmanIfEdited(edited, edited.id || 'edit-leave');
+          updateLeaveRow(editingLeaveIdx, edited);
+        }
+        setShowAddLeaveModal(false);
+        setAddLeaveDraft(null);
+        setAddLeaveError(null);
+        setEditingLeaveIdx(null);
         return;
       }
       const id = draft.id || makeLeaveId();
@@ -1444,6 +1498,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
       setShowAddLeaveModal(false);
       setAddLeaveDraft(null);
       setAddLeaveError(null);
+      setEditingLeaveIdx(null);
     };
 
     const handleDeleteLeaveRow = (idx: number) => {
@@ -1479,6 +1534,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
     return (
       <div className="space-y-2">
+        {confirmDialog}
         {renderBdDatalist()}
         {!data.leave_enabled && (
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
@@ -1504,17 +1560,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>Include &apos;K&apos;- LEAVE section ({data.leave_rows.length} rows)</span>
             </label>
             <span className="text-[11px] text-emerald-300/80">
-              Auto-syncs to &apos;C&apos; Allowances → 1. TJRA/LRA &amp; 3. MLR Cont (MLR Cont only for L/O) (by Seniority)
+              Auto-syncs to &apos;C&apos; Allowances → 1. TJRA/LRA &amp; 3. MLR Cont (MLR Cont only for L/O)
             </span>
           </div>
-          <button
-            type="button"
-            onClick={handleAddLeaveRow}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Leave Row</span>
-          </button>
         </div>
         <textarea
           rows={2}
@@ -1525,188 +1573,67 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         <FilterSortBar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          sortMode={sortMode}
-          onSortModeChange={handleSortModeChange}
           shownCount={visibleLeaveEntries.length}
           totalCount={data.leave_rows.length}
           placeholder="Search BD No, Rank, Name, Trade, Kind..."
+          addLabel="Add Leave Row"
+          onAdd={handleAddLeaveRow}
         />
-        <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-          <div className="md:min-w-[860px] space-y-2 md:space-y-1.5">
-            <div className={`${headerRowBaseCls} ${LEAVE_GRID_COLS}`}>
-              <span>BD No</span>
-              <span>Rank</span>
-              <span>Name</span>
-              <span>Trade</span>
-              <span>From (Dt)</span>
-              <span>To (Dt)</span>
-              <span>Days</span>
-              <span>Kind</span>
-              <span>Living Status</span>
-              <span />
-            </div>
-            {visibleLeaveEntries.map(({ row: r, idx, key: rowKey }) => (
+        <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+          {visibleLeaveEntries.length === 0 ? (
+            <p className="text-[11px] text-slate-500 px-1 py-2">
+              No leave rows yet. Click &quot;Add Leave Row&quot; to add one.
+            </p>
+          ) : (
+            visibleLeaveEntries.map(({ row: r, idx }) => (
               <div
-                key={rowKey}
-                onBlurCapture={(e) => {
-                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-                  upsertRowAirmanIfEdited(r, rowKey);
-                  if (!isLeaveRowComplete(r)) return;
-                  releaseDraftKey(rowKey);
-                  const sortedLeave = sortBySeniority(data.leave_rows);
-                  const sortedTjra = sortBySeniority(data.tjra_rows);
-                  const sortedMlrCont = sortBySeniority(data.mlr_cont_rows);
-                  const changed =
-                    sortedLeave.some((item, i) => item !== data.leave_rows[i]) ||
-                    sortedTjra.some((item, i) => item !== data.tjra_rows[i]) ||
-                    sortedMlrCont.some((item, i) => item !== data.mlr_cont_rows[i]);
-                  if (changed) {
-                    onChange({
-                      ...data,
-                      leave_rows: sortedLeave,
-                      tjra_rows: sortedTjra,
-                      mlr_cont_rows: sortedMlrCont,
-                    });
-                  }
-                }}
-                className={`grid grid-cols-12 md:grid ${LEAVE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
+                key={r.id || `lve-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
               >
-                <div className="col-span-6 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>BD No</span>
-                  <input
-                    value={r.bd_no}
-                   
-                    placeholder="BD No"
-                    onChange={(e) =>
-                      updateLeaveRow(idx, applyBdChangeForStandardRow(r, e.target.value, rowKey))
-                    }
-                    className={`${inputCls} no-datalist-arrow`}
-                  />
+                <div className="text-xs text-slate-200 leading-relaxed min-w-0">
+                  <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
+                  {' • '}
+                  {r.rank} {r.name}
+                  {' • '}
+                  {r.trade}
+                  {' • '}
+                  {r.from || '—'} → {r.to || '—'}
+                  {' • '}
+                  {r.days ? `${r.days} days` : '—'}
+                  {' • '}
+                  {r.kind || '—'}
+                  {' • '}
+                  {getLeaveLivingStatus(r)}
+                  {!isLeaveRowComplete(r) ? (
+                    <span className="text-amber-300"> • Incomplete — Edit to finish</span>
+                  ) : null}
                 </div>
-                <div className="col-span-6 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>Rank</span>
-                  <OptionSelect
-                    value={r.rank}
-                    options={rankOptions}
-                    placeholder="Rank"
-                    ariaLabel={`Leave Rank Row ${idx + 1}`}
-                    onChange={(val) => {
-                      markRowEdited(rowKey);
-                      updateLeaveRow(idx, { ...r, rank: val });
-                    }}
-                  />
-                </div>
-                <div className="col-span-7 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>Name</span>
-                  <input
-                    value={r.name}
-                    placeholder="Name"
-                    onChange={(e) => {
-                      markRowEdited(rowKey);
-                      updateLeaveRow(idx, { ...r, name: e.target.value });
-                    }}
-                    className={inputCls}
-                  />
-                </div>
-                <div className="col-span-5 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>Trade</span>
-                  <OptionSelect
-                    value={r.trade}
-                    options={tradeOptions}
-                    placeholder="Trade"
-                    ariaLabel={`Leave Trade Row ${idx + 1}`}
-                    onChange={(val) => {
-                      markRowEdited(rowKey);
-                      updateLeaveRow(idx, { ...r, trade: val });
-                    }}
-                  />
-                </div>
-                <div className="col-span-4 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>From (Dt)</span>
-                  <DatePickerField
-                    value={r.from}
-                    dateFormat="DD.MM.YY"
-                    compact
-                    placeholder="DD.MM.YY"
-                    ariaLabel={`Leave From Date Row ${idx + 1}`}
-                    onChange={(formatted) => {
-                      updateLeaveRow(
-                        idx,
-                        withLeaveTrioFilled({ ...r, from: formatted }, 'from'),
-                        { sortIfComplete: true },
-                      );
-                    }}
-                  />
-                </div>
-                <div className="col-span-4 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>To (Dt)</span>
-                  <DatePickerField
-                    value={r.to}
-                    dateFormat="DD.MM.YY"
-                    compact
-                    placeholder="DD.MM.YY"
-                    ariaLabel={`Leave To Date Row ${idx + 1}`}
-                    onChange={(formatted) => {
-                      updateLeaveRow(
-                        idx,
-                        withLeaveTrioFilled({ ...r, to: formatted }, 'to'),
-                        { sortIfComplete: true },
-                      );
-                    }}
-                  />
-                </div>
-                <div className="col-span-2 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>Days</span>
-                  <input
-                    value={r.days}
-                    placeholder="Days"
-                    onChange={(e) =>
-                      updateLeaveRow(idx, withLeaveTrioFilled({ ...r, days: e.target.value }, 'days'))
-                    }
-                    className={`${inputCls} text-center`}
-                  />
-                </div>
-                <div className="col-span-2 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>Kind</span>
-                  <PlainSelect
-                    value={r.kind}
-                    options={leaveKindOptions}
-                    placeholder="Kind"
-                    ariaLabel={`Leave Kind Row ${idx + 1}`}
-                    centered
-                    onChange={(val) => updateLeaveRow(idx, { ...r, kind: val })}
-                  />
-                </div>
-                <div className="col-span-3 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>Living Status</span>
-                  <PlainSelect
-                    value={getLeaveLivingStatus(r)}
-                    options={LIVING_STATUS_OPTIONS}
-                    placeholder="L/O"
-                    ariaLabel={`Leave Living Status Row ${idx + 1}`}
-                    centered
-                    onChange={(val) => updateLeaveRow(idx, { ...r, living_status: val })}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteLeaveRow(idx)}
-                  className="col-span-12 md:col-span-1 inline-flex items-center justify-center gap-1 py-1 md:p-1 text-[11px] md:text-xs text-slate-400 hover:text-red-400 justify-self-end md:justify-self-center"
-                  title="Remove row"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span className="md:hidden">Remove</span>
-                </button>
+                <RowActionButtons
+                  onEdit={() => {
+                    setEditingLeaveIdx(idx);
+                    setAddLeaveDraft({ ...r });
+                    setAddLeaveError(null);
+                    setShowAddLeaveModal(true);
+                  }}
+                  onRemove={() =>
+                    requestConfirm(
+                      `Remove the leave of ${r.rank} ${r.name} (BD ${r.bd_no})? Its linked TJRA/LRA and MLR Cont rows will also be removed.`,
+                      () => handleDeleteLeaveRow(idx),
+                    )
+                  }
+                />
               </div>
-            ))}
-          </div>
+            ))
+          )}
         </div>
         {showAddLeaveModal && addLeaveDraft && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
             <div className="bg-[#0b1424] border border-slate-700 w-full max-w-lg rounded-xl shadow-2xl p-5 text-slate-200 max-h-[92vh] overflow-y-auto">
               <div className="flex items-start justify-between pb-2 mb-3 border-b border-slate-800">
                 <div>
-                  <h3 className="font-bold text-sm text-slate-100">Add New Leave</h3>
+                  <h3 className="font-bold text-sm text-slate-100">
+                    {editingLeaveIdx !== null ? 'Edit Leave' : 'Add New Leave'}
+                  </h3>
                   <p className="text-[11px] text-slate-400">
                     Fill all info, then Submit — the row is added only on Submit. MLR Cont is
                     auto-added only when Living Status is L/O; an R/L leave also adds a Rec
@@ -1876,7 +1803,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     type="submit"
                     className="px-3.5 py-1.5 text-xs font-semibold text-emerald-950 bg-emerald-500 rounded-md hover:bg-emerald-400"
                   >
-                    Submit — Add Row
+                    {editingLeaveIdx !== null ? 'Submit — Save Changes' : 'Submit — Add Row'}
                   </button>
                 </div>
               </form>
@@ -1930,6 +1857,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
     return (
       <div className="space-y-2.5">
+        {confirmDialog}
         {renderBdDatalist()}
         {cParentHidden && (
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
@@ -2012,18 +1940,6 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <span>Leave-linked info synced from &apos;K&apos; Leave · Adjust TJRA (LRA &amp; Total auto-fix)</span>
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setTjraDraft({ id: makeRowId('tjra'), bd_no: '', rank: '', name: '', trade: '', tjra: '', lra: '', total: '', places: '' });
-                  setTjraError(null);
-                  setShowAddTjraModal(true);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Row</span>
-              </button>
             </div>
             <textarea
               rows={2}
@@ -2034,11 +1950,15 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <FilterSortBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
-              sortMode={sortMode}
-              onSortModeChange={handleSortModeChange}
               shownCount={displayedTjra.length}
               totalCount={visibleTjraEntries.length}
               placeholder="Search BD No, Rank, Name, Trade, Places..."
+              addLabel="Add Row"
+              onAdd={() => {
+                setTjraDraft({ id: makeRowId('tjra'), bd_no: '', rank: '', name: '', trade: '', tjra: '', lra: '', total: '', places: '' });
+                setTjraError(null);
+                setShowAddTjraModal(true);
+              }}
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[750px] space-y-2 md:space-y-1.5">
@@ -2261,7 +2181,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                           <Lock className="w-3.5 h-3.5" />
                         </span>
                       ) : (
-                        <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, tjra_rows: data.tjra_rows.filter((_, i) => i !== idx) }); }} className="col-span-1 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                        <button type="button" onClick={() => requestConfirm(`Remove the TJRA/LRA row of ${r.rank} ${r.name} (BD ${r.bd_no})?`, () => { releaseDraftKey(rowKey); onChange({ ...data, tjra_rows: data.tjra_rows.filter((_, i) => i !== idx) }); })} className="col-span-1 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -2288,102 +2208,69 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 <input type="checkbox" checked={data.mlr_auth_enabled} onChange={(e) => onChange({ ...data, mlr_auth_enabled: e.target.checked })} className="rounded border-slate-600 text-emerald-500" />
                 <span>Include MLR Auth section</span>
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setMlrAuthDraft({ id: makeRowId('mlra'), bd_no: '', rank: '', name: '', trade: '', wef: '' });
-                  setMlrAuthError(null);
-                  setShowAddMlrAuthModal(true);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
-              >
-                <Plus className="w-3.5 h-3.5" /><span>Add Row</span>
-              </button>
             </div>
             <textarea rows={2} value={data.mlr_auth_intro} onChange={(e) => onChange({ ...data, mlr_auth_intro: e.target.value })} className={inputCls} />
             <FilterSortBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
-              sortMode={sortMode}
-              onSortModeChange={handleSortModeChange}
               shownCount={displayedMlrAuth.length}
               totalCount={data.mlr_auth_rows.length}
+              addLabel="Add Row"
+              onAdd={() => {
+                setEditingMlrAuthIdx(null);
+                setMlrAuthDraft({ id: makeRowId('mlra'), bd_no: '', rank: '', name: '', trade: '', wef: '' });
+                setMlrAuthError(null);
+                setShowAddMlrAuthModal(true);
+              }}
             />
-            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-              <div className="md:min-w-[610px] space-y-2 md:space-y-1.5">
-                <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
-                  <span>BD No</span>
-                  <span>Rank</span>
-                  <span>Name</span>
-                  <span>Trade</span>
-                  <span>Wef (Dt)</span>
-                  <span />
-                </div>
-                {displayedMlrAuth.map(({ row: r, idx, key: rowKey }) => (
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+              {displayedMlrAuth.length === 0 ? (
+                <p className="text-[11px] text-slate-500 px-1 py-2">
+                  No MLR Auth rows yet. Click &quot;Add Row&quot; to add one.
+                </p>
+              ) : (
+                displayedMlrAuth.map(({ row: r, idx }) => (
                   <div
-                    key={rowKey}
-                    onBlurCapture={(e) => handleRowBlurSort('mlr_auth_rows', r, rowKey, isMlrAuthRowComplete, e)}
-                    className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
+                    key={r.id || `mlra-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
                   >
-                    <div className="col-span-6 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>BD No</span>
-                      <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.mlr_auth_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
+                    <div className="text-xs text-slate-200 leading-relaxed min-w-0">
+                      <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
+                      {' • '}
+                      {r.rank} {r.name}
+                      {' • '}
+                      {r.trade}
+                      {' • '}
+                      Wef {r.wef || '—'}
+                      {!isMlrAuthRowComplete(r) ? (
+                        <span className="text-amber-300"> • Incomplete — Edit to finish</span>
+                      ) : null}
                     </div>
-                    <div className="col-span-6 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>Rank</span>
-                      <OptionSelect
-                        value={r.rank}
-                        options={rankOptions}
-                        placeholder="Rank"
-                        ariaLabel={`MLR Auth Rank Row ${idx + 1}`}
-                        onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_auth_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, mlr_auth_rows: next }); }}
-                      />
-                    </div>
-                    <div className="col-span-7 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>Name</span>
-                      <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.mlr_auth_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
-                    </div>
-                    <div className="col-span-5 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>Trade</span>
-                      <OptionSelect
-                        value={r.trade}
-                        options={tradeOptions}
-                        placeholder="Trade"
-                        ariaLabel={`MLR Auth Trade Row ${idx + 1}`}
-                        onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_auth_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, mlr_auth_rows: next }); }}
-                      />
-                    </div>
-                    <div className="col-span-10 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>Wef (Dt)</span>
-                      <DatePickerField
-                        value={r.wef}
-                        dateFormat="DD.MM.YY"
-                        compact
-                        placeholder="DD.MM.YY"
-                        ariaLabel={`MLR Auth Wef Date Row ${idx + 1}`}
-                        onChange={(formatted) => {
-                          const updated = { ...r, wef: formatted };
-                          const next = [...data.mlr_auth_rows];
-                          next[idx] = updated;
-                          if (isMlrAuthRowComplete(updated)) {
-                            releaseDraftKey(rowKey);
-                            onChange({ ...data, mlr_auth_rows: sortBySeniority(next) });
-                          } else {
-                            onChange({ ...data, mlr_auth_rows: next });
-                          }
-                        }}
-                      />
-                    </div>
-                    <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, mlr_auth_rows: data.mlr_auth_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <RowActionButtons
+                      onEdit={() => {
+                        setEditingMlrAuthIdx(idx);
+                        setMlrAuthDraft({ ...r });
+                        setMlrAuthError(null);
+                        setShowAddMlrAuthModal(true);
+                      }}
+                      onRemove={() =>
+                        requestConfirm(
+                          `Remove the MLR Auth row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
+                          () =>
+                            onChange({
+                              ...data,
+                              mlr_auth_rows: data.mlr_auth_rows.filter((_, i) => i !== idx),
+                            }),
+                        )
+                      }
+                    />
                   </div>
-                ))}
-              </div>
+                ))
+              )}
             </div>
           </div>
           );
-        })()}
+                })()}
 
         {allceTab === 'mlr_cont' && (() => {
           const displayedMlrCont = buildVisibleEntries(
@@ -2408,141 +2295,86 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <FilterSortBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
-              sortMode={sortMode}
-              onSortModeChange={handleSortModeChange}
               shownCount={displayedMlrCont.length}
               totalCount={visibleMlrContEntries.length}
             />
-            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-              <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
-                <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
-                  <span>BD No</span>
-                  <span>Rank</span>
-                  <span>Name</span>
-                  <span>Trade</span>
-                  <span>Dt Ceased</span>
-                  <span>Dt Cont</span>
-                  <span />
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+              {hiddenMlrContCount > 0 && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                  <span>{hiddenMlrContCount} row(s) auto-filled from &apos;K&apos; Leave are hidden while &apos;K&apos; Leave is hidden.</span>
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...data, leave_enabled: true })}
+                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
+                  >
+                    Unhide &apos;K&apos; Leave
+                  </button>
                 </div>
-                {hiddenMlrContCount > 0 && (
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                    <span>{hiddenMlrContCount} row(s) auto-filled from &apos;K&apos; Leave are hidden while &apos;K&apos; Leave is hidden.</span>
-                    <button
-                      type="button"
-                      onClick={() => onChange({ ...data, leave_enabled: true })}
-                      className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
-                    >
-                      Unhide &apos;K&apos; Leave
-                    </button>
-                  </div>
-                )}
-                {displayedMlrCont.map(({ row: r, idx, key: rowKey }) => {
+              )}
+              {displayedMlrCont.length === 0 ? (
+                <p className="text-[11px] text-slate-500 px-1 py-2">
+                  No MLR Cont rows yet — they are auto-added from &apos;K&apos; Leave for L/O members.
+                </p>
+              ) : (
+                displayedMlrCont.map(({ row: r, idx }) => {
                   const isLinked = Boolean(r.leaveId && leaveById.has(r.leaveId));
                   return (
                     <div
-                      key={rowKey}
-                      onBlurCapture={(e) => handleRowBlurSort('mlr_cont_rows', r, rowKey, isMlrContRowComplete, e)}
-                      className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
+                      key={r.leaveId || r.id || `mlrc-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
                     >
-                      {isLinked ? (
-                        <>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD No</span>
-                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                              {r.bd_no || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Rank</span>
-                            <div className={`${readonlyCellCls} text-center`} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                              {r.rank || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-7 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Name</span>
-                            <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                              {r.name || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-5 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Trade</span>
-                            <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
-                              {r.trade || '—'}
-                            </div>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD No</span>
-                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.mlr_cont_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
-                          </div>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Rank</span>
-                            <OptionSelect
-                              value={r.rank}
-                              options={rankOptions}
-                              placeholder="Rank"
-                              ariaLabel={`MLR Cont Rank Row ${idx + 1}`}
-                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_cont_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, mlr_cont_rows: next }); }}
-                            />
-                          </div>
-                          <div className="col-span-7 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Name</span>
-                            <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.mlr_cont_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
-                          </div>
-                          <div className="col-span-5 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Trade</span>
-                            <OptionSelect
-                              value={r.trade}
-                              options={tradeOptions}
-                              placeholder="Trade"
-                              ariaLabel={`MLR Cont Trade Row ${idx + 1}`}
-                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.mlr_cont_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, mlr_cont_rows: next }); }}
-                            />
-                          </div>
-                        </>
-                      )}
-                      <div className="col-span-5 md:col-span-1 min-w-0">
-                        <span className={mobileFieldLblCls}>Dt Ceased</span>
-                        <div
-                          className={readonlyBoxCls}
-                          title="Auto-filled from 'K' Leave From Dt (read-only)"
-                        >
-                          <span className="truncate">{r.dt_ceased || '—'}</span>
-                          <Lock className="w-3 h-3 text-slate-500 shrink-0" />
-                        </div>
-                      </div>
-                      <div className="col-span-5 md:col-span-1 min-w-0">
-                        <span className={mobileFieldLblCls}>Dt Cont</span>
-                        <div
-                          className={readonlyBoxCls}
-                          title="Auto-filled as 'K' Leave To Dt + 1 day (read-only)"
-                        >
-                          <span className="truncate">{r.dt_cont || '—'}</span>
-                          <Lock className="w-3 h-3 text-slate-500 shrink-0" />
-                        </div>
+                      <div className="text-xs text-slate-200 leading-relaxed min-w-0">
+                        <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
+                        {' • '}
+                        {r.rank} {r.name}
+                        {' • '}
+                        {r.trade}
+                        {' • '}
+                        Ceased {r.dt_ceased || '—'}
+                        {' • '}
+                        Cont {r.dt_cont || '—'}
+                        {isLinked ? (
+                          <span className="text-slate-400"> • Synced from &apos;K&apos; Leave</span>
+                        ) : !isMlrContRowComplete(r) ? (
+                          <span className="text-amber-300"> • Incomplete — Edit to finish</span>
+                        ) : null}
                       </div>
                       {isLinked ? (
                         <span
-                          className="col-span-2 md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
-                          title="Auto-added from 'K' Leave (remove in 'K' Leave)"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] text-slate-500"
+                          title="Auto-added from 'K' Leave (edit or remove in 'K' Leave)"
                         >
                           <Lock className="w-3.5 h-3.5" />
+                          <span>Synced</span>
                         </span>
                       ) : (
-                        <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, mlr_cont_rows: data.mlr_cont_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <RowActionButtons
+                          onEdit={() => {
+                            setEditingMlrContIdx(idx);
+                            setMlrContDraft({ ...r });
+                            setMlrContError(null);
+                            setShowMlrContModal(true);
+                          }}
+                          onRemove={() =>
+                            requestConfirm(
+                              `Remove the MLR Cont row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
+                              () =>
+                                onChange({
+                                  ...data,
+                                  mlr_cont_rows: data.mlr_cont_rows.filter((_, i) => i !== idx),
+                                }),
+                            )
+                          }
+                        />
                       )}
                     </div>
                   );
-                })}
-              </div>
+                })
+              )}
             </div>
           </div>
           );
-        })()}
+                })()}
 
         {allceTab === 'rec' && (() => {
           const displayedRec = buildVisibleEntries(
@@ -2558,26 +2390,19 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 <input type="checkbox" checked={data.rec_allce_enabled} onChange={(e) => onChange({ ...data, rec_allce_enabled: e.target.checked })} className="rounded border-slate-600 text-emerald-500" />
                 <span>Include Recreation Allowance section</span>
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setRecDraft({ id: makeRowId('rec'), bd_no: '', rank: '', name: '', trade: '', last_from: '', last_to: '' });
-                  setRecError(null);
-                  setShowAddRecModal(true);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
-              >
-                <Plus className="w-3.5 h-3.5" /><span>Add Row</span>
-              </button>
             </div>
             <textarea rows={2} value={data.rec_allce_intro} onChange={(e) => onChange({ ...data, rec_allce_intro: e.target.value })} className={inputCls} />
             <FilterSortBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
-              sortMode={sortMode}
-              onSortModeChange={handleSortModeChange}
               shownCount={displayedRec.length}
               totalCount={data.rec_allce_rows.length}
+              addLabel="Add Row"
+              onAdd={() => {
+                setRecDraft({ id: makeRowId('rec'), bd_no: '', rank: '', name: '', trade: '', last_from: '', last_to: '' });
+                setRecError(null);
+                setShowAddRecModal(true);
+              }}
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
@@ -2666,7 +2491,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         }}
                       />
                     </div>
-                    <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, rec_allce_rows: data.rec_allce_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                    <button type="button" onClick={() => requestConfirm(`Remove the Rec Allce row of ${r.rank} ${r.name} (BD ${r.bd_no})?`, () => { releaseDraftKey(rowKey); onChange({ ...data, rec_allce_rows: data.rec_allce_rows.filter((_, i) => i !== idx) }); })} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -2697,167 +2522,152 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <span>Auto-synced from &apos;L&apos; Marriage (edit or remove in &apos;L&apos; Marriage)</span>
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setHraDraft({ id: makeRowId('hra'), bd_no: '', rank: '', name: '', trade: '', wef: '' });
-                  setHraError(null);
-                  setShowAddHraModal(true);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
-              >
-                <Plus className="w-3.5 h-3.5" /><span>Add Row</span>
-              </button>
             </div>
             <textarea rows={2} value={data.hra_intro} onChange={(e) => onChange({ ...data, hra_intro: e.target.value })} className={inputCls} />
             <FilterSortBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
-              sortMode={sortMode}
-              onSortModeChange={handleSortModeChange}
               shownCount={displayedHra.length}
               totalCount={visibleHraEntries.length}
+              addLabel="Add Row"
+              onAdd={() => {
+                setEditingHraIdx(null);
+                setHraDraft({ id: makeRowId('hra'), bd_no: '', rank: '', name: '', trade: '', wef: '' });
+                setHraError(null);
+                setShowAddHraModal(true);
+              }}
             />
-            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-              <div className="md:min-w-[610px] space-y-2 md:space-y-1.5">
-                <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
-                  <span>BD No</span>
-                  <span>Rank</span>
-                  <span>Name</span>
-                  <span>Trade</span>
-                  <span>Wef (Dt)</span>
-                  <span />
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+              {hiddenHraCount > 0 && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                  <span>{hiddenHraCount} row(s) auto-filled from &apos;L&apos; Marriage are hidden while &apos;L&apos; Marriage is hidden.</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...data,
+                        occurrences_enabled: true,
+                        marriage_enabled: true,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
+                  >
+                    Unhide &apos;L&apos; Marriage
+                  </button>
                 </div>
-                {hiddenHraCount > 0 && (
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                    <span>{hiddenHraCount} row(s) auto-filled from &apos;L&apos; Marriage are hidden while &apos;L&apos; Marriage is hidden.</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChange({
-                          ...data,
-                          occurrences_enabled: true,
-                          marriage_enabled: true,
-                        })
-                      }
-                      className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
-                    >
-                      Unhide &apos;L&apos; Marriage
-                    </button>
-                  </div>
-                )}
-                {displayedHra.map(({ row: r, idx, key: rowKey }) => {
+              )}
+              {displayedHra.length === 0 ? (
+                <p className="text-[11px] text-slate-500 px-1 py-2">
+                  No HRA rows yet — they are auto-added from &apos;L&apos; Marriage, or click &quot;Add Row&quot;.
+                </p>
+              ) : (
+                displayedHra.map(({ row: r, idx }) => {
                   const isLinked = Boolean(r.marriageId && marriageById.has(r.marriageId));
                   return (
                     <div
-                      key={rowKey}
-                      onBlurCapture={(e) => handleRowBlurSort('hra_rows', r, rowKey, isHraRowComplete, e)}
-                      className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
+                      key={r.marriageId || r.id || `hra-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
                     >
+                      <div className="text-xs text-slate-200 leading-relaxed min-w-0">
+                        <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
+                        {' • '}
+                        {r.rank} {r.name}
+                        {' • '}
+                        {r.trade}
+                        {' • '}
+                        Wef {r.wef || '—'}
+                        {isLinked ? (
+                          <span className="text-slate-400"> • Synced from &apos;L&apos; Marriage</span>
+                        ) : !isHraRowComplete(r) ? (
+                          <span className="text-amber-300"> • Incomplete — Edit to finish</span>
+                        ) : null}
+                      </div>
                       {isLinked ? (
-                        <>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD No</span>
-                            <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                              {r.bd_no || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Rank</span>
-                            <div className={`${readonlyCellCls} text-center`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                              {r.rank || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-7 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Name</span>
-                            <div className={readonlyCellCls} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                              {r.name || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-5 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Trade</span>
-                            <div className={readonlyCellCls} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
-                              {r.trade || '—'}
-                            </div>
-                          </div>
-                          <div className="col-span-10 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Wef (Dt)</span>
-                            <div className={readonlyBoxCls} title="Auto-filled from 'L' Marriage Date (read-only)">
-                              <span className="truncate">{r.wef || '—'}</span>
-                              <Lock className="w-3 h-3 text-slate-500 shrink-0" />
-                            </div>
-                          </div>
-                          <span
-                            className="col-span-2 md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
-                            title="Auto-added from 'L' Marriage (remove in 'L' Marriage)"
-                          >
-                            <Lock className="w-3.5 h-3.5" />
-                          </span>
-                        </>
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] text-slate-500"
+                          title="Auto-added from 'L' Marriage (edit or remove in 'L' Marriage)"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Synced</span>
+                        </span>
                       ) : (
-                        <>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD No</span>
-                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.hra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, hra_rows: next }); }} className={inputCls} />
-                          </div>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Rank</span>
-                            <OptionSelect
-                              value={r.rank}
-                              options={rankOptions}
-                              placeholder="Rank"
-                              ariaLabel={`HRA Rank Row ${idx + 1}`}
-                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.hra_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, hra_rows: next }); }}
-                            />
-                          </div>
-                          <div className="col-span-7 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Name</span>
-                            <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.hra_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, hra_rows: next }); }} className={inputCls} />
-                          </div>
-                          <div className="col-span-5 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Trade</span>
-                            <OptionSelect
-                              value={r.trade}
-                              options={tradeOptions}
-                              placeholder="Trade"
-                              ariaLabel={`HRA Trade Row ${idx + 1}`}
-                              onChange={(val) => { markRowEdited(rowKey); const next = [...data.hra_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, hra_rows: next }); }}
-                            />
-                          </div>
-                          <div className="col-span-10 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>Wef (Dt)</span>
-                            <DatePickerField
-                              value={r.wef}
-                              dateFormat="DD.MM.YY"
-                              compact
-                              placeholder="DD.MM.YY"
-                              ariaLabel={`HRA Wef Date Row ${idx + 1}`}
-                              onChange={(formatted) => {
-                                const updated = { ...r, wef: formatted };
-                                const next = [...data.hra_rows];
-                                next[idx] = updated;
-                                if (isHraRowComplete(updated)) {
-                                  releaseDraftKey(rowKey);
-                                  onChange({ ...data, hra_rows: sortBySeniority(next) });
-                                } else {
-                                  onChange({ ...data, hra_rows: next });
-                                }
-                              }}
-                            />
-                          </div>
-                          <button type="button" onClick={() => { releaseDraftKey(rowKey); onChange({ ...data, hra_rows: data.hra_rows.filter((_, i) => i !== idx) }); }} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                        <RowActionButtons
+                          onEdit={() => {
+                            setEditingHraIdx(idx);
+                            setHraDraft({ ...r });
+                            setHraError(null);
+                            setShowAddHraModal(true);
+                          }}
+                          onRemove={() =>
+                            requestConfirm(
+                              `Remove the HRA row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
+                              () =>
+                                onChange({
+                                  ...data,
+                                  hra_rows: data.hra_rows.filter((_, i) => i !== idx),
+                                }),
+                            )
+                          }
+                        />
                       )}
                     </div>
                   );
-                })}
-              </div>
+                })
+              )}
             </div>
           </div>
           );
-        })()}
+                })()}
+        {showMlrContModal && mlrContDraft && (
+          <AddModal
+            title="Edit MLR Cont Row"
+            subtitle="This row is not linked to a leave, so it can be edited here. (Leave-linked MLR Cont rows are edited from 'K' Leave.)"
+            error={mlrContError}
+            submitLabel="Submit — Save Changes"
+            onClose={() => { setShowMlrContModal(false); setMlrContDraft(null); setMlrContError(null); setEditingMlrContIdx(null); }}
+            onSubmit={() => {
+              if (!isMlrContRowComplete(mlrContDraft)) {
+                setMlrContError('All fields must be filled: BD No, Rank, Name, Trade, Dt Ceased and Dt Cont.');
+                return;
+              }
+              if (editingMlrContIdx !== null) {
+                const next = [...data.mlr_cont_rows];
+                next[editingMlrContIdx] = mlrContDraft;
+                onChange({ ...data, mlr_cont_enabled: true, mlr_cont_rows: next });
+              }
+              setShowMlrContModal(false); setMlrContDraft(null); setMlrContError(null); setEditingMlrContIdx(null);
+            }}
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
+                <input value={mlrContDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setMlrContDraft(applyBdChangeForStandardRow(mlrContDraft, e.target.value, mlrContDraft.id || 'edit-mlrc'))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+                <OptionSelect value={mlrContDraft.rank} options={rankOptions} placeholder="Rank" ariaLabel="Edit MLR Cont Rank" onChange={(val) => setMlrContDraft({ ...mlrContDraft, rank: val })} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+              <input value={mlrContDraft.name} placeholder="Name" onChange={(e) => setMlrContDraft({ ...mlrContDraft, name: e.target.value })} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+              <OptionSelect value={mlrContDraft.trade} options={tradeOptions} placeholder="Trade" ariaLabel="Edit MLR Cont Trade" onChange={(val) => setMlrContDraft({ ...mlrContDraft, trade: val })} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Dt Ceased *</label>
+                <DatePickerField value={mlrContDraft.dt_ceased} dateFormat="DD.MM.YY" compact placeholder="DD.MM.YY" ariaLabel="Edit MLR Cont Dt Ceased" onChange={(formatted) => setMlrContDraft({ ...mlrContDraft, dt_ceased: formatted })} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Dt Cont *</label>
+                <DatePickerField value={mlrContDraft.dt_cont} dateFormat="DD.MM.YY" compact placeholder="DD.MM.YY" ariaLabel="Edit MLR Cont Dt Cont" onChange={(formatted) => setMlrContDraft({ ...mlrContDraft, dt_cont: formatted })} />
+              </div>
+            </div>
+          </AddModal>
+        )}
         {showAddTjraModal && tjraDraft && (
           <AddModal
             title="Add TJRA / LRA Row"
@@ -2935,10 +2745,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         )}
         {showAddMlrAuthModal && mlrAuthDraft && (
           <AddModal
-            title="Add MLR Auth Row"
-            subtitle="Fill all info, then Submit — the row is added only on Submit."
+            title={editingMlrAuthIdx !== null ? 'Edit MLR Auth Row' : 'Add MLR Auth Row'}
+            subtitle="Fill all info, then Submit."
             error={mlrAuthError}
-            onClose={() => { setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null); }}
+            submitLabel={editingMlrAuthIdx !== null ? 'Submit — Save Changes' : 'Submit — Add Row'}
+            onClose={() => { setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null); setEditingMlrAuthIdx(null); }}
             onSubmit={() => {
               if (!isMlrAuthRowComplete(mlrAuthDraft)) {
                 setMlrAuthError('All fields must be filled: BD No, Rank, Name, Trade and Wef.');
@@ -2946,16 +2757,25 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               }
               if (
                 data.mlr_auth_rows.some(
-                  (x) => sameText(x.bd_no, mlrAuthDraft.bd_no) && sameText(x.wef, mlrAuthDraft.wef),
+                  (x, i) =>
+                    i !== editingMlrAuthIdx &&
+                    sameText(x.bd_no, mlrAuthDraft.bd_no) &&
+                    sameText(x.wef, mlrAuthDraft.wef),
                 )
               ) {
                 setMlrAuthError('Duplicate entry: this member already has an MLR Auth row with the same Wef date.');
                 return;
               }
               upsertRowAirmanIfEdited(mlrAuthDraft, mlrAuthDraft.id || 'add-mlra');
-              registerNewDraft(mlrAuthDraft.id || 'add-mlra');
-              onChange({ ...data, mlr_auth_enabled: true, mlr_auth_rows: [mlrAuthDraft, ...data.mlr_auth_rows] });
-              setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null);
+              if (editingMlrAuthIdx !== null) {
+                const next = [...data.mlr_auth_rows];
+                next[editingMlrAuthIdx] = mlrAuthDraft;
+                onChange({ ...data, mlr_auth_enabled: true, mlr_auth_rows: next });
+              } else {
+                registerNewDraft(mlrAuthDraft.id || 'add-mlra');
+                onChange({ ...data, mlr_auth_enabled: true, mlr_auth_rows: [mlrAuthDraft, ...data.mlr_auth_rows] });
+              }
+              setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null); setEditingMlrAuthIdx(null);
             }}
           >
             <div className="grid grid-cols-2 gap-3">
@@ -3042,10 +2862,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         )}
         {showAddHraModal && hraDraft && (
           <AddModal
-            title="Add HRA Marriage Row"
-            subtitle="Fill all info, then Submit — the row is added only on Submit."
+            title={editingHraIdx !== null ? 'Edit HRA Marriage Row' : 'Add HRA Marriage Row'}
+            subtitle="Fill all info, then Submit."
             error={hraError}
-            onClose={() => { setShowAddHraModal(false); setHraDraft(null); setHraError(null); }}
+            submitLabel={editingHraIdx !== null ? 'Submit — Save Changes' : 'Submit — Add Row'}
+            onClose={() => { setShowAddHraModal(false); setHraDraft(null); setHraError(null); setEditingHraIdx(null); }}
             onSubmit={() => {
               if (!isHraRowComplete(hraDraft)) {
                 setHraError('All fields must be filled: BD No, Rank, Name, Trade and Wef.');
@@ -3053,16 +2874,25 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               }
               if (
                 data.hra_rows.some(
-                  (x) => sameText(x.bd_no, hraDraft.bd_no) && sameText(x.wef, hraDraft.wef),
+                  (x, i) =>
+                    i !== editingHraIdx &&
+                    sameText(x.bd_no, hraDraft.bd_no) &&
+                    sameText(x.wef, hraDraft.wef),
                 )
               ) {
                 setHraError('Duplicate entry: this member already has an HRA row with the same Wef date.');
                 return;
               }
               upsertRowAirmanIfEdited(hraDraft, hraDraft.id || 'add-hra');
-              registerNewDraft(hraDraft.id || 'add-hra');
-              onChange({ ...data, hra_enabled: true, hra_rows: [hraDraft, ...data.hra_rows] });
-              setShowAddHraModal(false); setHraDraft(null); setHraError(null);
+              if (editingHraIdx !== null) {
+                const next = [...data.hra_rows];
+                next[editingHraIdx] = hraDraft;
+                onChange({ ...data, hra_enabled: true, hra_rows: next });
+              } else {
+                registerNewDraft(hraDraft.id || 'add-hra');
+                onChange({ ...data, hra_enabled: true, hra_rows: [hraDraft, ...data.hra_rows] });
+              }
+              setShowAddHraModal(false); setHraDraft(null); setHraError(null); setEditingHraIdx(null);
             }}
           >
             <div className="grid grid-cols-2 gap-3">
@@ -3212,8 +3042,45 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     (row) => isOccEntryComplete(row, occTab === 'marriage'),
   );
 
+  const openAddOcc = () => {
+    setEditingOccId(null);
+    setAddOccTab(occTab);
+    setOccDraft(
+      occTab === 'marriage'
+        ? {
+            id: makeMarriageId(),
+            bd_no: '',
+            rank: '',
+            name: '',
+            trade_gp: '',
+            wife_name: '',
+            wife_father: '',
+            wife_mother: '',
+            wife_vill: '',
+            wife_po: '',
+            wife_ps: '',
+            wife_dist: '',
+            marriage_date: '',
+            marriage_rites: 'Islamic rites',
+            marriage_auth: 'Nikahnama and AOC',
+            occurrence: '',
+          }
+        : {
+            id: makeRowId(occTab),
+            bd_no: '',
+            rank: '',
+            name: '',
+            trade_gp: '',
+            occurrence: '',
+          },
+    );
+    setOccError(null);
+    setShowAddOccModal(true);
+  };
+
   return (
     <div className="space-y-2.5">
+      {confirmDialog}
       {renderBdDatalist()}
       {(occParentHidden || !activeOccEnabled) && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
@@ -3283,60 +3150,17 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setAddOccTab(occTab);
-            setOccDraft(
-              occTab === 'marriage'
-                ? {
-                    id: makeMarriageId(),
-                    bd_no: '',
-                    rank: '',
-                    name: '',
-                    trade_gp: '',
-                    wife_name: '',
-                    wife_father: '',
-                    wife_mother: '',
-                    wife_vill: '',
-                    wife_po: '',
-                    wife_ps: '',
-                    wife_dist: '',
-                    marriage_date: '',
-                    marriage_rites: 'Islamic rites',
-                    marriage_auth: 'Nikahnama and AOC',
-                    occurrence: '',
-                  }
-                : {
-                    id: makeRowId(occTab),
-                    bd_no: '',
-                    rank: '',
-                    name: '',
-                    trade_gp: '',
-                    occurrence: '',
-                  },
-            );
-            setOccError(null);
-            setShowAddOccModal(true);
-          }}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Entry</span>
-        </button>
       </div>
 
-      {activeEntries.length > 0 && (
-        <FilterSortBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          sortMode={sortMode}
-          onSortModeChange={handleSortModeChange}
-          shownCount={displayedOccEntries.length}
-          totalCount={activeEntries.length}
-          placeholder="Search BD No, Rank, Name, Trade, Details..."
-        />
-      )}
+      <FilterSortBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        shownCount={displayedOccEntries.length}
+        totalCount={activeEntries.length}
+        placeholder="Search BD No, Rank, Name, Trade, Details..."
+        addLabel="Add Entry"
+        onAdd={openAddOcc}
+      />
 
       {activeEntries.length === 0 ? (
         <p className="text-xs text-slate-400 py-2">
@@ -3344,268 +3168,72 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         </p>
       ) : (
         <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
-          {displayedOccEntries.map(({ row: rawEntry, idx, key: rowKey }) => {
+          {displayedOccEntries.map(({ row: rawEntry, idx }) => {
             const entry =
               occTab === 'marriage' &&
               rawEntry.wife_name === undefined &&
               rawEntry.occurrence
                 ? { ...rawEntry, ...(parseMarriageOccurrenceFields(rawEntry.occurrence) ?? {}) }
                 : rawEntry;
+            const complete = isOccEntryComplete(entry, occTab === 'marriage');
 
             return (
               <div
-                key={rowKey}
-                onBlurCapture={(e) =>
-                  handleRowBlurSort(
-                    activeOcc.key,
-                    entry,
-                    rowKey,
-                    (ent) => isOccEntryComplete(ent, occTab === 'marriage'),
-                    e,
-                  )
-                }
-                className="bg-[#0C1526] border border-slate-800 rounded-md p-2 space-y-2"
+                key={entry.id || `${occTab}-${idx}`}
+                className="bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2 space-y-1.5"
               >
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 items-end">
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">BD No</label>
-                    <input
-                      value={entry.bd_no}
-                     
-                      placeholder="BD No"
-                      onChange={(e) => {
-                        const updated = applyBdChangeForOccRow(entry, e.target.value, rowKey);
-                        if (occTab === 'marriage') {
-                          updateMarriageEntry(idx, updated);
-                        } else {
-                          const next = [...activeEntries];
-                          next[idx] = updated;
-                          updateEntries(next);
-                        }
-                      }}
-                      className={inputCls}
-                    />
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="text-xs text-slate-200 leading-relaxed min-w-0">
+                    <span className="font-mono font-semibold text-emerald-400">{entry.bd_no || '—'}</span>
+                    {' • '}
+                    {entry.rank} {entry.name}
+                    {' • '}
+                    {entry.trade_gp}
+                    {!complete ? (
+                      <span className="text-amber-300"> • Incomplete — Edit to finish</span>
+                    ) : null}
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">Rank</label>
-                    <OptionSelect
-                      value={entry.rank}
-                      options={rankOptions}
-                      placeholder="Select..."
-                      ariaLabel={`Occurrence Rank Entry ${idx + 1}`}
-                      onChange={(val) => {
-                        markRowEdited(rowKey);
-                        if (occTab === 'marriage') {
-                          updateMarriageEntry(idx, { ...entry, rank: val });
-                        } else {
-                          const next = [...activeEntries];
-                          next[idx] = { ...entry, rank: val };
-                          updateEntries(next);
-                        }
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">Name</label>
-                    <input
-                      value={entry.name}
-                      placeholder="Name"
-                      onChange={(e) => {
-                        markRowEdited(rowKey);
-                        if (occTab === 'marriage') {
-                          updateMarriageEntry(idx, { ...entry, name: e.target.value });
-                        } else {
-                          const next = [...activeEntries];
-                          next[idx] = { ...entry, name: e.target.value };
-                          updateEntries(next);
-                        }
-                      }}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">Trade &amp; Gp</label>
-                    <OptionSelect
-                      value={entry.trade_gp}
-                      options={occTradeGpOptions}
-                      placeholder="Select..."
-                      ariaLabel={`Occurrence Trade Entry ${idx + 1}`}
-                      onChange={(val) => {
-                        markRowEdited(rowKey);
-                        if (occTab === 'marriage') {
-                          updateMarriageEntry(idx, { ...entry, trade_gp: val });
-                        } else {
-                          const next = [...activeEntries];
-                          next[idx] = { ...entry, trade_gp: val };
-                          updateEntries(next);
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        releaseDraftKey(rowKey);
-                        if (occTab === 'marriage') {
-                          handleDeleteMarriageEntry(idx);
-                        } else {
-                          updateEntries(activeEntries.filter((_, i) => i !== idx));
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-400 hover:text-red-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Remove</span>
-                    </button>
-                  </div>
+                  <RowActionButtons
+                    onEdit={() => {
+                      setAddOccTab(occTab);
+                      setEditingOccId(entry.id || `idx:${idx}`);
+                      setOccDraft({ ...entry });
+                      setOccError(null);
+                      setShowAddOccModal(true);
+                    }}
+                    onRemove={() =>
+                      requestConfirm(
+                        `Remove this ${activeOcc.label} entry of ${entry.rank} ${entry.name} (BD ${entry.bd_no})?`,
+                        () => {
+                          if (occTab === 'marriage') {
+                            handleDeleteMarriageEntry(idx);
+                          } else {
+                            updateEntries(activeEntries.filter((_, i) => i !== idx));
+                          }
+                        },
+                      )
+                    }
+                  />
                 </div>
-
-                {occTab === 'marriage' ? (
-                  <div className="border-t border-slate-800/80 pt-2 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-emerald-400">
-                        PART-I · Marriage Particulars (&apos;L&apos;)
-                      </span>
-                      <span className="text-[10px] text-emerald-300/80">
-                        Auto-fills &apos;C&apos; Allowances → 5. HRA Marriage (by Seniority)
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Wife Name</label>
-                        <input
-                          value={entry.wife_name ?? ''}
-                          placeholder="WIFE NAME"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_name: e.target.value })}
-                          onBlur={(e) => {
-                            const upper = e.target.value.toUpperCase();
-                            if (upper !== (entry.wife_name ?? '')) {
-                              updateMarriageEntry(idx, { ...entry, wife_name: upper });
-                            }
-                          }}
-                          className={`${inputCls} uppercase`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Father Name</label>
-                        <input
-                          value={entry.wife_father ?? ''}
-                          placeholder="Father Name"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_father: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Mother Name</label>
-                        <input
-                          value={entry.wife_mother ?? ''}
-                          placeholder="Mother Name"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_mother: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Village</label>
-                        <input
-                          value={entry.wife_vill ?? ''}
-                          placeholder="Village"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_vill: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Post Office (PO)</label>
-                        <input
-                          value={entry.wife_po ?? ''}
-                          placeholder="Post Office"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_po: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Police Station (PS)</label>
-                        <input
-                          value={entry.wife_ps ?? ''}
-                          placeholder="Police Station"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_ps: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">District</label>
-                        <input
-                          value={entry.wife_dist ?? ''}
-                          placeholder="District"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, wife_dist: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Marriage Date</label>
-                        <DatePickerField
-                          value={entry.marriage_date ?? ''}
-                          dateFormat="DD Mon YY"
-                          compact
-                          placeholder="21 Oct 26"
-                          ariaLabel={`Marriage Date Entry ${idx + 1}`}
-                          onChange={(formatted) => updateMarriageEntry(idx, { ...entry, marriage_date: formatted })}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Rites</label>
-                        <input
-                          value={entry.marriage_rites ?? ''}
-                          placeholder="Islamic rites"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, marriage_rites: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-300 mb-0.5">Marriage Auth</label>
-                        <input
-                          value={entry.marriage_auth ?? ''}
-                          placeholder="Nikahnama and AOC"
-                          onChange={(e) => updateMarriageEntry(idx, { ...entry, marriage_auth: e.target.value })}
-                          className={inputCls}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-0.5">
-                      Nature of Occurrence, Dt of Eff &amp; Auth
-                    </label>
-                    <textarea
-                      rows={occTab === 'punishment' ? 3 : 2}
-                      value={entry.occurrence}
-                      placeholder={activeOcc.placeholder}
-                      onChange={(e) => {
-                        const next = [...activeEntries];
-                        next[idx] = { ...entry, occurrence: e.target.value };
-                        updateEntries(next);
-                      }}
-                      className={inputCls}
-                    />
-                  </div>
-                )}
+                <p className="text-[11px] text-slate-400 leading-relaxed whitespace-pre-wrap">
+                  {entry.occurrence || '—'}
+                </p>
               </div>
             );
           })}
         </div>
       )}
-      {showAddOccModal && occDraft && (
+            {showAddOccModal && occDraft && (
         <AddModal
-          title={`Add ${occConfig[addOccTab].label} Entry`}
+          title={`${editingOccId !== null ? 'Edit' : 'Add'} ${occConfig[addOccTab].label} Entry`}
           subtitle={
             addOccTab === 'marriage'
-              ? "Fill all info, then Submit — the entry is added only on Submit. HRA Marriage is auto-synced from it."
-              : 'Fill all info, then Submit — the entry is added only on Submit.'
+              ? "Fill all info, then Submit. HRA Marriage is auto-synced from it."
+              : 'Fill all info, then Submit.'
           }
           error={occError}
-          submitLabel="Submit — Add Entry"
-          onClose={() => { setShowAddOccModal(false); setOccDraft(null); setOccError(null); }}
+          submitLabel={editingOccId !== null ? 'Submit — Save Changes' : 'Submit — Add Entry'}
+          onClose={() => { setShowAddOccModal(false); setOccDraft(null); setOccError(null); setEditingOccId(null); }}
           onSubmit={() => {
             const isMarriage = addOccTab === 'marriage';
             if (!isOccEntryComplete(occDraft, isMarriage)) {
@@ -3618,16 +3246,75 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             }
             const cfg = occConfig[addOccTab];
             const existingForTab = data[cfg.key];
-            const isDuplicateOcc = existingForTab.some((x) =>
-              isMarriage
+            const editIdx =
+              editingOccId !== null
+                ? existingForTab.findIndex(
+                    (x, i) => (x.id || `idx:${i}`) === editingOccId,
+                  )
+                : -1;
+            const isDuplicateOcc = existingForTab.some((x, i) =>
+              i !== editIdx &&
+              (isMarriage
                 ? sameText(x.bd_no, occDraft.bd_no) &&
                   sameText(x.marriage_date, occDraft.marriage_date) &&
                   sameText(x.wife_name, occDraft.wife_name)
                 : sameText(x.bd_no, occDraft.bd_no) &&
-                  sameText(x.occurrence, occDraft.occurrence),
+                  sameText(x.occurrence, occDraft.occurrence)),
             );
             if (isDuplicateOcc) {
               setOccError('Duplicate entry: this member already has an entry with the same information in this section.');
+              return;
+            }
+            // Edit mode: replace the existing entry (marriage also re-syncs its HRA row).
+            if (editIdx >= 0) {
+              const target = existingForTab[editIdx];
+              const id = target.id || occDraft.id || makeRowId(addOccTab);
+              if (isMarriage) {
+                const entry: PorOccurrenceEntry = {
+                  ...occDraft,
+                  id,
+                  occurrence: buildMarriageOccurrenceText(occDraft) || occDraft.occurrence,
+                };
+                const nextEntries = [...data.marriage_entries];
+                nextEntries[editIdx] = entry;
+                let matchedHra = false;
+                const nextHra = data.hra_rows.map((h) => {
+                  if (h.marriageId === id) {
+                    matchedHra = true;
+                    return {
+                      ...h,
+                      bd_no: entry.bd_no,
+                      rank: entry.rank,
+                      name: entry.name,
+                      trade: stripTradeGroup(entry.trade_gp),
+                      wef: formatMarriageDateAsWef(entry.marriage_date ?? ''),
+                    };
+                  }
+                  return h;
+                });
+                if (!matchedHra) {
+                  nextHra.unshift({
+                    marriageId: id,
+                    bd_no: entry.bd_no,
+                    rank: entry.rank,
+                    name: entry.name,
+                    trade: stripTradeGroup(entry.trade_gp),
+                    wef: formatMarriageDateAsWef(entry.marriage_date ?? ''),
+                  });
+                }
+                onChange({
+                  ...data,
+                  marriage_entries: nextEntries,
+                  hra_enabled: true,
+                  hra_rows: nextHra,
+                });
+              } else {
+                const entry: PorOccurrenceEntry = { ...occDraft, id };
+                const nextEntries = [...existingForTab];
+                nextEntries[editIdx] = entry;
+                onChange({ ...data, [cfg.key]: nextEntries });
+              }
+              setShowAddOccModal(false); setOccDraft(null); setOccError(null); setEditingOccId(null);
               return;
             }
             const id = occDraft.id || makeRowId(addOccTab);
@@ -3665,7 +3352,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               registerNewDraft(id);
               onChange({ ...data, [cfg.key]: [entry, ...data[cfg.key]] });
             }
-            setShowAddOccModal(false); setOccDraft(null); setOccError(null);
+            setShowAddOccModal(false); setOccDraft(null); setOccError(null); setEditingOccId(null);
           }}
         >
           <div className="grid grid-cols-2 gap-3">

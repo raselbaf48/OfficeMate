@@ -341,6 +341,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   const [previewContainerWidth, setPreviewContainerWidth] = useState(0);
   const [previewNaturalHeight, setPreviewNaturalHeight] = useState(0);
   const [pageSetupOpen, setPageSetupOpen] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [pageOverrides, setPageOverrides] = useState<Record<string, Partial<PageSettings>>>({});
   const [formExpanded, setFormExpanded] = useState(false);
   const [activeSection, setActiveSection] = useState<InputSectionKey>(
@@ -2340,6 +2341,35 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           </option>
         ))}
       </datalist>
+      {showClearConfirm ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#0b1424] border border-rose-800/60 w-full max-w-sm rounded-xl shadow-2xl p-5 text-slate-200">
+            <h3 className="font-bold text-sm text-rose-300 mb-1.5">Are you sure?</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {clearButtonTooltip}. This cannot be undone.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800/60 border border-slate-700 rounded-md hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowClearConfirm(false);
+                  handleClearFields();
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500"
+              >
+                Yes, Clear
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <div className="no-print space-y-1.5 sm:space-y-2">
         {/* Compact Single-Row Section Tabs & Collapsible Form Drawer */}
         <div
@@ -2446,7 +2476,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
 
             <button
               type="button"
-              onClick={handleClearFields}
+              onClick={() => setShowClearConfirm(true)}
               className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white hover:bg-slate-800 shrink-0 whitespace-nowrap"
               title={clearButtonTooltip}
             >
@@ -2668,7 +2698,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={handleClearFields}
+                onClick={() => setShowClearConfirm(true)}
                 title={clearButtonTooltip}
                 aria-label={clearButtonLabel}
                 className="lg:hidden inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-md hover:text-white hover:border-slate-600 transition-colors whitespace-nowrap"

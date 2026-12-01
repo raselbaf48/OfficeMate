@@ -753,14 +753,14 @@ interface PageChunk {
 
 const MAX_PAGE_UNITS = 58;
 
-function estimateParagraphUnits(text: string, charsPerLine = 92): number {
+function estimateParagraphUnits(text: string, charsPerLine = 100): number {
   const lines = Math.max(1, Math.ceil((text || '').length / charsPerLine));
-  return lines * 1.15 + 1.1;
+  return lines * 0.95 + 0.4;
 }
 
 function estimateBoxEntryUnits(text: string): number {
-  const lines = Math.max(2, Math.ceil((text || '').length / 66));
-  return lines * 1.12 + 1.4;
+  const lines = Math.max(2, Math.ceil((text || '').length / 70));
+  return lines * 0.95 + 0.7;
 }
 
 function renderPageTopHeader(data: PorCombinedData, pageNumber: number): string {
@@ -936,23 +936,27 @@ export function renderPorCombinedHtml(data: PorCombinedData): string {
     rowUnits = 1.28,
     tableMarginStyle = 'width: 100%; table-layout: fixed; box-sizing: border-box; margin: 0 0 6px 0;',
   ) => {
+    // Header/row unit weights are scaled to match the real rendered height
+    // (the raw weights overestimated fixed blocks and wasted page space).
+    const hdrUnits = headerUnits * 0.75;
+    const rowU = rowUnits * 0.9;
     const introUnits = estimateParagraphUnits(introText);
-    const minNeeded = (sectionStartedRef.started ? 0 : 2.5) + introUnits + headerUnits + rowUnits * 2;
+    const minNeeded = (sectionStartedRef.started ? 0 : 1.8) + introUnits + hdrUnits + rowU * 2;
     if (currentUnits > 0 && currentUnits + minNeeded > MAX_PAGE_UNITS) {
       pushPageBreak();
       sectionStartedRef.started = false;
     }
 
     if (!sectionStartedRef.started) {
-      addChunk({ units: 2.3, html: renderSectionHeading(sectionTitle) });
+      addChunk({ units: 1.6, html: renderSectionHeading(sectionTitle) });
       sectionStartedRef.started = true;
     }
     addChunk({ units: introUnits, html: renderNumberedIntro(introNum, introText) });
 
     let idx = 0;
     while (idx < rows.length) {
-      const remainingUnits = Math.max(4, MAX_PAGE_UNITS - currentUnits - headerUnits - 1.0);
-      const maxRowsHere = Math.max(1, Math.floor(remainingUnits / rowUnits));
+      const remainingUnits = Math.max(4, MAX_PAGE_UNITS - currentUnits - hdrUnits - 1.0);
+      const maxRowsHere = Math.max(1, Math.floor(remainingUnits / rowU));
       const slice = rows.slice(idx, idx + maxRowsHere);
       const tableHtml = `<table class="om-form-grid om-por-compact" style="${tableMarginStyle} border-collapse: collapse; font-size: 9.2pt; line-height: 1.15;">
   <tbody>
@@ -961,19 +965,19 @@ ${slice.map(renderRow).join('\n')}
   </tbody>
 </table>`;
       pages[pages.length - 1].push(tableHtml);
-      currentUnits += headerUnits + slice.length * rowUnits;
+      currentUnits += hdrUnits + slice.length * rowU;
       idx += slice.length;
       if (idx < rows.length) {
         pushPageBreak();
         pages[pages.length - 1].push(renderSectionHeading(`${sectionTitle} (CONT'D)`));
-        currentUnits += 2.3;
+        currentUnits += 1.6;
       }
     }
   };
 
   // PART-I Header on Page 1
   addChunk({
-    units: 2.2,
+    units: 1.6,
     html: `<p style="text-align: center; margin: 2px 0 4px 0; font-size: 10.5pt;"><strong><u>PART &ndash; I</u></strong></p>`,
   });
 
@@ -1205,10 +1209,10 @@ ${slice.map(renderRow).join('\n')}
   ) => {
     if (!entries || entries.length === 0) return;
     const firstUnits = estimateBoxEntryUnits(entries[0].occurrence);
-    if (currentUnits > 0 && currentUnits + 2.5 + firstUnits > MAX_PAGE_UNITS) {
+    if (currentUnits > 0 && currentUnits + 1.8 + firstUnits > MAX_PAGE_UNITS) {
       pushPageBreak();
     }
-    addChunk({ units: 2.3, html: renderSectionHeading(sectionTitle) });
+    addChunk({ units: 1.6, html: renderSectionHeading(sectionTitle) });
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
@@ -1216,7 +1220,7 @@ ${slice.map(renderRow).join('\n')}
       if (currentUnits > 0 && currentUnits + u > MAX_PAGE_UNITS) {
         pushPageBreak();
         pages[pages.length - 1].push(renderSectionHeading(`${sectionTitle} (CONT'D)`));
-        currentUnits += 2.3;
+        currentUnits += 1.6;
       }
       pages[pages.length - 1].push(renderBoxEntryTable(itemNo++, entry, isMarriage));
       currentUnits += u;
@@ -1238,8 +1242,21 @@ ${slice.map(renderRow).join('\n')}
     }
   }
 
-  // Closing block (PART-II, Signatory, Distr) — requires ~16 units
-  if (currentUnits > 0 && currentUnits + 16 > MAX_PAGE_UNITS) {
+  // Closing block (PART-II, Signatory, Distr) — keep it on the current page
+  // whenever it can fit; only spill to a new page when the page is truly full.
+  // Estimated from its real content: PART-II text + signature block + one
+  // unit per distribution row beyond the default five.
+  const closingDistrCount = (data.distr_rows?.length
+    ? data.distr_rows
+    : DEFAULT_POR_COMBINED_DISTR
+  ).length;
+  const closingPart2Lines = Math.max(
+    1,
+    Math.ceil((data.part2_text || 'Nil').length / 100),
+  );
+  const closingUnits =
+    8.5 + closingDistrCount * 0.95 + (closingPart2Lines - 1) * 0.95;
+  if (currentUnits > 0 && currentUnits + closingUnits > MAX_PAGE_UNITS) {
     pushPageBreak();
   }
   pages[pages.length - 1].push(renderClosingBlock(data));
