@@ -1402,7 +1402,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                       rows={4}
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
-                      placeholder={`BD/No\tRank\tName\tTrade\tUnit\n466823\tSgt\tA G M Musa\tMTOF\t155 UASU BAF`}
+                      placeholder={`BD No\tRank\tName\tTrade\tUnit\n466823\tSgt\tA G M Musa\tMTOF\t155 UASU BAF`}
                       className="w-full px-3 py-2 text-xs font-mono bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
                     />
                     <div className="flex items-center justify-between gap-2">

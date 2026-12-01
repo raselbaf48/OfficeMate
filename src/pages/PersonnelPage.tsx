@@ -92,7 +92,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
     if (!editing) return;
     const cleanBd = normalizeBdNo(editing.bd_no);
     if (!cleanBd || !editing.name.trim()) {
-      onNotify('error', 'BD/No and Full Name are required.');
+      onNotify('error', 'BD No and Full Name are required.');
       return;
     }
     const now = new Date().toISOString();
@@ -230,7 +230,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by BD/No, Rank, Name, Trade, or Unit..."
+            placeholder="Search by BD No, Rank, Name, Trade, or Unit..."
             className="w-full pl-9 pr-3 py-2 text-sm bg-[#0C1526] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
@@ -582,7 +582,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span>
                 Paste rows directly from Excel / Google Sheets (tab-separated) or CSV with
-                columns: <code className="text-emerald-300">BD/No, Rank, Name, Unit, Trade</code>.
+                columns: <code className="text-emerald-300">BD No, Rank, Name, Unit, Trade</code>.
               </span>
               <button
                 type="button"
@@ -598,7 +598,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
               rows={6}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder={`BD/No\tRank\tName\tUnit\tTrade\n458912\tSgt\tMd. Rafiqul Islam\t155 UASU BAF\tAirframe Fitter`}
+              placeholder={`BD No\tRank\tName\tUnit\tTrade\n458912\tSgt\tMd. Rafiqul Islam\t155 UASU BAF\tAirframe Fitter`}
               className="w-full px-3 py-2 text-xs font-mono bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
 

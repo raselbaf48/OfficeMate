@@ -446,7 +446,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       {
         id: 'f-clerk-bd',
         key: 'clerk_bd_no',
-        label: 'Document Clerk BD/No',
+        label: 'Document Clerk BD No',
         type: 'signer',
         signerRole: 'Document Clerk',
         signerProperty: 'bd_no',

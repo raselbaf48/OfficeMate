@@ -118,7 +118,7 @@ export function detectVariablesInHtml(
     });
   };
 
-  // 1. BD/No patterns: "BD/No 458912" or "BD No: 458912"
+  // 1. BD No patterns: "BD No 458912" or "BD No: 458912"
   const bdRegex = /\b(?:BD\/?\s*No\.?)\s*[:\-]?\s*(\d{4,9})\b/gi;
   let m: RegExpExecArray | null;
   while ((m = bdRegex.exec(fullText)) !== null) {

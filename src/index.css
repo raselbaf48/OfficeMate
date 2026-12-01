@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* 'K' Leave BD/No box: no datalist dropdown arrow — typing a matching BD No
+/* 'K' Leave BD No box: no datalist dropdown arrow — typing a matching BD No
    still auto-fills Rank / Name / Trade from the personnel list. */
 input.no-datalist-arrow::-webkit-calendar-picker-indicator {
   display: none !important;

@@ -790,7 +790,7 @@ function renderPageTopHeader(data: PorCombinedData, pageNumber: number): string 
     <tr>
       <td style="width: 9%; text-align: center;">Entry No</td>
       <td style="width: 8%; text-align: center;">Svc No</td>
-      <td style="width: 5%; text-align: center;">Rk</td>
+      <td style="width: 5%; text-align: center;">Rank</td>
       <td style="width: 16%; text-align: center;">Name &amp; Initial</td>
       <td style="width: 13%; text-align: center;">Trade &amp; Gp</td>
       <td style="width: 49%; text-align: center;">Nature of Occurrence, Dt of Eff and Auth</td>
@@ -1017,7 +1017,7 @@ ${slice.map(renderRow).join('\n')}
       itemNo++,
       data.tjra_intro,
       `    <tr>
-      <th style="width: 10%; text-align: center;">BD/No</th>
+      <th style="width: 10%; text-align: center;">BD No</th>
       <th style="width: 8%; text-align: center;">Rank</th>
       <th style="width: 28%; text-align: center;">Name</th>
       <th style="width: 17%; text-align: center;">Trade</th>
@@ -1051,7 +1051,7 @@ ${slice.map(renderRow).join('\n')}
       itemNo++,
       data.mlr_auth_intro,
       `    <tr>
-      <th style="width: 14%; text-align: center;">BD/No</th>
+      <th style="width: 14%; text-align: center;">BD No</th>
       <th style="width: 10%; text-align: center;">Rank</th>
       <th style="width: 36%; text-align: center;">Name</th>
       <th style="width: 22%; text-align: center;">Trade</th>
@@ -1079,7 +1079,7 @@ ${slice.map(renderRow).join('\n')}
       itemNo++,
       data.mlr_cont_intro,
       `    <tr>
-      <th style="width: 12%; text-align: center;">BD/No</th>
+      <th style="width: 12%; text-align: center;">BD No</th>
       <th style="width: 9%; text-align: center;">Rank</th>
       <th style="width: 33%; text-align: center;">Name</th>
       <th style="width: 18%; text-align: center;">Trade</th>
@@ -1109,8 +1109,8 @@ ${slice.map(renderRow).join('\n')}
       itemNo++,
       data.rec_allce_intro,
       `    <tr>
-      <th rowspan="2" style="width: 12%; text-align: center; vertical-align: middle;">BD/No</th>
-      <th rowspan="2" style="width: 8%; text-align: center; vertical-align: middle;">Rk</th>
+      <th rowspan="2" style="width: 12%; text-align: center; vertical-align: middle;">BD No</th>
+      <th rowspan="2" style="width: 8%; text-align: center; vertical-align: middle;">Rank</th>
       <th rowspan="2" style="width: 34%; text-align: center; vertical-align: middle;">Name</th>
       <th rowspan="2" style="width: 20%; text-align: center; vertical-align: middle;">Trade</th>
       <th colspan="2" style="width: 26%; text-align: center;">Last R/L Availed</th>
@@ -1142,8 +1142,8 @@ ${slice.map(renderRow).join('\n')}
       itemNo++,
       data.hra_intro,
       `    <tr>
-      <th style="width: 14%; text-align: center;">BD/No</th>
-      <th style="width: 10%; text-align: center;">Rk</th>
+      <th style="width: 14%; text-align: center;">BD No</th>
+      <th style="width: 10%; text-align: center;">Rank</th>
       <th style="width: 36%; text-align: center;">Name</th>
       <th style="width: 22%; text-align: center;">Trade</th>
       <th style="width: 18%; text-align: center;">Wef</th>
@@ -1171,7 +1171,7 @@ ${slice.map(renderRow).join('\n')}
       itemNo++,
       data.leave_intro,
       `    <tr>
-      <th style="width: 10%; text-align: center;">BD/No</th>
+      <th style="width: 10%; text-align: center;">BD No</th>
       <th style="width: 7%; text-align: center;">Rank</th>
       <th style="width: 26%; text-align: center;">Name</th>
       <th style="width: 17%; text-align: center;">Trade</th>

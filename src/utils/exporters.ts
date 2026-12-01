@@ -2311,7 +2311,7 @@ export async function exportHtmlItemsToPdf(
 }
 
 export function exportPersonnelToCsv(people: Person[]): void {
-  const headers = ['Ser No', 'BD/No', 'Rank', 'Name', 'Trade', 'Unit', 'Phone', 'Notes'];
+  const headers = ['Ser No', 'BD No', 'Rank', 'Name', 'Trade', 'Unit', 'Phone', 'Notes'];
   const csvEscape = (val: string) => {
     const str = val ?? '';
     if (str.includes(',') || str.includes('"') || str.includes('\n')) {

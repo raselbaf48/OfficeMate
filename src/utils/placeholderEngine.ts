@@ -751,7 +751,7 @@ export function validateFieldValues(
     if (field.validation?.kind === 'bd_no' || field.key === 'bd_no' || field.key.endsWith('_bd_no')) {
       const normalizedDigits = fromBanglaDigits(val).replace(/\s+/g, '');
       if (!/^\d{3,10}$/.test(normalizedDigits)) {
-        errors[field.key] = 'BD/No should contain 3 to 10 digits.';
+        errors[field.key] = 'BD No should contain 3 to 10 digits.';
       }
     }
 

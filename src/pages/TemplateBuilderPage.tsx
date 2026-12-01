@@ -82,7 +82,7 @@ function createBlankTemplate(settings: AppSettings): Template {
     bodyHtml: `<p style="text-align: center;"><strong><u>OFFICIAL DOCUMENT TITLE</u></strong></p>
 <p><br></p>
 <p>Date: {{document_date}}</p>
-<p>BD/No {{bd_no}} Rank {{rank}} Name {{name}} of {{unit}}.</p>
+<p>BD No {{bd_no}} Rank {{rank}} Name {{name}} of {{unit}}.</p>
 <p><br></p>
 <p style="text-align: right;">Sign ..........................</p>`,
     fields: [
@@ -246,7 +246,7 @@ export const TemplateBuilderPage: React.FC<TemplateBuilderPageProps> = ({
 
   const insertSignatureLine = () => {
     if (previewMode) return;
-    const sigHtml = `<p style="text-align: right;">Sign ..........................</p><p style="text-align: right;">BD/No {{bd_no}}</p><p style="text-align: right;">Rank {{rank}}</p><p style="text-align: right;">Name {{name}}</p>`;
+    const sigHtml = `<p style="text-align: right;">Sign ..........................</p><p style="text-align: right;">BD No {{bd_no}}</p><p style="text-align: right;">Rank {{rank}}</p><p style="text-align: right;">Name {{name}}</p>`;
     execFormat('insertHTML', sigHtml);
   };
 

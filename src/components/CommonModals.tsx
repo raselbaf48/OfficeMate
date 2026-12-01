@@ -220,7 +220,7 @@ export const GuideModal: React.FC<{ open: boolean; onClose: () => void }> = ({
               3. Link Personnel, Signers &amp; Auto-Calculations
             </h4>
             <p>
-              Set a field type to <strong className="text-white">Person-linked</strong> (e.g. BD/No, Name, Trade) or{' '}
+              Set a field type to <strong className="text-white">Person-linked</strong> (e.g. BD No, Name, Trade) or{' '}
               <strong className="text-white">Rank</strong> to auto-fill it whenever you pick someone from the{' '}
               <strong className="text-white">Personnel Registry</strong>. Use <strong className="text-white">Signer-linked</strong> fields to
               auto-fill the Document Clerk, Adjutant, or CO block from Settings. Use{' '}

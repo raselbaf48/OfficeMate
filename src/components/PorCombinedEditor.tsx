@@ -158,6 +158,28 @@ function isRecreationLeave(kind: string | undefined): boolean {
   return (kind ?? '').trim().toUpperCase() === 'R/L';
 }
 
+function sameText(a: string | undefined, b: string | undefined): boolean {
+  return (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+}
+
+// Two leave periods must not coincide: same member may hold multiple leaves,
+// but their From–To ranges may not match or overlap.
+function leavePeriodsOverlap(
+  aFrom: string,
+  aTo: string,
+  bFrom: string,
+  bTo: string,
+): boolean {
+  const aF = parseFlexibleDate(aFrom);
+  const aT = parseFlexibleDate(aTo);
+  const bF = parseFlexibleDate(bFrom);
+  const bT = parseFlexibleDate(bTo);
+  if (!aF || !aT || !bF || !bT) {
+    return sameText(aFrom, bFrom) && sameText(aTo, bTo);
+  }
+  return aF.getTime() <= bT.getTime() && bF.getTime() <= aT.getTime();
+}
+
 function parseDayInt(val: string | undefined): number {
   const s = (val ?? '').trim();
   if (!s || s === '-') return 0;
@@ -401,7 +423,7 @@ const OptionSelect: React.FC<OptionSelectProps> = ({
     >
       {!effectiveValue && (
         <option value="" disabled hidden>
-          {placeholder}
+          Select
         </option>
       )}
       {displayOptions.map((opt) => (
@@ -447,7 +469,7 @@ const PlainSelect: React.FC<PlainSelectProps> = ({
     >
       {!effectiveValue && (
         <option value="" disabled hidden>
-          {placeholder}
+          Select
         </option>
       )}
       {displayOptions.map((opt) => (
@@ -476,7 +498,7 @@ const FilterSortBar: React.FC<FilterSortBarProps> = ({
   onSortModeChange,
   shownCount,
   totalCount,
-  placeholder = 'Search BD/No, Rank, Name, Trade...',
+  placeholder = 'Search BD No, Rank, Name, Trade...',
 }) => (
   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0B1424] border border-slate-800/90 rounded-md px-2 py-1.5">
     <div className="relative flex-1 min-w-[200px]">
@@ -1116,6 +1138,10 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 setDistrError('Office / Unit is required.');
                 return;
               }
+              if (data.distr_rows.some((x) => sameText(x.office, distrDraft.office))) {
+                setDistrError('Duplicate entry: this Office / Unit is already in the distribution list.');
+                return;
+              }
               onChange({
                 ...data,
                 distr_rows: [
@@ -1318,7 +1344,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         to: '',
         days: '',
         kind: '',
-        living_status: 'L/O',
+        living_status: '',
       });
       setAddLeaveError(null);
       setShowAddLeaveModal(true);
@@ -1329,7 +1355,22 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
       if (!draft) return;
       if (!isLeaveRowComplete(draft)) {
         setAddLeaveError(
-          'All fields must be filled: BD/No, Rank, Name, Trade, From, To, Days and Kind.',
+          'All fields must be filled: BD No, Rank, Name, Trade, From, To, Days and Kind.',
+        );
+        return;
+      }
+      if (!(draft.living_status ?? '').trim()) {
+        setAddLeaveError('Select Living Status (L/In or L/O) — it has no default.');
+        return;
+      }
+      const overlapping = data.leave_rows.find(
+        (l) =>
+          sameText(l.bd_no, draft.bd_no) &&
+          leavePeriodsOverlap(l.from, l.to, draft.from, draft.to),
+      );
+      if (overlapping) {
+        setAddLeaveError(
+          `Duplicate leave: this member already has a leave from ${overlapping.from} to ${overlapping.to}. One member can have multiple leaves, but the From–To period must not match or overlap.`,
         );
         return;
       }
@@ -1479,12 +1520,12 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           onSortModeChange={handleSortModeChange}
           shownCount={visibleLeaveEntries.length}
           totalCount={data.leave_rows.length}
-          placeholder="Search BD/No, Rank, Name, Trade, Kind..."
+          placeholder="Search BD No, Rank, Name, Trade, Kind..."
         />
         <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
           <div className="md:min-w-[860px] space-y-2 md:space-y-1.5">
             <div className={`${headerRowBaseCls} ${LEAVE_GRID_COLS}`}>
-              <span>BD/No</span>
+              <span>BD No</span>
               <span>Rank</span>
               <span>Name</span>
               <span>Trade</span>
@@ -1522,11 +1563,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 className={`grid grid-cols-12 md:grid ${LEAVE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
               >
                 <div className="col-span-6 md:col-span-1 min-w-0">
-                  <span className={mobileFieldLblCls}>BD/No</span>
+                  <span className={mobileFieldLblCls}>BD No</span>
                   <input
                     value={r.bd_no}
-                    list={bdDatalistId}
-                    placeholder="BD/No"
+                   
+                    placeholder="BD No"
                     onChange={(e) =>
                       updateLeaveRow(idx, applyBdChangeForStandardRow(r, e.target.value, rowKey))
                     }
@@ -1686,11 +1727,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               >
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
                     <input
                       value={addLeaveDraft.bd_no}
-                      list={bdDatalistId}
-                      placeholder="BD/No"
+                     
+                      placeholder="BD No"
                       autoFocus
                       onChange={(e) =>
                         setAddLeaveDraft(
@@ -1718,30 +1759,32 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
-                  <input
-                    value={addLeaveDraft.name}
-                    placeholder="Name"
-                    onChange={(e) => {
-                      markRowEdited(addLeaveDraft.id || 'add-leave');
-                      setAddLeaveDraft({ ...addLeaveDraft, name: e.target.value });
-                    }}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
-                  <OptionSelect
-                    value={addLeaveDraft.trade}
-                    options={tradeOptions}
-                    placeholder="Trade"
-                    ariaLabel="Add Leave Trade"
-                    onChange={(val) => {
-                      markRowEdited(addLeaveDraft.id || 'add-leave');
-                      setAddLeaveDraft({ ...addLeaveDraft, trade: val });
-                    }}
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+                    <input
+                      value={addLeaveDraft.name}
+                      placeholder="Name"
+                      onChange={(e) => {
+                        markRowEdited(addLeaveDraft.id || 'add-leave');
+                        setAddLeaveDraft({ ...addLeaveDraft, name: e.target.value });
+                      }}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+                    <OptionSelect
+                      value={addLeaveDraft.trade}
+                      options={tradeOptions}
+                      placeholder="Trade"
+                      ariaLabel="Add Leave Trade"
+                      onChange={(val) => {
+                        markRowEdited(addLeaveDraft.id || 'add-leave');
+                        setAddLeaveDraft({ ...addLeaveDraft, trade: val });
+                      }}
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1803,7 +1846,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">Living Status *</label>
                     <PlainSelect
-                      value={getLeaveLivingStatus(addLeaveDraft)}
+                      value={addLeaveDraft.living_status ?? ''}
                       options={LIVING_STATUS_OPTIONS}
                       placeholder="L/O"
                       ariaLabel="Add Leave Living Status"
@@ -1986,12 +2029,12 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               onSortModeChange={handleSortModeChange}
               shownCount={displayedTjra.length}
               totalCount={visibleTjraEntries.length}
-              placeholder="Search BD/No, Rank, Name, Trade, Places..."
+              placeholder="Search BD No, Rank, Name, Trade, Places..."
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[750px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TJRA_GRID_COLS}`}>
-                  <span>BD/No</span>
+                  <span>BD No</span>
                   <span>Rank</span>
                   <span>Name</span>
                   <span>Trade</span>
@@ -2075,7 +2118,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       {isLinked ? (
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <span className={mobileFieldLblCls}>BD No</span>
                             <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
                               {r.bd_no || '—'}
                             </div>
@@ -2134,8 +2177,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       ) : (
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD/No</span>
-                            <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                            <span className={mobileFieldLblCls}>BD No</span>
+                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
                           </div>
                           <div className="col-span-6 md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Rank</span>
@@ -2260,7 +2303,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[610px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
-                  <span>BD/No</span>
+                  <span>BD No</span>
                   <span>Rank</span>
                   <span>Name</span>
                   <span>Trade</span>
@@ -2274,8 +2317,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                   >
                     <div className="col-span-6 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>BD/No</span>
-                      <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.mlr_auth_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
+                      <span className={mobileFieldLblCls}>BD No</span>
+                      <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.mlr_auth_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_auth_rows: next }); }} className={inputCls} />
                     </div>
                     <div className="col-span-6 md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Rank</span>
@@ -2364,7 +2407,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
-                  <span>BD/No</span>
+                  <span>BD No</span>
                   <span>Rank</span>
                   <span>Name</span>
                   <span>Trade</span>
@@ -2395,7 +2438,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       {isLinked ? (
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <span className={mobileFieldLblCls}>BD No</span>
                             <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
                               {r.bd_no || '—'}
                             </div>
@@ -2422,8 +2465,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       ) : (
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD/No</span>
-                            <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.mlr_cont_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
+                            <span className={mobileFieldLblCls}>BD No</span>
+                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.mlr_cont_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, mlr_cont_rows: next }); }} className={inputCls} />
                           </div>
                           <div className="col-span-6 md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Rank</span>
@@ -2530,8 +2573,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
-                  <span>BD/No</span>
-                  <span>Rk</span>
+                  <span>BD No</span>
+                  <span>Rank</span>
                   <span>Name</span>
                   <span>Trade</span>
                   <span>Last From (Dt)</span>
@@ -2545,8 +2588,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                   >
                     <div className="col-span-6 md:col-span-1 min-w-0">
-                      <span className={mobileFieldLblCls}>BD/No</span>
-                      <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.rec_allce_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
+                      <span className={mobileFieldLblCls}>BD No</span>
+                      <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.rec_allce_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
                     </div>
                     <div className="col-span-6 md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Rank</span>
@@ -2669,8 +2712,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
               <div className="md:min-w-[610px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
-                  <span>BD/No</span>
-                  <span>Rk</span>
+                  <span>BD No</span>
+                  <span>Rank</span>
                   <span>Name</span>
                   <span>Trade</span>
                   <span>Wef (Dt)</span>
@@ -2705,7 +2748,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       {isLinked ? (
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD/No</span>
+                            <span className={mobileFieldLblCls}>BD No</span>
                             <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'L' Marriage (edit in 'L' Marriage)">
                               {r.bd_no || '—'}
                             </div>
@@ -2745,8 +2788,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       ) : (
                         <>
                           <div className="col-span-6 md:col-span-1 min-w-0">
-                            <span className={mobileFieldLblCls}>BD/No</span>
-                            <input value={r.bd_no} list={bdDatalistId} placeholder="BD/No" onChange={(e) => { const next = [...data.hra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, hra_rows: next }); }} className={inputCls} />
+                            <span className={mobileFieldLblCls}>BD No</span>
+                            <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.hra_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, hra_rows: next }); }} className={inputCls} />
                           </div>
                           <div className="col-span-6 md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Rank</span>
@@ -2819,7 +2862,20 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 total: tjraDraft.total.trim() || (sum > 0 ? formatPorDay(sum, false) : ''),
               };
               if (!isTjraRowComplete(row)) {
-                setTjraError('All fields must be filled: BD/No, Rank, Name, Trade, TJRA or LRA, Total and Places.');
+                setTjraError('All fields must be filled: BD No, Rank, Name, Trade, TJRA or LRA, Total and Places.');
+                return;
+              }
+              if (
+                data.tjra_rows.some(
+                  (x) =>
+                    sameText(x.bd_no, row.bd_no) &&
+                    sameText(x.tjra, row.tjra) &&
+                    sameText(x.lra, row.lra) &&
+                    sameText(x.total, row.total) &&
+                    sameText(x.places, row.places),
+                )
+              ) {
+                setTjraError('Duplicate entry: this member already has a TJRA/LRA row with the same information.');
                 return;
               }
               upsertRowAirmanIfEdited(row, row.id || 'add-tjra');
@@ -2830,8 +2886,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           >
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
-                <input value={tjraDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setTjraDraft(applyBdChangeForStandardRow(tjraDraft, e.target.value, tjraDraft.id || 'add-tjra'))} className={inputCls} />
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
+                <input value={tjraDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setTjraDraft(applyBdChangeForStandardRow(tjraDraft, e.target.value, tjraDraft.id || 'add-tjra'))} className={inputCls} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
@@ -2874,7 +2930,15 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             onClose={() => { setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null); }}
             onSubmit={() => {
               if (!isMlrAuthRowComplete(mlrAuthDraft)) {
-                setMlrAuthError('All fields must be filled: BD/No, Rank, Name, Trade and Wef.');
+                setMlrAuthError('All fields must be filled: BD No, Rank, Name, Trade and Wef.');
+                return;
+              }
+              if (
+                data.mlr_auth_rows.some(
+                  (x) => sameText(x.bd_no, mlrAuthDraft.bd_no) && sameText(x.wef, mlrAuthDraft.wef),
+                )
+              ) {
+                setMlrAuthError('Duplicate entry: this member already has an MLR Auth row with the same Wef date.');
                 return;
               }
               upsertRowAirmanIfEdited(mlrAuthDraft, mlrAuthDraft.id || 'add-mlra');
@@ -2885,8 +2949,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           >
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
-                <input value={mlrAuthDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setMlrAuthDraft(applyBdChangeForStandardRow(mlrAuthDraft, e.target.value, mlrAuthDraft.id || 'add-mlra'))} className={inputCls} />
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
+                <input value={mlrAuthDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setMlrAuthDraft(applyBdChangeForStandardRow(mlrAuthDraft, e.target.value, mlrAuthDraft.id || 'add-mlra'))} className={inputCls} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
@@ -2915,7 +2979,18 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             onClose={() => { setShowAddRecModal(false); setRecDraft(null); setRecError(null); }}
             onSubmit={() => {
               if (!isRecRowComplete(recDraft)) {
-                setRecError('All fields must be filled: BD/No, Rank, Name, Trade, Last From and Last To.');
+                setRecError('All fields must be filled: BD No, Rank, Name, Trade, Last From and Last To.');
+                return;
+              }
+              if (
+                data.rec_allce_rows.some(
+                  (x) =>
+                    sameText(x.bd_no, recDraft.bd_no) &&
+                    sameText(x.last_from, recDraft.last_from) &&
+                    sameText(x.last_to, recDraft.last_to),
+                )
+              ) {
+                setRecError('Duplicate entry: this member already has a Rec Allce row with the same Last From / Last To.');
                 return;
               }
               upsertRowAirmanIfEdited(recDraft, recDraft.id || 'add-rec');
@@ -2926,8 +3001,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           >
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
-                <input value={recDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setRecDraft(applyBdChangeForStandardRow(recDraft, e.target.value, recDraft.id || 'add-rec'))} className={inputCls} />
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
+                <input value={recDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setRecDraft(applyBdChangeForStandardRow(recDraft, e.target.value, recDraft.id || 'add-rec'))} className={inputCls} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
@@ -2962,7 +3037,15 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             onClose={() => { setShowAddHraModal(false); setHraDraft(null); setHraError(null); }}
             onSubmit={() => {
               if (!isHraRowComplete(hraDraft)) {
-                setHraError('All fields must be filled: BD/No, Rank, Name, Trade and Wef.');
+                setHraError('All fields must be filled: BD No, Rank, Name, Trade and Wef.');
+                return;
+              }
+              if (
+                data.hra_rows.some(
+                  (x) => sameText(x.bd_no, hraDraft.bd_no) && sameText(x.wef, hraDraft.wef),
+                )
+              ) {
+                setHraError('Duplicate entry: this member already has an HRA row with the same Wef date.');
                 return;
               }
               upsertRowAirmanIfEdited(hraDraft, hraDraft.id || 'add-hra');
@@ -2973,8 +3056,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           >
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
-                <input value={hraDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setHraDraft(applyBdChangeForStandardRow(hraDraft, e.target.value, hraDraft.id || 'add-hra'))} className={inputCls} />
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
+                <input value={hraDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setHraDraft(applyBdChangeForStandardRow(hraDraft, e.target.value, hraDraft.id || 'add-hra'))} className={inputCls} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
@@ -3240,7 +3323,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           onSortModeChange={handleSortModeChange}
           shownCount={displayedOccEntries.length}
           totalCount={activeEntries.length}
-          placeholder="Search BD/No, Rank, Name, Trade, Details..."
+          placeholder="Search BD No, Rank, Name, Trade, Details..."
         />
       )}
 
@@ -3274,11 +3357,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               >
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 items-end">
                   <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">BD/No</label>
+                    <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 text-center mb-0.5">BD No</label>
                     <input
                       value={entry.bd_no}
-                      list={bdDatalistId}
-                      placeholder="BD/No"
+                     
+                      placeholder="BD No"
                       onChange={(e) => {
                         const updated = applyBdChangeForOccRow(entry, e.target.value, rowKey);
                         if (occTab === 'marriage') {
@@ -3517,12 +3600,25 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             if (!isOccEntryComplete(occDraft, isMarriage)) {
               setOccError(
                 isMarriage
-                  ? 'All fields must be filled: BD/No, Rank, Name, Trade & Gp, and the marriage particulars (wife, parents, address, date).'
-                  : 'All fields must be filled: BD/No, Rank, Name, Trade & Gp, and the occurrence details.',
+                  ? 'All fields must be filled: BD No, Rank, Name, Trade & Gp, and the marriage particulars (wife, parents, address, date).'
+                  : 'All fields must be filled: BD No, Rank, Name, Trade & Gp, and the occurrence details.',
               );
               return;
             }
             const cfg = occConfig[addOccTab];
+            const existingForTab = data[cfg.key];
+            const isDuplicateOcc = existingForTab.some((x) =>
+              isMarriage
+                ? sameText(x.bd_no, occDraft.bd_no) &&
+                  sameText(x.marriage_date, occDraft.marriage_date) &&
+                  sameText(x.wife_name, occDraft.wife_name)
+                : sameText(x.bd_no, occDraft.bd_no) &&
+                  sameText(x.occurrence, occDraft.occurrence),
+            );
+            if (isDuplicateOcc) {
+              setOccError('Duplicate entry: this member already has an entry with the same information in this section.');
+              return;
+            }
             const id = occDraft.id || makeRowId(addOccTab);
             if (isMarriage) {
               const entry: PorOccurrenceEntry = {
@@ -3563,8 +3659,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         >
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
-              <input value={occDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setOccDraft(applyBdChangeForOccRow(occDraft, e.target.value, occDraft.id || 'add-occ'))} className={inputCls} />
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">BD No *</label>
+              <input value={occDraft.bd_no} placeholder="BD No" autoFocus onChange={(e) => setOccDraft(applyBdChangeForOccRow(occDraft, e.target.value, occDraft.id || 'add-occ'))} className={inputCls} />
             </div>
             <div>
               <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>

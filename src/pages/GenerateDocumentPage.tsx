@@ -848,7 +848,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             subtitle: (vals) =>
               vals.name
                 ? `Ser ${vals.serial_no || '03'} · ${vals.rank ? `${vals.rank} ` : ''}${vals.name}`
-                : 'Serial, Date, BD/No, Rank & Name',
+                : 'Serial, Date, BD No, Rank & Name',
           },
           {
             id: 'por_allowances',
@@ -988,7 +988,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['bd_no', 'rank', 'name', 'trade']),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank & Name',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD No, Rank & Name',
           },
           {
             id: 'b295_time',
@@ -1143,7 +1143,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['bd_no', 'rank', 'name', 'trade', 'ration_base', 'app_date']),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank & Name',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD No, Rank & Name',
           },
           {
             id: 'rc_counts',
@@ -1189,7 +1189,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             ]),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank, Name & Mobile',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD No, Rank, Name & Mobile',
           },
           {
             id: 'rcert_ration',
@@ -1229,7 +1229,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['bd_no', 'rank', 'name', 'trade']),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank, Name & Trade',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD No, Rank, Name & Trade',
           },
           {
             id: 'rcert_leave_details',
@@ -1258,7 +1258,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['bd_no', 'rank', 'name', 'trade', 'unit']),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank, Trade & Unit',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD No, Rank, Trade & Unit',
           },
           {
             id: 'achit_bearer',
@@ -1300,7 +1300,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: new Set(['name', 'rank', 'bd_no']),
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'Name, Rank & BD/No',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'Name, Rank & BD No',
           },
           {
             id: 'rfuel_unit',
@@ -1591,7 +1591,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             keys: APPLICANT_KEYS,
             icon: 'user',
             subtitle: (vals) =>
-              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD/No, Rank & Name',
+              vals.name ? `${vals.rank ? `${vals.rank} ` : ''}${vals.name}` : 'BD No, Rank & Name',
           },
           {
             id: 'clerk',
@@ -2187,13 +2187,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             id={`field-${field.key}`}
             type="text"
             inputMode={isNumericField || isStrengthNilField ? 'numeric' : undefined}
-            list={
-              isBdField
-                ? isBanglaField && hasBanglaLabel && bnInputLang === 'bn'
-                  ? 'gen-airmen-bd-bn-datalist'
-                  : 'gen-airmen-bd-datalist'
-                : undefined
-            }
+            list={undefined}
             value={value}
             placeholder={isStrengthNilField ? 'Nil' : undefined}
             onFocus={(e) => {

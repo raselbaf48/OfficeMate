@@ -96,7 +96,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search person, BD/No, template..."
+            placeholder="Search person, BD No, template..."
             className="w-full pl-9 pr-3 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg"
           />
         </div>

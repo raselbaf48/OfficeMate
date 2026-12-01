@@ -421,7 +421,7 @@ export const BatchGeneratePage: React.FC<BatchGeneratePageProps> = ({
                   rows={6}
                   value={pasteRaw}
                   onChange={(e) => setPasteRaw(e.target.value)}
-                  placeholder={`BD/No\tRank\tName\tUnit\n458912\tSgt\tMd. Rafiqul Islam\t155 UASU BAF`}
+                  placeholder={`BD No\tRank\tName\tUnit\n458912\tSgt\tMd. Rafiqul Islam\t155 UASU BAF`}
                   className="w-full px-3 py-2 text-xs font-mono bg-[#111C31] text-white border border-slate-700 rounded-lg"
                 />
               )}
