@@ -44,6 +44,7 @@ import {
   formatBanglaMonthYear,
   formatDateByPattern,
   fromBanglaDigits,
+  toBanglaDigits,
   isJcoOrAboveRank,
   parseFlexibleDate,
   renderTemplateBody,
@@ -622,21 +623,36 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       }
       if (
         activeTemplate?.id === 'tpl-baf-10096' &&
-        (key === 'leave_from_bn' || key === 'total_days_bn')
+        (key === 'leave_from_bn' || key === 'leave_to_bn' || key === 'total_days_bn')
       ) {
-        if (key === 'leave_from_bn' && !val) {
-          next.leave_to_bn = '';
-        } else {
-          const startDate = parseFlexibleDate(next.leave_from_bn ?? '');
-          const daysNum = Number.parseInt(fromBanglaDigits(next.total_days_bn ?? ''), 10);
-          if (startDate && !Number.isNaN(daysNum) && daysNum >= 1) {
-            const endDate = new Date(
-              startDate.getFullYear(),
-              startDate.getMonth(),
-              startDate.getDate() + (daysNum - 1),
+        // From / To / Total Days: any two fill the third.
+        const dFrom = parseFlexibleDate(next.leave_from_bn ?? '');
+        const dTo = parseFlexibleDate(next.leave_to_bn ?? '');
+        const daysNum = Number.parseInt(fromBanglaDigits(next.total_days_bn ?? ''), 10);
+        const hasDays = !Number.isNaN(daysNum) && daysNum >= 1;
+        if (key === 'total_days_bn') {
+          if (dFrom && hasDays) {
+            next.leave_to_bn = formatBanglaDate(
+              new Date(dFrom.getFullYear(), dFrom.getMonth(), dFrom.getDate() + (daysNum - 1)),
             );
-            next.leave_to_bn = formatBanglaDate(endDate);
+          } else if (dTo && hasDays) {
+            next.leave_from_bn = formatBanglaDate(
+              new Date(dTo.getFullYear(), dTo.getMonth(), dTo.getDate() - (daysNum - 1)),
+            );
           }
+        } else if (dFrom && dTo) {
+          const days = Math.round((dTo.getTime() - dFrom.getTime()) / 86400000) + 1;
+          next.total_days_bn = days > 0 ? toBanglaDigits(String(days)) : '';
+        } else if (key === 'leave_from_bn' && !val) {
+          next.leave_to_bn = '';
+        } else if (dFrom && hasDays && key === 'leave_from_bn') {
+          next.leave_to_bn = formatBanglaDate(
+            new Date(dFrom.getFullYear(), dFrom.getMonth(), dFrom.getDate() + (daysNum - 1)),
+          );
+        } else if (dTo && hasDays && key === 'leave_to_bn') {
+          next.leave_from_bn = formatBanglaDate(
+            new Date(dTo.getFullYear(), dTo.getMonth(), dTo.getDate() - (daysNum - 1)),
+          );
         }
       }
       if (
@@ -669,16 +685,41 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       }
       if (
         activeTemplate?.id === 'tpl-ration-cert-leave' &&
-        (key === 'leave_from' || key === 'leave_to')
+        (key === 'leave_from' || key === 'leave_to' || key === 'total_days')
       ) {
+        // From / To / Total Days: any two fill the third.
         const dFrom = parseFlexibleDate(next.leave_from ?? '');
         const dTo = parseFlexibleDate(next.leave_to ?? '');
-        if (dFrom && dTo) {
+        const daysNum = Number.parseInt((next.total_days ?? '').trim(), 10);
+        const hasDays = !Number.isNaN(daysNum) && daysNum >= 1;
+        if (key === 'total_days') {
+          if (dFrom && hasDays) {
+            next.leave_to = formatDateByPattern(
+              new Date(dFrom.getFullYear(), dFrom.getMonth(), dFrom.getDate() + (daysNum - 1)),
+              settings.dateFormat,
+            );
+          } else if (dTo && hasDays) {
+            next.leave_from = formatDateByPattern(
+              new Date(dTo.getFullYear(), dTo.getMonth(), dTo.getDate() - (daysNum - 1)),
+              settings.dateFormat,
+            );
+          }
+        } else if (dFrom && dTo) {
           const diffMs = dTo.getTime() - dFrom.getTime();
           const days = Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1;
           next.total_days = days > 0 ? String(days).padStart(2, '0') : '';
         } else if (!val) {
           next.total_days = '';
+        } else if (dFrom && hasDays && key === 'leave_from') {
+          next.leave_to = formatDateByPattern(
+            new Date(dFrom.getFullYear(), dFrom.getMonth(), dFrom.getDate() + (daysNum - 1)),
+            settings.dateFormat,
+          );
+        } else if (dTo && hasDays && key === 'leave_to') {
+          next.leave_from = formatDateByPattern(
+            new Date(dTo.getFullYear(), dTo.getMonth(), dTo.getDate() - (daysNum - 1)),
+            settings.dateFormat,
+          );
         }
       }
       if (CLERK_KEYS.has(key)) {

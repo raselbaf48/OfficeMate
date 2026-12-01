@@ -79,7 +79,7 @@ const selectCls =
   'w-full min-w-0 px-1.5 py-1 text-xs bg-[#111C31] text-white border border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer';
 
 const headerRowBaseCls =
-  'sticky top-0 z-10 grid gap-1.5 items-center text-center bg-[#0F1A2E] border border-emerald-500/30 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300';
+  'sticky top-0 z-10 grid gap-1.5 items-center text-center bg-[#0F1A2E] border border-emerald-500/30 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300 [&>span]:whitespace-nowrap [&>span]:overflow-hidden';
 
 const mobileFieldLblCls =
   'hidden';
@@ -91,7 +91,7 @@ const AUTH_GRID_COLS =
 const TWO_DATE_GRID_COLS =
   'grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_58px]';
 const LEAVE_GRID_COLS =
-  'grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_72px_58px]';
+  'grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_86px_58px]';
 
 function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const dFrom = parseFlexibleDate(fromStr);
@@ -101,6 +101,20 @@ function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const days = Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1;
   if (days <= 0) return null;
   return String(days).padStart(2, '0');
+}
+
+// A date shifted by whole years, kept in the DD.MM.YY style the POR uses —
+// an R/L leave's linked Rec Allce row defaults its Last From / Last To to the
+// same leave dates 3 years earlier (the recreation leave cycle).
+function shiftDateStrYears(dateStr: string, years: number): string {
+  const parsed = parseFlexibleDate((dateStr ?? '').trim());
+  if (!parsed) return '';
+  const shifted = new Date(
+    parsed.getFullYear() + years,
+    parsed.getMonth(),
+    parsed.getDate(),
+  );
+  return formatDateByPattern(shifted, 'DD.MM.YY');
 }
 
 function addOneDayFormatted(dateStr: string): string {
@@ -628,8 +642,8 @@ const FilterSortBar: React.FC<FilterSortBarProps> = ({
   addLabel,
   onAdd,
 }) => (
-  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0B1424] border border-slate-800/90 rounded-md px-2 py-1.5">
-    <div className="relative flex-1 min-w-[200px]">
+  <div className="flex items-center justify-between gap-2 bg-[#0B1424] border border-slate-800/90 rounded-md px-2 py-1.5">
+    <div className="relative w-[46%] sm:w-60 shrink min-w-0">
       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
       <input
         type="text"
@@ -650,8 +664,8 @@ const FilterSortBar: React.FC<FilterSortBarProps> = ({
         </button>
       )}
     </div>
-    <div className="flex items-center gap-2 shrink-0">
-      <span className="text-[11px] text-slate-400 tabular-nums">
+    <div className="flex items-center gap-2 shrink-0 ml-auto">
+      <span className="hidden sm:inline text-[11px] text-slate-400 tabular-nums">
         {searchQuery.trim() ? `${shownCount} / ${totalCount}` : `${totalCount} rows`}
       </span>
       {onAdd ? (
@@ -1492,12 +1506,21 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         livingOut && wasLivingIn ? true : data.mlr_cont_enabled;
 
       // Rec Allce: an R/L leave carries a linked Rec Allce row whose
-      // Last From / Last To stay blank. Created when Kind becomes R/L,
-      // person fields kept in sync, and removed again if Kind changes away
-      // from R/L while its dates are still blank (once dates are filled in
-      // the Rec section, the row is left alone).
+      // Last From / Last To default to the leave's own From / To shifted
+      // 3 years back. Created when Kind becomes R/L, person fields and the
+      // default dates kept in sync (a Rec row whose dates were changed by
+      // hand in the Rec section is left alone), and removed again if Kind
+      // changes away from R/L while its dates are still the auto defaults.
       const isRL = isRecreationLeave(ensuredNext.kind);
       const wasRL = isRecreationLeave(prevRow.kind);
+      const recAutoFrom = shiftDateStrYears(ensuredNext.from, -3);
+      const recAutoTo = shiftDateStrYears(ensuredNext.to, -3);
+      const recAutoFromPrev = shiftDateStrYears(prevRow.from, -3);
+      const recAutoToPrev = shiftDateStrYears(prevRow.to, -3);
+      const isRecAuto = (x: PorRecAllceRow) =>
+        (!(x.last_from ?? '').trim() && !(x.last_to ?? '').trim()) ||
+        ((x.last_from ?? '').trim() === recAutoFromPrev &&
+          (x.last_to ?? '').trim() === recAutoToPrev);
       let mappedRec = data.rec_allce_rows;
       let recEnabledNext = data.rec_allce_enabled;
       if (isRL) {
@@ -1511,6 +1534,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   rank: ensuredNext.rank,
                   name: ensuredNext.name,
                   trade: ensuredNext.trade,
+                  ...(isRecAuto(x)
+                    ? { last_from: recAutoFrom, last_to: recAutoTo }
+                    : {}),
                 }
               : x,
           );
@@ -1525,8 +1551,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               rank: ensuredNext.rank,
               name: ensuredNext.name,
               trade: ensuredNext.trade,
-              last_from: '',
-              last_to: '',
+              last_from: recAutoFrom,
+              last_to: recAutoTo,
             },
             ...mappedRec,
           ];
@@ -1534,12 +1560,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         }
       } else {
         mappedRec = mappedRec.filter(
-          (x) =>
-            !(
-              x.leaveId === leaveId &&
-              !(x.last_from ?? '').trim() &&
-              !(x.last_to ?? '').trim()
-            ),
+          (x) => !(x.leaveId === leaveId && isRecAuto(x)),
         );
       }
 
@@ -1644,7 +1665,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         dt_ceased: newLeave.from,
         dt_cont: addOneDayFormatted(newLeave.to),
       };
-      // R/L leaves also get a Rec Allce row — Last From / Last To stay blank.
+      // R/L leaves also get a Rec Allce row — Last From / Last To default
+      // to the leave's From / To shifted 3 years back.
       const isRL = isRecreationLeave(newLeave.kind);
       const newRec: PorRecAllceRow = {
         id: makeRowId('rec'),
@@ -1653,8 +1675,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         rank: newLeave.rank,
         name: newLeave.name,
         trade: newLeave.trade,
-        last_from: '',
-        last_to: '',
+        last_from: shiftDateStrYears(newLeave.from, -3),
+        last_to: shiftDateStrYears(newLeave.to, -3),
       };
       upsertRowAirmanIfEdited(newLeave, id);
       registerNewDraft(id);
@@ -1775,7 +1797,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>Days</span>
               <span>Kind</span>
               <span>Living Status</span>
-              <span />
+              <span>Action</span>
             </div>
             {visibleLeaveEntries.length === 0 ? (
               <p className="text-[11px] text-slate-500 px-1 py-2">
@@ -2194,7 +2216,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <span>LRA</span>
                   <span>Total</span>
                   <span>Places</span>
-                  <span />
+                  <span>Action</span>
                 </div>
                 {hiddenTjraCount > 0 && (
                   <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
@@ -2454,7 +2476,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>Name</span>
               <span>Trade</span>
               <span>Wef</span>
-              <span />
+              <span>Action</span>
             </div>
             {displayedMlrAuth.length === 0 ? (
               <p className="text-[11px] text-slate-500 px-1 py-2">
@@ -2567,7 +2589,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>Trade</span>
               <span>Dt Ceased</span>
               <span>Dt Cont</span>
-              <span />
+              <span>Action</span>
             </div>
             {displayedMlrCont.length === 0 ? (
               <p className="text-[11px] text-slate-500 px-1 py-2">
@@ -2690,7 +2712,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <span>Trade</span>
                   <span>Last From (Dt)</span>
                   <span>Last To (Dt)</span>
-                  <span />
+                  <span>Action</span>
                 </div>
                 {displayedRec.map(({ row: r, idx, key: rowKey }) => (
                   <div
@@ -2840,7 +2862,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>Name</span>
               <span>Trade</span>
               <span>Wef</span>
-              <span />
+              <span>Action</span>
             </div>
             {displayedHra.length === 0 ? (
               <p className="text-[11px] text-slate-500 px-1 py-2">

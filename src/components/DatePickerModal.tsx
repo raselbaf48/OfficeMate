@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DateFormatOption } from '../types/models';
 import { BACKDROP_TRANSITION, modalPanelVariants } from '../utils/motionConfig';
@@ -71,10 +71,8 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   const firstDayOfMonth = new Date(viewYear, viewMonth, 1).getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
 
-  const years: number[] = [];
-  for (let y = 1995; y <= 2045; y++) {
-    years.push(y);
-  }
+  const handlePrevYear = () => setViewYear((y) => Math.max(1995, y - 1));
+  const handleNextYear = () => setViewYear((y) => Math.min(2045, y + 1));
 
   const handlePrevMonth = () => {
     if (lockDayMonth) {
@@ -159,52 +157,58 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
           </button>
         </div>
 
-        {/* Month & Year Navigation */}
-        <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handlePrevMonth}
-            className="p-2 bg-[#1B253E] hover:bg-[#243254] border border-slate-700/70 rounded-lg text-slate-300"
-            aria-label="Previous"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <select
-              value={viewMonth}
+        {/* Month & Year Navigation — arrows only, no dropdown lists.
+            Single chevrons step the month, double chevrons step the year. */}
+        <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handlePrevYear}
+              className="p-2 bg-[#1B253E] hover:bg-[#243254] border border-slate-700/70 rounded-lg text-slate-300"
+              aria-label="Previous year"
+              title="Previous year"
+            >
+              <ChevronsLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handlePrevMonth}
               disabled={Boolean(lockDayMonth)}
-              onChange={(e) => setViewMonth(Number(e.target.value))}
-              className="px-2.5 py-1.5 text-xs font-semibold bg-[#1B253E] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-70"
+              className="p-2 bg-[#1B253E] hover:bg-[#243254] border border-slate-700/70 rounded-lg text-slate-300 disabled:opacity-40"
+              aria-label="Previous month"
+              title="Previous month"
             >
-              {MONTH_NAMES.map((name, idx) => (
-                <option key={name} value={idx}>
-                  {name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={viewYear}
-              onChange={(e) => setViewYear(Number(e.target.value))}
-              className="px-2 py-1.5 text-xs font-semibold bg-[#1B253E] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 tabular-nums"
-            >
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleNextMonth}
-            className="p-2 bg-[#1B253E] hover:bg-[#243254] border border-slate-700/70 rounded-lg text-slate-300"
-            aria-label="Next"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          <div className="text-center min-w-0">
+            <span className="text-[13px] font-bold text-white whitespace-nowrap">
+              {MONTH_NAMES[viewMonth]} {viewYear}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              disabled={Boolean(lockDayMonth)}
+              className="p-2 bg-[#1B253E] hover:bg-[#243254] border border-slate-700/70 rounded-lg text-slate-300 disabled:opacity-40"
+              aria-label="Next month"
+              title="Next month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNextYear}
+              className="p-2 bg-[#1B253E] hover:bg-[#243254] border border-slate-700/70 rounded-lg text-slate-300"
+              aria-label="Next year"
+              title="Next year"
+            >
+              <ChevronsRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Weekday Headers */}
