@@ -61,6 +61,17 @@ export interface PorLeaveRow {
   to: string;
   days: string;
   kind: string;
+  /** Editor-only: 'L/In' or 'L/O'. Missing/empty means 'L/O' (legacy rows). Never printed. */
+  living_status?: string;
+}
+
+export function getLeaveLivingStatus(row: Pick<PorLeaveRow, 'living_status'>): 'L/In' | 'L/O' {
+  const norm = (row.living_status ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  return norm === 'L/IN' ? 'L/In' : 'L/O';
+}
+
+export function isLeaveLivingOut(row: Pick<PorLeaveRow, 'living_status'>): boolean {
+  return getLeaveLivingStatus(row) === 'L/O';
 }
 
 export interface PorOccurrenceEntry {
@@ -980,9 +991,18 @@ ${slice.map(renderRow).join('\n')}
   const visibleTjraRows = isLeaveVisible
     ? data.tjra_rows
     : data.tjra_rows.filter((r) => !(r.leaveId && leaveIdSet.has(r.leaveId)));
-  const visibleMlrContRows = isLeaveVisible
-    ? data.mlr_cont_rows
-    : data.mlr_cont_rows.filter((r) => !(r.leaveId && leaveIdSet.has(r.leaveId)));
+  const livingInLeaveIds = new Set(
+    data.leave_rows
+      .filter((l) => !isLeaveLivingOut(l))
+      .map((l) => l.id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const visibleMlrContRows = data.mlr_cont_rows.filter((r) => {
+    // MLR Cont only applies to Living Out (L/O) personnel — L/In rows never print here.
+    if (r.leaveId && livingInLeaveIds.has(r.leaveId)) return false;
+    if (!isLeaveVisible && r.leaveId && leaveIdSet.has(r.leaveId)) return false;
+    return true;
+  });
   const visibleHraRows = isMarriageVisible
     ? data.hra_rows
     : data.hra_rows.filter((r) => !(r.marriageId && marriageIdSet.has(r.marriageId)));

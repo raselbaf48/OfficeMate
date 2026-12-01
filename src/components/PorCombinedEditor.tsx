@@ -23,6 +23,8 @@ import {
   PorTjraRow,
   buildMarriageOccurrenceText,
   compareBySeniority,
+  getLeaveLivingStatus,
+  isLeaveLivingOut,
   parseMarriageOccurrenceFields,
   sortBySeniority,
 } from '../utils/porCombinedRenderer';
@@ -64,6 +66,8 @@ const POR_EXTRA_TRADES = [
 
 const LEAVE_KIND_OPTIONS = ['C/L', 'A/L', 'R/L', 'S/L'];
 
+const LIVING_STATUS_OPTIONS = ['L/In', 'L/O'];
+
 const inputCls =
   'w-full min-w-0 px-2 py-1 text-xs bg-[#111C31] text-white border border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500';
 
@@ -89,7 +93,7 @@ const AUTH_GRID_COLS =
 const TWO_DATE_GRID_COLS =
   'md:grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_26px]';
 const LEAVE_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_26px]';
+  'md:grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_72px_26px]';
 
 function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const dFrom = parseFlexibleDate(fromStr);
@@ -952,21 +956,53 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         };
       });
 
-      const mappedMlrCont = data.mlr_cont_rows.map((m) => {
-        if (!matchesLeaveLink(m.leaveId, prevRow) && m.leaveId !== leaveId) {
-          return m;
+      // MLR Cont applies only to Living Out (L/O) personnel:
+      // L/In -> the linked MLR Cont row is removed; L/O -> it is synced,
+      // and created only when the status actually switches L/In -> L/O
+      // (other edits must not invent MLR rows for leaves that never had one).
+      const livingOut = isLeaveLivingOut(ensuredNext);
+      const wasLivingIn = getLeaveLivingStatus(prevRow) === 'L/In';
+      let mappedMlrCont: PorMlrContRow[];
+      if (!livingOut) {
+        mappedMlrCont = data.mlr_cont_rows.filter(
+          (m) => !matchesLeaveLink(m.leaveId, prevRow) && m.leaveId !== leaveId,
+        );
+      } else {
+        mappedMlrCont = data.mlr_cont_rows.map((m) => {
+          if (!matchesLeaveLink(m.leaveId, prevRow) && m.leaveId !== leaveId) {
+            return m;
+          }
+          return {
+            ...m,
+            leaveId,
+            bd_no: ensuredNext.bd_no,
+            rank: ensuredNext.rank,
+            name: ensuredNext.name,
+            trade: ensuredNext.trade,
+            dt_ceased: nextDtCeased,
+            dt_cont: nextDtCont,
+          };
+        });
+        const hasLinkedMlr = mappedMlrCont.some(
+          (m) => matchesLeaveLink(m.leaveId, ensuredNext) || m.leaveId === leaveId,
+        );
+        if (!hasLinkedMlr && wasLivingIn) {
+          mappedMlrCont = [
+            {
+              leaveId,
+              bd_no: ensuredNext.bd_no,
+              rank: ensuredNext.rank,
+              name: ensuredNext.name,
+              trade: ensuredNext.trade,
+              dt_ceased: nextDtCeased,
+              dt_cont: nextDtCont,
+            },
+            ...mappedMlrCont,
+          ];
         }
-        return {
-          ...m,
-          leaveId,
-          bd_no: ensuredNext.bd_no,
-          rank: ensuredNext.rank,
-          name: ensuredNext.name,
-          trade: ensuredNext.trade,
-          dt_ceased: nextDtCeased,
-          dt_cont: nextDtCont,
-        };
-      });
+      }
+      const mlrContEnabledNext =
+        livingOut && wasLivingIn ? true : data.mlr_cont_enabled;
 
       const complete = isLeaveRowComplete(ensuredNext);
       const canSortNow = Boolean(options?.sortIfComplete && complete);
@@ -978,6 +1014,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         ...data,
         leave_rows: canSortNow ? sortBySeniority(nextLeaveRows) : nextLeaveRows,
         tjra_rows: canSortNow ? sortBySeniority(mappedTjra) : mappedTjra,
+        mlr_cont_enabled: mlrContEnabledNext,
         mlr_cont_rows: canSortNow ? sortBySeniority(mappedMlrCont) : mappedMlrCont,
       });
     };
@@ -994,6 +1031,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         to: '',
         days: '',
         kind: '',
+        living_status: 'L/O',
       };
       const newTjra: PorTjraRow = {
         leaveId: id,
@@ -1044,7 +1082,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     const visibleLeaveEntries = buildVisibleEntries(
       data.leave_rows.map((row, idx) => ({ row, idx })),
       (row, idx) => row.id || `lve-${idx}`,
-      (row) => `${row.bd_no} ${row.rank} ${row.name} ${row.trade} ${row.from} ${row.to} ${row.days} ${row.kind}`,
+      (row) => `${row.bd_no} ${row.rank} ${row.name} ${row.trade} ${row.from} ${row.to} ${row.days} ${row.kind} ${getLeaveLivingStatus(row)}`,
       isLeaveRowComplete,
     );
 
@@ -1075,7 +1113,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>Include &apos;K&apos;- LEAVE section ({data.leave_rows.length} rows)</span>
             </label>
             <span className="text-[11px] text-emerald-300/80">
-              Auto-syncs to &apos;C&apos; Allowances → 1. TJRA/LRA &amp; 3. MLR Cont (by Seniority)
+              Auto-syncs to &apos;C&apos; Allowances → 1. TJRA/LRA &amp; 3. MLR Cont (MLR Cont only for L/O) (by Seniority)
             </span>
           </div>
           <button
@@ -1103,7 +1141,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           placeholder="Search BD/No, Rank, Name, Trade, Kind..."
         />
         <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-          <div className="md:min-w-[780px] space-y-2 md:space-y-1.5">
+          <div className="md:min-w-[860px] space-y-2 md:space-y-1.5">
             <div className={`${headerRowBaseCls} ${LEAVE_GRID_COLS}`}>
               <span>BD/No</span>
               <span>Rank</span>
@@ -1113,6 +1151,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <span>To (Dt)</span>
               <span>Days</span>
               <span>Kind</span>
+              <span>Living Status</span>
               <span />
             </div>
             {visibleLeaveEntries.map(({ row: r, idx, key: rowKey }) => (
@@ -1247,6 +1286,17 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     onChange={(val) => updateLeaveRow(idx, { ...r, kind: val })}
                   />
                 </div>
+                <div className="col-span-3 md:col-span-1 min-w-0">
+                  <span className={mobileFieldLblCls}>Living Status</span>
+                  <OptionSelect
+                    value={getLeaveLivingStatus(r)}
+                    options={LIVING_STATUS_OPTIONS}
+                    placeholder="L/O"
+                    ariaLabel={`Leave Living Status Row ${idx + 1}`}
+                    centered
+                    onChange={(val) => updateLeaveRow(idx, { ...r, living_status: val })}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => handleDeleteLeaveRow(idx)}
@@ -1276,7 +1326,12 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
     const visibleMlrContEntries = data.mlr_cont_rows
       .map((row, idx) => ({ row, idx }))
-      .filter(({ row }) => isLeaveVisible || !(row.leaveId && leaveById.has(row.leaveId)));
+      .filter(({ row }) => {
+        // MLR Cont is only for Living Out (L/O) leaves — hide any row linked to an L/In leave.
+        const linked = row.leaveId ? leaveById.get(row.leaveId) : undefined;
+        if (linked && !isLeaveLivingOut(linked)) return false;
+        return isLeaveVisible || !(row.leaveId && leaveById.has(row.leaveId));
+      });
     const hiddenMlrContCount = data.mlr_cont_rows.length - visibleMlrContEntries.length;
 
     const visibleHraEntries = data.hra_rows
@@ -1784,7 +1839,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               </label>
               <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300/80">
                 <Lock className="w-3 h-3" />
-                <span>Synced from &apos;K&apos; Leave (edit in &apos;K&apos; Leave · Dt Ceased = From, Dt Cont = To + 1 day)</span>
+                <span>Synced from &apos;K&apos; Leave — only L/O (L/In leaves are excluded) (edit in &apos;K&apos; Leave · Dt Ceased = From, Dt Cont = To + 1 day)</span>
               </span>
             </div>
             <textarea rows={2} value={data.mlr_cont_intro} onChange={(e) => onChange({ ...data, mlr_cont_intro: e.target.value })} className={inputCls} />
