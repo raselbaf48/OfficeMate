@@ -14,6 +14,8 @@ export interface AirmanUpsertPayload {
   name_bn?: string;
   trade?: string;
   unit?: string;
+  phone?: string;
+  permanent_district?: string;
 }
 
 const EXTRA_RANK_EN_TO_BN: Record<string, string> = {

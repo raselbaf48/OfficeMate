@@ -301,6 +301,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     setSuPin('');
     setSuConfirmPin('');
     setShowSuPin(false);
+    setSubmittedRecord(null);
     setMode('signup');
   };
 
@@ -309,60 +310,60 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
 
   const handleNextSignupStep = () => {
     setSignupError('');
-    if (signupStep === 1) {
-      const cleanBd = normalizeBdNo(suBdNo);
-      if (!cleanBd || cleanBd.length < 2) {
-        setSignupError('Please enter a valid BD No (at least 2 digits).');
-        return;
-      }
-      if (cleanBd.toLowerCase() === getEffectiveMasterUserId(settings).toLowerCase()) {
-        setSignupError('This User ID is reserved. Please use your personal BD No.');
-        return;
-      }
-      const existingMember = findPersonByBdNo(personnel, cleanBd);
-      if (existingMember) {
-        setSignupError(
-          `BD/${cleanBd} is already registered in the Member Database. Please log in instead.`,
-        );
-        return;
-      }
-      const existingPending = signupRequests.find(
-        (r) => normalizeBdNo(r.bdNo) === cleanBd && r.status === 'pending',
-      );
-      if (existingPending) {
-        setSignupError(
-          `A signup request for BD/${cleanBd} is already pending Master Admin approval.`,
-        );
-        return;
-      }
-      if (!suRank.trim()) {
-        setSignupError('Please select your Rank.');
-        return;
-      }
-      setSuBdNo(cleanBd);
-      setSignupStep(2);
+    if (signupStep !== 1) return;
+    const cleanBd = normalizeBdNo(suBdNo);
+    if (!cleanBd || cleanBd.length < 2) {
+      setSignupError('Please enter a valid BD No (at least 2 digits).');
       return;
     }
-
-    if (signupStep === 2) {
-      if (!suName.trim()) {
-        setSignupError('Full Name is required.');
-        return;
-      }
-      if (!resolvedTrade) {
-        setSignupError('Please select or enter your Trade.');
-        return;
-      }
-      if (!suUnit.trim()) {
-        setSignupError('Please enter your Unit name.');
-        return;
-      }
-      setSignupStep(3);
+    if (cleanBd.toLowerCase() === getEffectiveMasterUserId(settings).toLowerCase()) {
+      setSignupError('This User ID is reserved. Please use your personal BD No.');
+      return;
     }
+    const existingMember = findPersonByBdNo(personnel, cleanBd);
+    if (existingMember) {
+      setSignupError(
+        `BD/${cleanBd} is already registered in the Member Database. Please log in instead.`,
+      );
+      return;
+    }
+    const existingPending = signupRequests.find(
+      (r) => normalizeBdNo(r.bdNo) === cleanBd && r.status === 'pending',
+    );
+    if (existingPending) {
+      // Already registered once and still waiting for a decision — take the
+      // member straight to Step 3 (Approval) instead of registering again.
+      setSubmittedRecord(existingPending);
+      setMode('submitted');
+      return;
+    }
+    if (!suRank.trim()) {
+      setSignupError('Please select your Rank.');
+      return;
+    }
+    if (!suName.trim()) {
+      setSignupError('Full Name is required.');
+      return;
+    }
+    if (!resolvedTrade) {
+      setSignupError('Please select or enter your Trade.');
+      return;
+    }
+    if (!suUnit.trim()) {
+      setSignupError('Please enter your Unit name.');
+      return;
+    }
+    setSuBdNo(cleanBd);
+    setSignupStep(2);
   };
 
   const handleSubmitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (signupStep !== 2) {
+      // Enter key on the Identity step behaves like pressing "Next Step".
+      handleNextSignupStep();
+      return;
+    }
     if (signupSubmitting) return;
     setSignupError('');
 
@@ -456,7 +457,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               {mode === 'signup'
                 ? 'NEW MEMBER SIGN UP'
                 : mode === 'submitted'
-                  ? 'REGISTRATION SUBMITTED'
+                  ? 'PENDING APPROVAL'
                   : 'USER LOGIN PORTAL'}
             </span>
           </div>
@@ -691,8 +692,8 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             <div className="grid grid-cols-3 gap-2">
               {[
                 { num: 1 as const, label: '1. Identity' },
-                { num: 2 as const, label: '2. Particulars' },
-                { num: 3 as const, label: '3. PIN & Submit' },
+                { num: 2 as const, label: '2. Security' },
+                { num: 3 as const, label: '3. Approval' },
               ].map((s) => {
                 const isActive = signupStep === s.num;
                 const isDone = signupStep > s.num;
@@ -769,8 +770,8 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               </div>
             ) : null}
 
-            {/* Step 2: Name, Bangla Name, Trade, Unit */}
-            {signupStep === 2 ? (
+            {/* Step 1 (continued): Name, Bangla Name, Trade, Unit */}
+            {signupStep === 1 ? (
               <div className="space-y-3.5">
                 <div>
                   <label
@@ -890,8 +891,8 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               </div>
             ) : null}
 
-            {/* Step 3: Create PIN & Confirm + Summary */}
-            {signupStep === 3 ? (
+            {/* Step 2: Security — Create PIN & Confirm + Summary */}
+            {signupStep === 2 ? (
               <div className="space-y-4">
                 <div className="rounded-xl bg-[#091220] border border-emerald-500/25 p-3.5 text-xs space-y-1">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1.5">
@@ -993,7 +994,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                   type="button"
                   onClick={() => {
                     setSignupError('');
-                    setSignupStep((s) => (s === 3 ? 2 : 1));
+                    setSignupStep(1);
                   }}
                   className="px-4 py-3 rounded-xl bg-[#0B1322] border border-slate-700 hover:bg-slate-800 text-slate-200 text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1002,7 +1003,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 </button>
               ) : null}
 
-              {signupStep < 3 ? (
+              {signupStep < 2 ? (
                 <button
                   type="button"
                   onClick={handleNextSignupStep}
@@ -1042,21 +1043,90 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
           </form>
         ) : null}
 
-        {/* MODE 3: SUBMITTED CONFIRMATION */}
+        {/* MODE 3: STEP 3 — APPROVAL (registration received, pending decision) */}
         {mode === 'submitted' && submittedRecord ? (
-          <div className="mt-6 space-y-5 text-center">
-            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 p-4 space-y-2 text-xs">
-              <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-              <div className="text-sm font-bold text-white">
-                Request Sent to Master Admin
+          <div className="mt-6 space-y-5">
+            {/* Step Progress Indicator — Step 3 active */}
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { num: 1, label: '1. Identity' },
+                { num: 2, label: '2. Security' },
+                { num: 3, label: '3. Approval' },
+              ].map((st) => (
+                <div
+                  key={st.num}
+                  className={`rounded-lg px-2 py-2 text-center border text-[11px] font-semibold ${
+                    st.num === 3
+                      ? 'bg-amber-500/15 border-amber-500/70 text-amber-300'
+                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400/90'
+                  }`}
+                >
+                  {st.label}
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-amber-500/[0.07] border border-amber-500/35 p-5 text-center space-y-3">
+              <div className="w-12 h-12 mx-auto rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center">
+                <Clock className="w-6 h-6 text-amber-400" />
               </div>
-              <p className="text-slate-300 leading-relaxed">
-                Your registration for{' '}
-                <span className="font-semibold text-white">
-                  {submittedRecord.rank} {submittedRecord.name} (BD/{submittedRecord.bdNo})
-                </span>{' '}
-                from <span className="text-emerald-300 font-medium">{submittedRecord.unit}</span> has been submitted. Once Master Control approves your request, you can log in with your BD No and chosen PIN.
+              <div className="text-[15px] font-bold text-white">
+                Registration Request Received
+              </div>
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/50 text-amber-300 text-[11px] font-bold tracking-wider uppercase">
+                  <Clock className="w-3 h-3" />
+                  Status: Pending Approval
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed text-left">
+                Dear {submittedRecord.rank} {submittedRecord.name}, thank you for
+                registering with OfficeMate. Your registration request has been
+                received successfully and is now{' '}
+                <span className="font-semibold text-amber-300">
+                  pending approval by the Master Admin
+                </span>
+                . Once your request is approved, you will be able to log in using
+                your BD No and the PIN you have chosen. No further action is
+                required from your side at this moment — please do not submit
+                another registration while this request is under review.
               </p>
+              <div className="rounded-lg bg-[#091220] border border-slate-800 p-3.5 text-xs space-y-1.5 text-left">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">BD No:</span>
+                  <span className="font-mono font-semibold text-white">
+                    {submittedRecord.bdNo}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">Rank &amp; Name:</span>
+                  <span className="font-semibold text-white text-right">
+                    {submittedRecord.rank} {submittedRecord.name}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">Trade:</span>
+                  <span className="text-slate-200">{submittedRecord.trade}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">Unit:</span>
+                  <span className="text-emerald-300 font-medium">{submittedRecord.unit}</span>
+                </div>
+                {submittedRecord.createdAt ? (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Submitted On:</span>
+                    <span className="text-slate-200">
+                      {new Date(submittedRecord.createdAt).toLocaleString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             <button

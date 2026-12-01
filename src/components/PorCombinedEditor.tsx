@@ -87,11 +87,11 @@ const mobileFieldLblCls =
 const TJRA_GRID_COLS =
   'md:grid-cols-[84px_78px_minmax(130px,1.5fr)_minmax(118px,1.15fr)_48px_48px_50px_minmax(96px,1.05fr)_26px]';
 const AUTH_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(145px,1.6fr)_minmax(122px,1.15fr)_108px_26px]';
+  'md:grid-cols-[84px_78px_minmax(145px,1.6fr)_minmax(122px,1.15fr)_108px_58px]';
 const TWO_DATE_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_26px]';
+  'md:grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_58px]';
 const LEAVE_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_72px_26px]';
+  'md:grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_72px_58px]';
 
 function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const dFrom = parseFlexibleDate(fromStr);
@@ -670,6 +670,36 @@ const RowActionButtons: React.FC<{
   </div>
 );
 
+// Read-only value cell used by the table-style POR rows (values are shown in
+// the old table layout; editing happens only through the Edit icon's modal).
+const roCellCls =
+  'w-full min-w-0 px-2 py-1.5 text-xs bg-[#091120] text-slate-200 border border-slate-700/70 rounded-md truncate select-none';
+
+// Icon-only Edit / Remove buttons placed in the last column of a table row.
+const RowIconButtons: React.FC<{
+  onEdit: () => void;
+  onRemove: () => void;
+}> = ({ onEdit, onRemove }) => (
+  <div className="flex items-center gap-1">
+    <button
+      type="button"
+      onClick={onEdit}
+      className="p-1.5 text-sky-300 bg-sky-500/10 border border-sky-500/40 rounded-md hover:bg-sky-500/20"
+      title="Edit"
+    >
+      <Pencil className="w-3.5 h-3.5" />
+    </button>
+    <button
+      type="button"
+      onClick={onRemove}
+      className="p-1.5 text-rose-300 bg-rose-500/10 border border-rose-500/40 rounded-md hover:bg-rose-500/20"
+      title="Remove"
+    >
+      <Trash2 className="w-3.5 h-3.5" />
+    </button>
+  </div>
+);
+
 export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   activeSection,
   data,
@@ -915,6 +945,31 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   const homeDistrictForBd = (bdNo: string): string => {
     const person = findPersonByBdNo(personnel, bdNo);
     return (person?.permanent_district ?? '').trim();
+  };
+
+  // A Places value typed in TJRA becomes the member's Home District in the
+  // Member Database (write-back through the shared airman upsert).
+  const syncPlacesToMemberDb = (row: {
+    bd_no: string;
+    rank: string;
+    name: string;
+    trade: string;
+    places?: string;
+  }) => {
+    if (!onUpsertAirman) return;
+    const places = (row.places || '').trim();
+    const bd = normalizeBdNo(row.bd_no || '');
+    if (!places || !bd) return;
+    const person = findPersonByBdNo(personnel, bd);
+    if (person && (person.permanent_district || '').trim() === places) return;
+    void onUpsertAirman({
+      bd_no: bd,
+      rank: row.rank,
+      name: row.name,
+      trade: row.trade,
+      unit: data.unit?.trim() || defaultUnit,
+      permanent_district: places,
+    });
   };
 
   const applyBdChangeForOccRow = (
@@ -1579,52 +1634,91 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           addLabel="Add Leave Row"
           onAdd={handleAddLeaveRow}
         />
-        <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
-          {visibleLeaveEntries.length === 0 ? (
-            <p className="text-[11px] text-slate-500 px-1 py-2">
-              No leave rows yet. Click &quot;Add Leave Row&quot; to add one.
-            </p>
-          ) : (
-            visibleLeaveEntries.map(({ row: r, idx }) => (
-              <div
-                key={r.id || `lve-${idx}`}
-                className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
-              >
-                <div className="text-xs text-slate-200 leading-relaxed min-w-0">
-                  <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
-                  {' • '}
-                  {r.rank} {r.name}
-                  {' • '}
-                  {r.trade}
-                  {' • '}
-                  {r.from || '—'} → {r.to || '—'}
-                  {' • '}
-                  {r.days ? `${r.days} days` : '—'}
-                  {' • '}
-                  {r.kind || '—'}
-                  {' • '}
-                  {getLeaveLivingStatus(r)}
+        <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+          <div className="md:min-w-[780px] space-y-2 md:space-y-1.5">
+            <div className={`${headerRowBaseCls} ${LEAVE_GRID_COLS}`}>
+              <span>BD No</span>
+              <span>Rank</span>
+              <span>Name</span>
+              <span>Trade</span>
+              <span>From</span>
+              <span>To</span>
+              <span>Days</span>
+              <span>Kind</span>
+              <span>Living Status</span>
+              <span />
+            </div>
+            {visibleLeaveEntries.length === 0 ? (
+              <p className="text-[11px] text-slate-500 px-1 py-2">
+                No leave rows yet. Click &quot;Add Leave Row&quot; to add one.
+              </p>
+            ) : (
+              visibleLeaveEntries.map(({ row: r, idx }) => (
+                <div
+                  key={r.id || `lve-${idx}`}
+                  className={`grid grid-cols-12 md:grid ${LEAVE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLeaveRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                >
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>BD No</span>
+                    <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
+                  </div>
+                  <div className="col-span-2 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Rank</span>
+                    <div className={roCellCls}>{r.rank || '—'}</div>
+                  </div>
+                  <div className="col-span-7 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Name</span>
+                    <div className={roCellCls}>{r.name || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Trade</span>
+                    <div className={roCellCls}>{r.trade || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>From</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.from || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>To</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.to || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Days</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.days || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Kind</span>
+                    <div className={`${roCellCls} text-center`}>{r.kind || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Living Status</span>
+                    <div className={`${roCellCls} text-center`}>{getLeaveLivingStatus(r)}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                    <RowIconButtons
+                      onEdit={() => {
+                        setEditingLeaveIdx(idx);
+                        setAddLeaveDraft({ ...r });
+                        setAddLeaveError(null);
+                        setShowAddLeaveModal(true);
+                      }}
+                      onRemove={() =>
+                        requestConfirm(
+                          `Remove the leave of ${r.rank} ${r.name} (BD ${r.bd_no})? Its linked TJRA/LRA and MLR Cont rows will also be removed.`,
+                          () => handleDeleteLeaveRow(idx),
+                        )
+                      }
+                    />
+                  </div>
                   {!isLeaveRowComplete(r) ? (
-                    <span className="text-amber-300"> • Incomplete — Edit to finish</span>
+                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                      Incomplete — click the Edit icon to finish this row.
+                    </div>
                   ) : null}
                 </div>
-                <RowActionButtons
-                  onEdit={() => {
-                    setEditingLeaveIdx(idx);
-                    setAddLeaveDraft({ ...r });
-                    setAddLeaveError(null);
-                    setShowAddLeaveModal(true);
-                  }}
-                  onRemove={() =>
-                    requestConfirm(
-                      `Remove the leave of ${r.rank} ${r.name} (BD ${r.bd_no})? Its linked TJRA/LRA and MLR Cont rows will also be removed.`,
-                      () => handleDeleteLeaveRow(idx),
-                    )
-                  }
-                />
-              </div>
-            ))
-          )}
+              ))
+            )}
+          </div>
         </div>
         {showAddLeaveModal && addLeaveDraft && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
@@ -2171,7 +2265,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       )}
                       <div className="col-span-5 md:col-span-1 min-w-0">
                         <span className={mobileFieldLblCls}>Places</span>
-                        <input value={r.places} placeholder="Home District" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
+                        <input value={r.places} placeholder="Home District" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} onBlur={() => syncPlacesToMemberDb(r)} className={inputCls} />
                       </div>
                       {isLinked ? (
                         <span
@@ -2223,30 +2317,48 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 setShowAddMlrAuthModal(true);
               }}
             />
-            <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
-              {displayedMlrAuth.length === 0 ? (
-                <p className="text-[11px] text-slate-500 px-1 py-2">
-                  No MLR Auth rows yet. Click &quot;Add Row&quot; to add one.
-                </p>
-              ) : (
-                displayedMlrAuth.map(({ row: r, idx }) => (
-                  <div
-                    key={r.id || `mlra-${idx}`}
-                    className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
-                  >
-                    <div className="text-xs text-slate-200 leading-relaxed min-w-0">
-                      <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
-                      {' • '}
-                      {r.rank} {r.name}
-                      {' • '}
-                      {r.trade}
-                      {' • '}
-                      Wef {r.wef || '—'}
-                      {!isMlrAuthRowComplete(r) ? (
-                        <span className="text-amber-300"> • Incomplete — Edit to finish</span>
-                      ) : null}
-                    </div>
-                    <RowActionButtons
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+          <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+            <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
+              <span>BD No</span>
+              <span>Rank</span>
+              <span>Name</span>
+              <span>Trade</span>
+              <span>Wef</span>
+              <span />
+            </div>
+            {displayedMlrAuth.length === 0 ? (
+              <p className="text-[11px] text-slate-500 px-1 py-2">
+                No MLR Auth rows yet. Click &quot;Add Row&quot; to add one.
+              </p>
+            ) : (
+              displayedMlrAuth.map(({ row: r, idx }) => (
+                <div
+                  key={r.id || `mlra-${idx}`}
+                  className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isMlrAuthRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                >
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>BD No</span>
+                    <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
+                  </div>
+                  <div className="col-span-2 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Rank</span>
+                    <div className={`${roCellCls} `}>{r.rank || '—'}</div>
+                  </div>
+                  <div className="col-span-7 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Name</span>
+                    <div className={`${roCellCls} `}>{r.name || '—'}</div>
+                  </div>
+                  <div className="col-span-5 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Trade</span>
+                    <div className={`${roCellCls} `}>{r.trade || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Wef</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.wef || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                    <RowIconButtons
                       onEdit={() => {
                         setEditingMlrAuthIdx(idx);
                         setMlrAuthDraft({ ...r });
@@ -2265,11 +2377,18 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       }
                     />
                   </div>
-                ))
-              )}
-            </div>
+                  {!isMlrAuthRowComplete(r) ? (
+                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                      Incomplete — click the Edit icon to finish this row.
+                    </div>
+                  ) : null}
+                </div>
+              ))
+            )}
           </div>
-          );
+        </div>
+      </div>
+      );
                 })()}
 
         {allceTab === 'mlr_cont' && (() => {
@@ -2298,83 +2417,112 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               shownCount={displayedMlrCont.length}
               totalCount={visibleMlrContEntries.length}
             />
-            <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
-              {hiddenMlrContCount > 0 && (
-                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                  <span>{hiddenMlrContCount} row(s) auto-filled from &apos;K&apos; Leave are hidden while &apos;K&apos; Leave is hidden.</span>
-                  <button
-                    type="button"
-                    onClick={() => onChange({ ...data, leave_enabled: true })}
-                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
-                  >
-                    Unhide &apos;K&apos; Leave
-                  </button>
-                </div>
-              )}
-              {displayedMlrCont.length === 0 ? (
-                <p className="text-[11px] text-slate-500 px-1 py-2">
-                  No MLR Cont rows yet — they are auto-added from &apos;K&apos; Leave for L/O members.
-                </p>
-              ) : (
-                displayedMlrCont.map(({ row: r, idx }) => {
-                  const isLinked = Boolean(r.leaveId && leaveById.has(r.leaveId));
-                  return (
-                    <div
-                      key={r.leaveId || r.id || `mlrc-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
-                    >
-                      <div className="text-xs text-slate-200 leading-relaxed min-w-0">
-                        <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
-                        {' • '}
-                        {r.rank} {r.name}
-                        {' • '}
-                        {r.trade}
-                        {' • '}
-                        Ceased {r.dt_ceased || '—'}
-                        {' • '}
-                        Cont {r.dt_cont || '—'}
-                        {isLinked ? (
-                          <span className="text-slate-400"> • Synced from &apos;K&apos; Leave</span>
-                        ) : !isMlrContRowComplete(r) ? (
-                          <span className="text-amber-300"> • Incomplete — Edit to finish</span>
-                        ) : null}
-                      </div>
-                      {isLinked ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] text-slate-500"
-                          title="Auto-added from 'K' Leave (edit or remove in 'K' Leave)"
-                        >
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Synced</span>
-                        </span>
-                      ) : (
-                        <RowActionButtons
-                          onEdit={() => {
-                            setEditingMlrContIdx(idx);
-                            setMlrContDraft({ ...r });
-                            setMlrContError(null);
-                            setShowMlrContModal(true);
-                          }}
-                          onRemove={() =>
-                            requestConfirm(
-                              `Remove the MLR Cont row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
-                              () =>
-                                onChange({
-                                  ...data,
-                                  mlr_cont_rows: data.mlr_cont_rows.filter((_, i) => i !== idx),
-                                }),
-                            )
-                          }
-                        />
-                      )}
-                    </div>
-                  );
-                })
-              )}
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+          <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+            {hiddenMlrContCount > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                <span>{hiddenMlrContCount} row(s) auto-filled from &apos;K&apos; Leave are hidden while &apos;K&apos; Leave is hidden.</span>
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...data, leave_enabled: true })}
+                  className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
+                >
+                  Unhide &apos;K&apos; Leave
+                </button>
+              </div>
+            )}
+            <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
+              <span>BD No</span>
+              <span>Rank</span>
+              <span>Name</span>
+              <span>Trade</span>
+              <span>Dt Ceased</span>
+              <span>Dt Cont</span>
+              <span />
             </div>
+            {displayedMlrCont.length === 0 ? (
+              <p className="text-[11px] text-slate-500 px-1 py-2">
+                No MLR Cont rows yet — they are auto-added from &apos;K&apos; Leave for L/O members.
+              </p>
+            ) : (
+              displayedMlrCont.map(({ row: r, idx }) => {
+                const isLinked = Boolean(r.leaveId && leaveById.has(r.leaveId));
+                return (
+                <div
+                  key={r.leaveId || r.id || `mlrc-${idx}`}
+                  className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLinked || isMlrContRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                >
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>BD No</span>
+                    <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
+                  </div>
+                  <div className="col-span-2 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Rank</span>
+                    <div className={`${roCellCls} `}>{r.rank || '—'}</div>
+                  </div>
+                  <div className="col-span-7 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Name</span>
+                    <div className={`${roCellCls} `}>{r.name || '—'}</div>
+                  </div>
+                  <div className="col-span-5 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Trade</span>
+                    <div className={`${roCellCls} `}>{r.trade || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Dt Ceased</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.dt_ceased || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Dt Cont</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.dt_cont || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                    {isLinked ? (
+                      <span
+                        className="p-1.5 text-slate-500 cursor-not-allowed"
+                        title="Auto-added from 'K' Leave (edit or remove in 'K' Leave)"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                      </span>
+                    ) : (
+                      <RowIconButtons
+                        onEdit={() => {
+                          setEditingMlrContIdx(idx);
+                          setMlrContDraft({ ...r });
+                          setMlrContError(null);
+                          setShowMlrContModal(true);
+                        }}
+                        onRemove={() =>
+                          requestConfirm(
+                            `Remove the MLR Cont row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
+                            () =>
+                              onChange({
+                                ...data,
+                                mlr_cont_rows: data.mlr_cont_rows.filter((_, i) => i !== idx),
+                              }),
+                          )
+                        }
+                      />
+                    )}
+                  </div>
+                  {isLinked ? (
+                    <div className="col-span-12 md:col-span-full text-[10px] text-slate-500">
+                      Synced from &apos;K&apos; Leave — edit it there.
+                    </div>
+                  ) : !isMlrContRowComplete(r) ? (
+                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                      Incomplete — click the Edit icon to finish this row.
+                    </div>
+                  ) : null}
+                </div>
+                );
+              })
+            )}
           </div>
-          );
-                })()}
+        </div>
+      </div>
+      );
+            })()}
 
         {allceTab === 'rec' && (() => {
           const displayedRec = buildVisibleEntries(
@@ -2537,86 +2685,112 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 setShowAddHraModal(true);
               }}
             />
-            <div className="max-h-[440px] md:max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
-              {hiddenHraCount > 0 && (
-                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
-                  <span>{hiddenHraCount} row(s) auto-filled from &apos;L&apos; Marriage are hidden while &apos;L&apos; Marriage is hidden.</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({
-                        ...data,
-                        occurrences_enabled: true,
-                        marriage_enabled: true,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
-                  >
-                    Unhide &apos;L&apos; Marriage
-                  </button>
-                </div>
-              )}
-              {displayedHra.length === 0 ? (
-                <p className="text-[11px] text-slate-500 px-1 py-2">
-                  No HRA rows yet — they are auto-added from &apos;L&apos; Marriage, or click &quot;Add Row&quot;.
-                </p>
-              ) : (
-                displayedHra.map(({ row: r, idx }) => {
-                  const isLinked = Boolean(r.marriageId && marriageById.has(r.marriageId));
-                  return (
-                    <div
-                      key={r.marriageId || r.id || `hra-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-2 bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2"
-                    >
-                      <div className="text-xs text-slate-200 leading-relaxed min-w-0">
-                        <span className="font-mono font-semibold text-emerald-400">{r.bd_no || '—'}</span>
-                        {' • '}
-                        {r.rank} {r.name}
-                        {' • '}
-                        {r.trade}
-                        {' • '}
-                        Wef {r.wef || '—'}
-                        {isLinked ? (
-                          <span className="text-slate-400"> • Synced from &apos;L&apos; Marriage</span>
-                        ) : !isHraRowComplete(r) ? (
-                          <span className="text-amber-300"> • Incomplete — Edit to finish</span>
-                        ) : null}
-                      </div>
-                      {isLinked ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] text-slate-500"
-                          title="Auto-added from 'L' Marriage (edit or remove in 'L' Marriage)"
-                        >
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Synced</span>
-                        </span>
-                      ) : (
-                        <RowActionButtons
-                          onEdit={() => {
-                            setEditingHraIdx(idx);
-                            setHraDraft({ ...r });
-                            setHraError(null);
-                            setShowAddHraModal(true);
-                          }}
-                          onRemove={() =>
-                            requestConfirm(
-                              `Remove the HRA row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
-                              () =>
-                                onChange({
-                                  ...data,
-                                  hra_rows: data.hra_rows.filter((_, i) => i !== idx),
-                                }),
-                            )
-                          }
-                        />
-                      )}
-                    </div>
-                  );
-                })
-              )}
+            <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
+          <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+            {hiddenHraCount > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                <span>{hiddenHraCount} row(s) auto-filled from &apos;L&apos; Marriage are hidden while &apos;L&apos; Marriage is hidden.</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...data,
+                      occurrences_enabled: true,
+                      marriage_enabled: true,
+                    })
+                  }
+                  className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 font-semibold shrink-0"
+                >
+                  Unhide &apos;L&apos; Marriage
+                </button>
+              </div>
+            )}
+            <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
+              <span>BD No</span>
+              <span>Rank</span>
+              <span>Name</span>
+              <span>Trade</span>
+              <span>Wef</span>
+              <span />
             </div>
+            {displayedHra.length === 0 ? (
+              <p className="text-[11px] text-slate-500 px-1 py-2">
+                No HRA rows yet — they are auto-added from &apos;L&apos; Marriage, or click &quot;Add Row&quot;.
+              </p>
+            ) : (
+              displayedHra.map(({ row: r, idx }) => {
+                const isLinked = Boolean(r.marriageId && marriageById.has(r.marriageId));
+                return (
+                <div
+                  key={r.marriageId || r.id || `hra-${idx}`}
+                  className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLinked || isHraRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                >
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>BD No</span>
+                    <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
+                  </div>
+                  <div className="col-span-2 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Rank</span>
+                    <div className={`${roCellCls} `}>{r.rank || '—'}</div>
+                  </div>
+                  <div className="col-span-7 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Name</span>
+                    <div className={`${roCellCls} `}>{r.name || '—'}</div>
+                  </div>
+                  <div className="col-span-5 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Trade</span>
+                    <div className={`${roCellCls} `}>{r.trade || '—'}</div>
+                  </div>
+                  <div className="col-span-4 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Wef</span>
+                    <div className={`${roCellCls} text-center tabular-nums`}>{r.wef || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                    {isLinked ? (
+                      <span
+                        className="p-1.5 text-slate-500 cursor-not-allowed"
+                        title="Auto-added from 'L' Marriage (edit or remove in 'L' Marriage)"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                      </span>
+                    ) : (
+                      <RowIconButtons
+                        onEdit={() => {
+                          setEditingHraIdx(idx);
+                          setHraDraft({ ...r });
+                          setHraError(null);
+                          setShowAddHraModal(true);
+                        }}
+                        onRemove={() =>
+                          requestConfirm(
+                            `Remove the HRA row of ${r.rank} ${r.name} (BD ${r.bd_no})?`,
+                            () =>
+                              onChange({
+                                ...data,
+                                hra_rows: data.hra_rows.filter((_, i) => i !== idx),
+                              }),
+                          )
+                        }
+                      />
+                    )}
+                  </div>
+                  {isLinked ? (
+                    <div className="col-span-12 md:col-span-full text-[10px] text-slate-500">
+                      Synced from &apos;L&apos; Marriage — edit it there.
+                    </div>
+                  ) : !isHraRowComplete(r) ? (
+                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                      Incomplete — click the Edit icon to finish this row.
+                    </div>
+                  ) : null}
+                </div>
+                );
+              })
+            )}
           </div>
-          );
+        </div>
+      </div>
+      );
                 })()}
         {showMlrContModal && mlrContDraft && (
           <AddModal
@@ -2682,6 +2856,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 // Places = the member's Home District when left blank.
                 places: tjraDraft.places.trim() || homeDistrictForBd(tjraDraft.bd_no),
               };
+              syncPlacesToMemberDb(row);
               if (!isTjraRowComplete(row)) {
                 setTjraError('All fields must be filled: BD No, Rank, Name, Trade, TJRA or LRA, Total and Places.');
                 return;
@@ -3180,44 +3355,60 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             return (
               <div
                 key={entry.id || `${occTab}-${idx}`}
-                className="bg-[#0C1526] border border-slate-800 rounded-md px-3 py-2 space-y-1.5"
+                className={`bg-[#0C1526] border ${complete ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5 space-y-1.5`}
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="text-xs text-slate-200 leading-relaxed min-w-0">
-                    <span className="font-mono font-semibold text-emerald-400">{entry.bd_no || '—'}</span>
-                    {' • '}
-                    {entry.rank} {entry.name}
-                    {' • '}
-                    {entry.trade_gp}
-                    {!complete ? (
-                      <span className="text-amber-300"> • Incomplete — Edit to finish</span>
-                    ) : null}
+                <div className="grid grid-cols-12 md:grid md:grid-cols-[84px_78px_minmax(150px,1.5fr)_minmax(130px,1.2fr)_58px] gap-1.5 items-end md:items-center">
+                  <div className="col-span-3 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>BD No</span>
+                    <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{entry.bd_no || '—'}</div>
                   </div>
-                  <RowActionButtons
-                    onEdit={() => {
-                      setAddOccTab(occTab);
-                      setEditingOccId(entry.id || `idx:${idx}`);
-                      setOccDraft({ ...entry });
-                      setOccError(null);
-                      setShowAddOccModal(true);
-                    }}
-                    onRemove={() =>
-                      requestConfirm(
-                        `Remove this ${activeOcc.label} entry of ${entry.rank} ${entry.name} (BD ${entry.bd_no})?`,
-                        () => {
-                          if (occTab === 'marriage') {
-                            handleDeleteMarriageEntry(idx);
-                          } else {
-                            updateEntries(activeEntries.filter((_, i) => i !== idx));
-                          }
-                        },
-                      )
-                    }
-                  />
+                  <div className="col-span-2 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Rank</span>
+                    <div className={roCellCls}>{entry.rank || '—'}</div>
+                  </div>
+                  <div className="col-span-7 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Name</span>
+                    <div className={roCellCls}>{entry.name || '—'}</div>
+                  </div>
+                  <div className="col-span-9 md:col-span-1 min-w-0">
+                    <span className={mobileFieldLblCls}>Trade &amp; Gp</span>
+                    <div className={roCellCls}>{entry.trade_gp || '—'}</div>
+                  </div>
+                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                    <RowIconButtons
+                      onEdit={() => {
+                        setAddOccTab(occTab);
+                        setEditingOccId(entry.id || `idx:${idx}`);
+                        setOccDraft({ ...entry });
+                        setOccError(null);
+                        setShowAddOccModal(true);
+                      }}
+                      onRemove={() =>
+                        requestConfirm(
+                          `Remove this ${activeOcc.label} entry of ${entry.rank} ${entry.name} (BD ${entry.bd_no})?`,
+                          () => {
+                            if (occTab === 'marriage') {
+                              handleDeleteMarriageEntry(idx);
+                            } else {
+                              updateEntries(activeEntries.filter((_, i) => i !== idx));
+                            }
+                          },
+                        )
+                      }
+                    />
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed whitespace-pre-wrap">
-                  {entry.occurrence || '—'}
-                </p>
+                <div>
+                  <span className={mobileFieldLblCls}>Particulars</span>
+                  <div className="w-full px-2 py-1.5 text-[11px] leading-relaxed bg-[#091120] text-slate-300 border border-slate-700/70 rounded-md whitespace-pre-wrap select-none">
+                    {entry.occurrence || '—'}
+                  </div>
+                </div>
+                {!complete ? (
+                  <div className="text-[10px] text-amber-300">
+                    Incomplete — click the Edit icon to finish this entry.
+                  </div>
+                ) : null}
               </div>
             );
           })}

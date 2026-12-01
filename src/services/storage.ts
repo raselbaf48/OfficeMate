@@ -23,6 +23,7 @@ import {
   toEnglishRank,
   toEnglishTrade,
 } from '../utils/airmenDatabase';
+import { transliterateToBangla } from '../utils/bengaliPhonetic';
 import { normalizeUserScopeKey } from '../utils/userScopedStorage';
 
 export interface OfficeMateBackupPayload {
@@ -326,7 +327,11 @@ class DexieStorageService implements StorageService {
         name_bn: incomingNameBn || undefined,
         unit: incomingUnit || settings?.defaultUnit || '',
         trade: incomingTrade,
-        phone: '',
+        phone: (input.phone ?? '').trim(),
+        permanent_district: (input.permanent_district ?? '').trim() || undefined,
+        permanent_district_bn: (input.permanent_district ?? '').trim()
+          ? transliterateToBangla((input.permanent_district ?? '').trim())
+          : undefined,
         notes: '',
         createdAt: now,
         updatedAt: now,
@@ -344,6 +349,13 @@ class DexieStorageService implements StorageService {
         ? incomingUnit
         : existing.unit || incomingUnit || settings?.defaultUnit || '';
     const nextBd = existing.bd_no || normBd;
+    const incomingPhone = (input.phone ?? '').trim();
+    const nextPhone = incomingPhone || existing.phone;
+    const incomingDistrict = (input.permanent_district ?? '').trim();
+    const nextDistrict = incomingDistrict || existing.permanent_district;
+    const nextDistrictBn = incomingDistrict
+      ? transliterateToBangla(incomingDistrict)
+      : existing.permanent_district_bn;
 
     if (
       nextBd === existing.bd_no &&
@@ -351,7 +363,9 @@ class DexieStorageService implements StorageService {
       nextName === existing.name &&
       (nextNameBn ?? '') === (existing.name_bn ?? '') &&
       nextTrade === existing.trade &&
-      nextUnit === existing.unit
+      nextUnit === existing.unit &&
+      (nextPhone ?? '') === (existing.phone ?? '') &&
+      (nextDistrict ?? '') === (existing.permanent_district ?? '')
     ) {
       return existing;
     }
@@ -364,6 +378,9 @@ class DexieStorageService implements StorageService {
       name_bn: nextNameBn,
       trade: nextTrade,
       unit: nextUnit,
+      phone: nextPhone,
+      permanent_district: nextDistrict,
+      permanent_district_bn: nextDistrictBn,
       updatedAt: now,
     };
     await db.personnel.put(updated);

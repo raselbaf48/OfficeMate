@@ -576,6 +576,14 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     }
     const payload = extractAirmanFromTemplateValues(activeTemplate, rawValues);
     if (!payload) return;
+    // Ration Certificate: the Mobile No entered under the signature (Self)
+    // becomes the member's Contact No in the Member Database.
+    if (activeTemplate.id === 'tpl-ration-cert') {
+      const mobile = (rawValues.signer_mobile || '').replace(/[^0-9]/g, '');
+      if (mobile.length >= 6) {
+        payload.phone = (rawValues.signer_mobile || '').trim();
+      }
+    }
     const timer = window.setTimeout(() => {
       void onUpsertAirman(payload);
     }, 550);
