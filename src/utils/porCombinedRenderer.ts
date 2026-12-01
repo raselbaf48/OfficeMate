@@ -93,6 +93,24 @@ export interface PorOccurrenceEntry {
   marriage_date?: string;
   marriage_rites?: string;
   marriage_auth?: string;
+  // 'M' Child structured fields (occurrence text is built from these)
+  child_wife?: string;
+  child_name?: string;
+  child_gender?: string;
+  child_dob?: string;
+  child_place?: string;
+  child_auth?: string;
+  // 'N' Name Change structured fields
+  nc_relation?: string;
+  nc_new?: string;
+  nc_old?: string;
+  nc_auth?: string;
+  // 'W' Punishment structured fields
+  pun_type?: string;
+  pun_by?: string;
+  pun_date?: string;
+  pun_details?: string;
+  pun_auth?: string;
 }
 
 export interface PorDistrRow {

@@ -10,9 +10,9 @@ input.no-datalist-arrow {
 }
 
 @theme {
-  --font-display: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, sans-serif;
-  --font-sans: "Public Sans", "Noto Sans Bengali", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Times New Roman", "Tiro Bangla", "Noto Serif Bengali", Times, serif;
+  --font-sans: "Times New Roman", "Tiro Bangla", "Noto Serif Bengali", Times, serif;
+  --font-mono: "Times New Roman", Times, serif;
 }
 
 @layer base {

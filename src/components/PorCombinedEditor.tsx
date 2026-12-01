@@ -79,19 +79,19 @@ const selectCls =
   'w-full min-w-0 px-1.5 py-1 text-xs bg-[#111C31] text-white border border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer';
 
 const headerRowBaseCls =
-  'sticky top-0 z-10 hidden md:grid gap-1.5 items-center text-center bg-[#0F1A2E] border border-emerald-500/30 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300';
+  'sticky top-0 z-10 grid gap-1.5 items-center text-center bg-[#0F1A2E] border border-emerald-500/30 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300';
 
 const mobileFieldLblCls =
-  'md:hidden block text-[9px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5';
+  'hidden';
 
 const TJRA_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(130px,1.5fr)_minmax(118px,1.15fr)_48px_48px_50px_minmax(96px,1.05fr)_26px]';
+  'grid-cols-[84px_78px_minmax(130px,1.5fr)_minmax(118px,1.15fr)_48px_48px_50px_minmax(96px,1.05fr)_26px]';
 const AUTH_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(145px,1.6fr)_minmax(122px,1.15fr)_108px_58px]';
+  'grid-cols-[84px_78px_minmax(145px,1.6fr)_minmax(122px,1.15fr)_108px_58px]';
 const TWO_DATE_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_58px]';
+  'grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_58px]';
 const LEAVE_GRID_COLS =
-  'md:grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_72px_58px]';
+  'grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_72px_58px]';
 
 function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const dFrom = parseFlexibleDate(fromStr);
@@ -282,11 +282,11 @@ function isHraRowComplete(r: PorHraRow): boolean {
   );
 }
 
-function isOccEntryComplete(e: PorOccurrenceEntry, isMarriage: boolean): boolean {
+function isOccEntryComplete(e: PorOccurrenceEntry, tab: OccurrenceSubTab): boolean {
   if (!(e.bd_no.trim() && e.rank.trim() && e.name.trim() && e.trade_gp.trim())) {
     return false;
   }
-  if (isMarriage) {
+  if (tab === 'marriage') {
     return Boolean(
       ((e.wife_name ?? '').trim() &&
         (e.wife_father ?? '').trim() &&
@@ -299,7 +299,136 @@ function isOccEntryComplete(e: PorOccurrenceEntry, isMarriage: boolean): boolean
         e.occurrence.trim(),
     );
   }
-  return Boolean(e.occurrence.trim());
+  if (tab === 'child') {
+    return Boolean(
+      ((e.child_wife ?? '').trim() &&
+        (e.child_name ?? '').trim() &&
+        (e.child_gender ?? '').trim() &&
+        (e.child_dob ?? '').trim() &&
+        (e.child_place ?? '').trim()) ||
+        e.occurrence.trim(),
+    );
+  }
+  if (tab === 'name_change') {
+    return Boolean(
+      ((e.nc_relation ?? '').trim() &&
+        (e.nc_new ?? '').trim() &&
+        (e.nc_old ?? '').trim()) ||
+        e.occurrence.trim(),
+    );
+  }
+  return Boolean(
+    ((e.pun_type ?? '').trim() &&
+      (e.pun_by ?? '').trim() &&
+      (e.pun_date ?? '').trim() &&
+      (e.pun_details ?? '').trim()) ||
+      e.occurrence.trim(),
+  );
+}
+
+// 'M' Child: "Wife of the m/n airman {wife} blessed with a {male/female} child
+// named '{NAME}' on {dob} at his village home {place}. Auth: {auth}."
+function buildChildOccurrenceText(e: PorOccurrenceEntry): string {
+  const wife = (e.child_wife ?? '').trim();
+  const name = (e.child_name ?? '').trim();
+  const gender = (e.child_gender ?? '').trim().toLowerCase();
+  const dob = (e.child_dob ?? '').trim();
+  const place = (e.child_place ?? '').trim();
+  const auth = (e.child_auth ?? '').trim().replace(/\.$/, '');
+  if (!wife || !name || !gender || !dob || !place) return '';
+  return `Wife of the m/n airman ${wife} blessed with a ${gender} child named '${name.toUpperCase()}' on ${dob} at his village home ${place}.${auth ? ` Auth: ${auth}.` : ''}`;
+}
+
+// 'N' Name Change: "Amdt to read the name of his {relation} as '{NEW}' instead
+// of '{OLD}'. Auth: {auth}."
+function buildNameChangeOccurrenceText(e: PorOccurrenceEntry): string {
+  const relation = (e.nc_relation ?? '').trim();
+  const nw = (e.nc_new ?? '').trim();
+  const old = (e.nc_old ?? '').trim();
+  const auth = (e.nc_auth ?? '').trim().replace(/\.$/, '');
+  if (!relation || !nw || !old) return '';
+  return `Amdt to read the name of his ${relation} as '${nw.toUpperCase()}' instead of '${old.toUpperCase()}'.${auth ? ` Auth: ${auth}.` : ''}`;
+}
+
+// 'W' Punishment: "Issued with '{type}' by {by} on {date}. {details} Auth: {auth}."
+function buildPunishmentOccurrenceText(e: PorOccurrenceEntry): string {
+  const type = (e.pun_type ?? '').trim();
+  const by = (e.pun_by ?? '').trim();
+  const date = (e.pun_date ?? '').trim();
+  const details = (e.pun_details ?? '').trim();
+  const auth = (e.pun_auth ?? '').trim().replace(/\.$/, '');
+  if (!type || !by || !date) return '';
+  let out = `Issued with '${type}' by ${by} on ${date}.`;
+  if (details) out += ` ${details}${/[.!?]$/.test(details) ? '' : '.'}`;
+  if (auth) out += ` Auth: ${auth}.`;
+  return out;
+}
+
+function buildOccurrenceTextForTab(
+  e: PorOccurrenceEntry,
+  tab: OccurrenceSubTab,
+): string {
+  if (tab === 'marriage') return buildMarriageOccurrenceText(e);
+  if (tab === 'child') return buildChildOccurrenceText(e);
+  if (tab === 'name_change') return buildNameChangeOccurrenceText(e);
+  return buildPunishmentOccurrenceText(e);
+}
+
+// Legacy free-text entries: recover the structured fields from the printed
+// description so Edit opens with the fields filled in.
+function parseChildOccurrenceFields(
+  text: string,
+): Partial<PorOccurrenceEntry> | null {
+  const m = (text || '').match(
+    /Wife of the m\/n airman (.+?) blessed with a (male|female) child named '([^']+)' on (.+?) at his village home (.+?)\.(?:\s*Auth:\s*(.+?))?\s*$/i,
+  );
+  if (!m) return null;
+  return {
+    child_wife: m[1].trim(),
+    child_gender: m[2].toLowerCase() === 'male' ? 'Male' : 'Female',
+    child_name: m[3].trim(),
+    child_dob: m[4].trim(),
+    child_place: m[5].trim(),
+    child_auth: (m[6] ?? 'Birth Cert & AOC').trim().replace(/\.$/, ''),
+  };
+}
+
+function parseNameChangeOccurrenceFields(
+  text: string,
+): Partial<PorOccurrenceEntry> | null {
+  const m = (text || '').match(
+    /Amdt to read the name of his (.+?) as '([^']+)' instead of '([^']+)'\.(?:\s*Auth:\s*(.+?))?\s*$/i,
+  );
+  if (!m) return null;
+  return {
+    nc_relation: m[1].trim(),
+    nc_new: m[2].trim(),
+    nc_old: m[3].trim(),
+    nc_auth: (m[4] ?? 'Birth Cert and AOC').trim().replace(/\.$/, ''),
+  };
+}
+
+function parsePunishmentOccurrenceFields(
+  text: string,
+): Partial<PorOccurrenceEntry> | null {
+  const m = (text || '').match(
+    /Issued with '([^']+)' by (.+?) on (\d{1,2} \w{3} \d{2,4})\.?\s*([\s\S]*)$/,
+  );
+  if (!m) return null;
+  let rest = (m[4] ?? '').trim();
+  let auth = '';
+  const am = rest.match(/^([\s\S]*?)\s*Auth:\s*(.+?)\.?\s*$/);
+  if (am) {
+    rest = am[1].trim();
+    auth = am[2].trim();
+  }
+  return {
+    pun_type: m[1].trim(),
+    pun_by: m[2].trim(),
+    pun_date: m[3].trim(),
+    pun_details: rest,
+    pun_auth: auth,
+  };
 }
 
 function stripTradeGroup(tradeGp: string): string {
@@ -1635,7 +1764,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           onAdd={handleAddLeaveRow}
         />
         <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-          <div className="md:min-w-[780px] space-y-2 md:space-y-1.5">
+          <div className="min-w-[780px] space-y-2 md:space-y-1.5">
             <div className={`${headerRowBaseCls} ${LEAVE_GRID_COLS}`}>
               <span>BD No</span>
               <span>Rank</span>
@@ -1656,45 +1785,45 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               visibleLeaveEntries.map(({ row: r, idx }) => (
                 <div
                   key={r.id || `lve-${idx}`}
-                  className={`grid grid-cols-12 md:grid ${LEAVE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLeaveRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                  className={`grid ${LEAVE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLeaveRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
                 >
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>BD No</span>
                     <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
                   </div>
-                  <div className="col-span-2 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Rank</span>
                     <div className={roCellCls}>{r.rank || '—'}</div>
                   </div>
-                  <div className="col-span-7 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Name</span>
                     <div className={roCellCls}>{r.name || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Trade</span>
                     <div className={roCellCls}>{r.trade || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>From</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.from || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>To</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.to || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Days</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.days || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Kind</span>
                     <div className={`${roCellCls} text-center`}>{r.kind || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Living Status</span>
                     <div className={`${roCellCls} text-center`}>{getLeaveLivingStatus(r)}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                  <div className="md:col-span-1 min-w-0 flex md:justify-center">
                     <RowIconButtons
                       onEdit={() => {
                         setEditingLeaveIdx(idx);
@@ -1711,7 +1840,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     />
                   </div>
                   {!isLeaveRowComplete(r) ? (
-                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                    <div className="col-span-full text-[10px] text-amber-300">
                       Incomplete — click the Edit icon to finish this row.
                     </div>
                   ) : null}
@@ -2136,35 +2265,35 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     <div
                       key={rowKey}
                       onBlurCapture={(e) => handleRowBlurSort('tjra_rows', r, rowKey, isTjraRowComplete, e)}
-                      className={`grid grid-cols-12 md:grid ${TJRA_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
+                      className={`grid ${TJRA_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                     >
                       {isLinked ? (
                         <>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>BD No</span>
                             <div className={`${readonlyCellCls} text-center tabular-nums`} title="Synced from 'K' Leave (edit in 'K' Leave)">
                               {r.bd_no || '—'}
                             </div>
                           </div>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Rank</span>
                             <div className={`${readonlyCellCls} text-center`} title="Synced from 'K' Leave (edit in 'K' Leave)">
                               {r.rank || '—'}
                             </div>
                           </div>
-                          <div className="col-span-7 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Name</span>
                             <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
                               {r.name || '—'}
                             </div>
                           </div>
-                          <div className="col-span-5 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Trade</span>
                             <div className={readonlyCellCls} title="Synced from 'K' Leave (edit in 'K' Leave)">
                               {r.trade || '—'}
                             </div>
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>TJRA</span>
                             <input
                               value={r.tjra}
@@ -2184,13 +2313,13 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                               className={`${inputCls} text-center tabular-nums`}
                             />
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>LRA</span>
                             <div className={`${readonlyCellCls} text-center tabular-nums`} title="Auto-calculated (Total - TJRA)">
                               {r.lra || '—'}
                             </div>
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Total</span>
                             <div className={`${readonlyCellCls} text-center tabular-nums`} title="Auto-matched to 'K' Leave Days">
                               {r.total || '—'}
@@ -2199,11 +2328,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         </>
                       ) : (
                         <>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>BD No</span>
                             <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.tjra_rows]; const filled = applyBdChangeForStandardRow(r, e.target.value, rowKey); if (!filled.places?.trim()) { const dist = homeDistrictForBd(filled.bd_no); if (dist) filled.places = dist; } next[idx] = filled; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
                           </div>
-                          <div className="col-span-6 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Rank</span>
                             <OptionSelect
                               value={r.rank}
@@ -2213,11 +2342,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                               onChange={(val) => { markRowEdited(rowKey); const next = [...data.tjra_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, tjra_rows: next }); }}
                             />
                           </div>
-                          <div className="col-span-7 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Name</span>
                             <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.tjra_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={inputCls} />
                           </div>
-                          <div className="col-span-5 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Trade</span>
                             <OptionSelect
                               value={r.trade}
@@ -2227,7 +2356,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                               onChange={(val) => { markRowEdited(rowKey); const next = [...data.tjra_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, tjra_rows: next }); }}
                             />
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>TJRA</span>
                             <input
                               value={r.tjra}
@@ -2242,7 +2371,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                               className={`${inputCls} text-center tabular-nums`}
                             />
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>LRA</span>
                             <input
                               value={r.lra}
@@ -2257,25 +2386,25 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                               className={`${inputCls} text-center tabular-nums`}
                             />
                           </div>
-                          <div className="col-span-2 md:col-span-1 min-w-0">
+                          <div className="md:col-span-1 min-w-0">
                             <span className={mobileFieldLblCls}>Total</span>
                             <input value={r.total} placeholder="Total" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, total: e.target.value }; onChange({ ...data, tjra_rows: next }); }} className={`${inputCls} text-center tabular-nums`} />
                           </div>
                         </>
                       )}
-                      <div className="col-span-5 md:col-span-1 min-w-0">
+                      <div className="md:col-span-1 min-w-0">
                         <span className={mobileFieldLblCls}>Places</span>
                         <input value={r.places} placeholder="Home District" onChange={(e) => { const next = [...data.tjra_rows]; next[idx] = { ...r, places: e.target.value }; onChange({ ...data, tjra_rows: next }); }} onBlur={() => syncPlacesToMemberDb(r)} className={inputCls} />
                       </div>
                       {isLinked ? (
                         <span
-                          className="col-span-1 md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
+                          className="md:col-span-1 p-1 text-slate-500 justify-self-center cursor-not-allowed"
                           title="Auto-added from 'K' Leave (remove in 'K' Leave)"
                         >
                           <Lock className="w-3.5 h-3.5" />
                         </span>
                       ) : (
-                        <button type="button" onClick={() => requestConfirm(`Remove the TJRA/LRA row of ${r.rank} ${r.name} (BD ${r.bd_no})?`, () => { releaseDraftKey(rowKey); onChange({ ...data, tjra_rows: data.tjra_rows.filter((_, i) => i !== idx) }); })} className="col-span-1 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                        <button type="button" onClick={() => requestConfirm(`Remove the TJRA/LRA row of ${r.rank} ${r.name} (BD ${r.bd_no})?`, () => { releaseDraftKey(rowKey); onChange({ ...data, tjra_rows: data.tjra_rows.filter((_, i) => i !== idx) }); })} className="md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -2318,7 +2447,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               }}
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-          <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+          <div className="min-w-[680px] space-y-2 md:space-y-1.5">
             <div className={`${headerRowBaseCls} ${AUTH_GRID_COLS}`}>
               <span>BD No</span>
               <span>Rank</span>
@@ -2335,29 +2464,29 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               displayedMlrAuth.map(({ row: r, idx }) => (
                 <div
                   key={r.id || `mlra-${idx}`}
-                  className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isMlrAuthRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                  className={`grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isMlrAuthRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
                 >
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>BD No</span>
                     <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
                   </div>
-                  <div className="col-span-2 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Rank</span>
                     <div className={`${roCellCls} `}>{r.rank || '—'}</div>
                   </div>
-                  <div className="col-span-7 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Name</span>
                     <div className={`${roCellCls} `}>{r.name || '—'}</div>
                   </div>
-                  <div className="col-span-5 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Trade</span>
                     <div className={`${roCellCls} `}>{r.trade || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Wef</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.wef || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                  <div className="md:col-span-1 min-w-0 flex md:justify-center">
                     <RowIconButtons
                       onEdit={() => {
                         setEditingMlrAuthIdx(idx);
@@ -2378,7 +2507,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     />
                   </div>
                   {!isMlrAuthRowComplete(r) ? (
-                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                    <div className="col-span-full text-[10px] text-amber-300">
                       Incomplete — click the Edit icon to finish this row.
                     </div>
                   ) : null}
@@ -2418,7 +2547,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               totalCount={visibleMlrContEntries.length}
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-          <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+          <div className="min-w-[680px] space-y-2 md:space-y-1.5">
             {hiddenMlrContCount > 0 && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
                 <span>{hiddenMlrContCount} row(s) auto-filled from &apos;K&apos; Leave are hidden while &apos;K&apos; Leave is hidden.</span>
@@ -2450,33 +2579,33 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 return (
                 <div
                   key={r.leaveId || r.id || `mlrc-${idx}`}
-                  className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLinked || isMlrContRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                  className={`grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLinked || isMlrContRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
                 >
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>BD No</span>
                     <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
                   </div>
-                  <div className="col-span-2 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Rank</span>
                     <div className={`${roCellCls} `}>{r.rank || '—'}</div>
                   </div>
-                  <div className="col-span-7 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Name</span>
                     <div className={`${roCellCls} `}>{r.name || '—'}</div>
                   </div>
-                  <div className="col-span-5 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Trade</span>
                     <div className={`${roCellCls} `}>{r.trade || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Dt Ceased</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.dt_ceased || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Dt Cont</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.dt_cont || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                  <div className="md:col-span-1 min-w-0 flex md:justify-center">
                     {isLinked ? (
                       <span
                         className="p-1.5 text-slate-500 cursor-not-allowed"
@@ -2506,11 +2635,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     )}
                   </div>
                   {isLinked ? (
-                    <div className="col-span-12 md:col-span-full text-[10px] text-slate-500">
+                    <div className="col-span-full text-[10px] text-slate-500">
                       Synced from &apos;K&apos; Leave — edit it there.
                     </div>
                   ) : !isMlrContRowComplete(r) ? (
-                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                    <div className="col-span-full text-[10px] text-amber-300">
                       Incomplete — click the Edit icon to finish this row.
                     </div>
                   ) : null}
@@ -2553,7 +2682,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               }}
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-              <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+              <div className="min-w-[680px] space-y-2 md:space-y-1.5">
                 <div className={`${headerRowBaseCls} ${TWO_DATE_GRID_COLS}`}>
                   <span>BD No</span>
                   <span>Rank</span>
@@ -2567,13 +2696,13 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <div
                     key={rowKey}
                     onBlurCapture={(e) => handleRowBlurSort('rec_allce_rows', r, rowKey, isRecRowComplete, e)}
-                    className={`grid grid-cols-12 md:grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
+                    className={`grid ${TWO_DATE_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border border-slate-800 rounded-md p-2 md:p-1.5`}
                   >
-                    <div className="col-span-6 md:col-span-1 min-w-0">
+                    <div className="md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>BD No</span>
                       <input value={r.bd_no} placeholder="BD No" onChange={(e) => { const next = [...data.rec_allce_rows]; next[idx] = applyBdChangeForStandardRow(r, e.target.value, rowKey); onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
                     </div>
-                    <div className="col-span-6 md:col-span-1 min-w-0">
+                    <div className="md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Rank</span>
                       <OptionSelect
                         value={r.rank}
@@ -2583,11 +2712,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         onChange={(val) => { markRowEdited(rowKey); const next = [...data.rec_allce_rows]; next[idx] = { ...r, rank: val }; onChange({ ...data, rec_allce_rows: next }); }}
                       />
                     </div>
-                    <div className="col-span-7 md:col-span-1 min-w-0">
+                    <div className="md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Name</span>
                       <input value={r.name} placeholder="Name" onChange={(e) => { markRowEdited(rowKey); const next = [...data.rec_allce_rows]; next[idx] = { ...r, name: e.target.value }; onChange({ ...data, rec_allce_rows: next }); }} className={inputCls} />
                     </div>
-                    <div className="col-span-5 md:col-span-1 min-w-0">
+                    <div className="md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Trade</span>
                       <OptionSelect
                         value={r.trade}
@@ -2597,7 +2726,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         onChange={(val) => { markRowEdited(rowKey); const next = [...data.rec_allce_rows]; next[idx] = { ...r, trade: val }; onChange({ ...data, rec_allce_rows: next }); }}
                       />
                     </div>
-                    <div className="col-span-5 md:col-span-1 min-w-0">
+                    <div className="md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Last From (Dt)</span>
                       <DatePickerField
                         value={r.last_from}
@@ -2618,7 +2747,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         }}
                       />
                     </div>
-                    <div className="col-span-5 md:col-span-1 min-w-0">
+                    <div className="md:col-span-1 min-w-0">
                       <span className={mobileFieldLblCls}>Last To (Dt)</span>
                       <DatePickerField
                         value={r.last_to}
@@ -2639,7 +2768,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                         }}
                       />
                     </div>
-                    <button type="button" onClick={() => requestConfirm(`Remove the Rec Allce row of ${r.rank} ${r.name} (BD ${r.bd_no})?`, () => { releaseDraftKey(rowKey); onChange({ ...data, rec_allce_rows: data.rec_allce_rows.filter((_, i) => i !== idx) }); })} className="col-span-2 md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
+                    <button type="button" onClick={() => requestConfirm(`Remove the Rec Allce row of ${r.rank} ${r.name} (BD ${r.bd_no})?`, () => { releaseDraftKey(rowKey); onChange({ ...data, rec_allce_rows: data.rec_allce_rows.filter((_, i) => i !== idx) }); })} className="md:col-span-1 p-1 text-slate-400 hover:text-red-400 justify-self-center" title="Remove row">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -2686,7 +2815,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               }}
             />
             <div className="max-h-[440px] md:max-h-64 overflow-y-auto md:overflow-auto space-y-2 md:space-y-1.5 pr-0.5 md:pr-1">
-          <div className="md:min-w-[680px] space-y-2 md:space-y-1.5">
+          <div className="min-w-[680px] space-y-2 md:space-y-1.5">
             {hiddenHraCount > 0 && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
                 <span>{hiddenHraCount} row(s) auto-filled from &apos;L&apos; Marriage are hidden while &apos;L&apos; Marriage is hidden.</span>
@@ -2723,29 +2852,29 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 return (
                 <div
                   key={r.marriageId || r.id || `hra-${idx}`}
-                  className={`grid grid-cols-12 md:grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLinked || isHraRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
+                  className={`grid ${AUTH_GRID_COLS} gap-1.5 items-end md:items-center bg-[#0C1526] border ${isLinked || isHraRowComplete(r) ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5`}
                 >
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>BD No</span>
                     <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{r.bd_no || '—'}</div>
                   </div>
-                  <div className="col-span-2 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Rank</span>
                     <div className={`${roCellCls} `}>{r.rank || '—'}</div>
                   </div>
-                  <div className="col-span-7 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Name</span>
                     <div className={`${roCellCls} `}>{r.name || '—'}</div>
                   </div>
-                  <div className="col-span-5 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Trade</span>
                     <div className={`${roCellCls} `}>{r.trade || '—'}</div>
                   </div>
-                  <div className="col-span-4 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Wef</span>
                     <div className={`${roCellCls} text-center tabular-nums`}>{r.wef || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                  <div className="md:col-span-1 min-w-0 flex md:justify-center">
                     {isLinked ? (
                       <span
                         className="p-1.5 text-slate-500 cursor-not-allowed"
@@ -2775,11 +2904,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     )}
                   </div>
                   {isLinked ? (
-                    <div className="col-span-12 md:col-span-full text-[10px] text-slate-500">
+                    <div className="col-span-full text-[10px] text-slate-500">
                       Synced from &apos;L&apos; Marriage — edit it there.
                     </div>
                   ) : !isHraRowComplete(r) ? (
-                    <div className="col-span-12 md:col-span-full text-[10px] text-amber-300">
+                    <div className="col-span-full text-[10px] text-amber-300">
                       Incomplete — click the Edit icon to finish this row.
                     </div>
                   ) : null}
@@ -3182,7 +3311,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
       matchedExistingHra ? updatedHra : [...updatedHra, syncedHraFields],
     );
 
-    const complete = isOccEntryComplete(ensuredNext, true);
+    const complete = isOccEntryComplete(ensuredNext, 'marriage');
     const canSortNow = Boolean(options?.sortIfComplete && complete);
     if (canSortNow) {
       releaseDraftKey(marriageId);
@@ -3214,7 +3343,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
     activeEntries.map((row, idx) => ({ row, idx })),
     (row, idx) => row.id || `${occTab}-${idx}`,
     (row) => `${row.bd_no} ${row.rank} ${row.name} ${row.trade_gp} ${row.wife_name ?? ''} ${row.occurrence}`,
-    (row) => isOccEntryComplete(row, occTab === 'marriage'),
+    (row) => isOccEntryComplete(row, occTab),
   );
 
   const openAddOcc = () => {
@@ -3240,14 +3369,56 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             marriage_auth: 'Nikahnama and AOC',
             occurrence: '',
           }
-        : {
-            id: makeRowId(occTab),
-            bd_no: '',
-            rank: '',
-            name: '',
-            trade_gp: '',
-            occurrence: '',
-          },
+        : occTab === 'child'
+          ? {
+              id: makeRowId(occTab),
+              bd_no: '',
+              rank: '',
+              name: '',
+              trade_gp: '',
+              occurrence: '',
+              child_wife: '',
+              child_name: '',
+              child_gender: '',
+              child_dob: '',
+              child_place: '',
+              child_auth: 'Birth Cert & AOC',
+            }
+          : occTab === 'name_change'
+            ? {
+                id: makeRowId(occTab),
+                bd_no: '',
+                rank: '',
+                name: '',
+                trade_gp: '',
+                occurrence: '',
+                nc_relation: 'Wife',
+                nc_new: '',
+                nc_old: '',
+                nc_auth: 'Birth Cert and AOC',
+              }
+            : occTab === 'punishment'
+              ? {
+                  id: makeRowId(occTab),
+                  bd_no: '',
+                  rank: '',
+                  name: '',
+                  trade_gp: '',
+                  occurrence: '',
+                  pun_type: '',
+                  pun_by: '',
+                  pun_date: '',
+                  pun_details: '',
+                  pun_auth: '',
+                }
+              : {
+                  id: makeRowId(occTab),
+                  bd_no: '',
+                  rank: '',
+                  name: '',
+                  trade_gp: '',
+                  occurrence: '',
+                },
     );
     setOccError(null);
     setShowAddOccModal(true);
@@ -3342,39 +3513,45 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           No entries in {activeOcc.label}. Click &quot;Add Entry&quot; to include this section in the Combined POR.
         </p>
       ) : (
-        <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+        <div className="max-h-72 overflow-auto space-y-2 pr-1">
           {displayedOccEntries.map(({ row: rawEntry, idx }) => {
-            const entry =
-              occTab === 'marriage' &&
-              rawEntry.wife_name === undefined &&
-              rawEntry.occurrence
-                ? { ...rawEntry, ...(parseMarriageOccurrenceFields(rawEntry.occurrence) ?? {}) }
-                : rawEntry;
-            const complete = isOccEntryComplete(entry, occTab === 'marriage');
+            let entry = rawEntry;
+            if (rawEntry.occurrence) {
+              if (occTab === 'marriage' && rawEntry.wife_name === undefined) {
+                entry = { ...rawEntry, ...(parseMarriageOccurrenceFields(rawEntry.occurrence) ?? {}) };
+              } else if (occTab === 'child' && rawEntry.child_name === undefined) {
+                entry = { ...rawEntry, ...(parseChildOccurrenceFields(rawEntry.occurrence) ?? {}) };
+              } else if (occTab === 'name_change' && rawEntry.nc_new === undefined) {
+                entry = { ...rawEntry, ...(parseNameChangeOccurrenceFields(rawEntry.occurrence) ?? {}) };
+              } else if (occTab === 'punishment' && rawEntry.pun_type === undefined) {
+                entry = { ...rawEntry, ...(parsePunishmentOccurrenceFields(rawEntry.occurrence) ?? {}) };
+              }
+            }
+            const complete = isOccEntryComplete(entry, occTab);
 
             return (
               <div
                 key={entry.id || `${occTab}-${idx}`}
-                className={`bg-[#0C1526] border ${complete ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5 space-y-1.5`}
+                className={`min-w-[620px] bg-[#0C1526] border ${complete ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5 space-y-1.5`}
               >
-                <div className="grid grid-cols-12 md:grid md:grid-cols-[84px_78px_minmax(150px,1.5fr)_minmax(130px,1.2fr)_58px] gap-1.5 items-end md:items-center">
-                  <div className="col-span-3 md:col-span-1 min-w-0">
+                <div className="grid md:grid-cols-[84px_78px_minmax(150px,1.5fr)_minmax(130px,1.2fr)_58px] gap-1.5 items-end md:items-center">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>BD No</span>
                     <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{entry.bd_no || '—'}</div>
                   </div>
-                  <div className="col-span-2 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Rank</span>
                     <div className={roCellCls}>{entry.rank || '—'}</div>
                   </div>
-                  <div className="col-span-7 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Name</span>
                     <div className={roCellCls}>{entry.name || '—'}</div>
                   </div>
-                  <div className="col-span-9 md:col-span-1 min-w-0">
+                  <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>Trade &amp; Gp</span>
                     <div className={roCellCls}>{entry.trade_gp || '—'}</div>
                   </div>
-                  <div className="col-span-3 md:col-span-1 min-w-0 flex md:justify-center">
+                  <div className="md:col-span-1 min-w-0 flex md:justify-center">
                     <RowIconButtons
                       onEdit={() => {
                         setAddOccTab(occTab);
@@ -3427,11 +3604,21 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           onClose={() => { setShowAddOccModal(false); setOccDraft(null); setOccError(null); setEditingOccId(null); }}
           onSubmit={() => {
             const isMarriage = addOccTab === 'marriage';
-            if (!isOccEntryComplete(occDraft, isMarriage)) {
+            const builtText = isMarriage
+              ? ''
+              : buildOccurrenceTextForTab(occDraft, addOccTab);
+            const effectiveDraft: PorOccurrenceEntry = builtText
+              ? { ...occDraft, occurrence: builtText }
+              : occDraft;
+            if (!isOccEntryComplete(effectiveDraft, addOccTab)) {
               setOccError(
                 isMarriage
                   ? 'All fields must be filled: BD No, Rank, Name, Trade & Gp, and the marriage particulars (wife, parents, address, date).'
-                  : 'All fields must be filled: BD No, Rank, Name, Trade & Gp, and the occurrence details.',
+                  : addOccTab === 'child'
+                    ? 'All fields must be filled: BD No, Rank, Name, Trade & Gp, Wife Name, Child Name, Gender, Date of Birth and Place.'
+                    : addOccTab === 'name_change'
+                      ? 'All fields must be filled: BD No, Rank, Name, Trade & Gp, Relation, New Name and Old Name.'
+                      : 'All fields must be filled: BD No, Rank, Name, Trade & Gp, Punishment, Issued By, Date and Details.',
               );
               return;
             }
@@ -3449,8 +3636,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 ? sameText(x.bd_no, occDraft.bd_no) &&
                   sameText(x.marriage_date, occDraft.marriage_date) &&
                   sameText(x.wife_name, occDraft.wife_name)
-                : sameText(x.bd_no, occDraft.bd_no) &&
-                  sameText(x.occurrence, occDraft.occurrence)),
+                : sameText(x.bd_no, effectiveDraft.bd_no) &&
+                  sameText(x.occurrence, effectiveDraft.occurrence)),
             );
             if (isDuplicateOcc) {
               setOccError('Duplicate entry: this member already has an entry with the same information in this section.');
@@ -3500,7 +3687,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   hra_rows: nextHra,
                 });
               } else {
-                const entry: PorOccurrenceEntry = { ...occDraft, id };
+                const entry: PorOccurrenceEntry = { ...effectiveDraft, id };
                 const nextEntries = [...existingForTab];
                 nextEntries[editIdx] = entry;
                 onChange({ ...data, [cfg.key]: nextEntries });
@@ -3535,7 +3722,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 hra_rows: [newHraRow, ...data.hra_rows],
               });
             } else {
-              const entry: PorOccurrenceEntry = { ...occDraft, id };
+              const entry: PorOccurrenceEntry = { ...effectiveDraft, id };
               upsertRowAirmanIfEdited(
                 { bd_no: entry.bd_no, rank: entry.rank, name: entry.name, trade_gp: entry.trade_gp },
                 id,
@@ -3607,10 +3794,85 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 <input value={occDraft.marriage_auth ?? ''} placeholder="Nikahnama and AOC" onChange={(e) => setOccDraft({ ...occDraft, marriage_auth: e.target.value })} className={inputCls} />
               </div>
             </div>
+          ) : addOccTab === 'child' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Wife Name *</label>
+                <input value={occDraft.child_wife ?? ''} placeholder="Wife Name" onChange={(e) => setOccDraft({ ...occDraft, child_wife: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Child Name *</label>
+                <input value={occDraft.child_name ?? ''} placeholder="CHILD NAME" onChange={(e) => setOccDraft({ ...occDraft, child_name: e.target.value })} className={`${inputCls} uppercase`} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Gender *</label>
+                <PlainSelect value={occDraft.child_gender ?? ''} options={['Male', 'Female']} placeholder="Select" ariaLabel="Child Gender" onChange={(val) => setOccDraft({ ...occDraft, child_gender: val })} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Date of Birth *</label>
+                <DatePickerField value={occDraft.child_dob ?? ''} dateFormat="DD Mon YY" compact placeholder="29 Jun 26" ariaLabel="Child Date of Birth" onChange={(formatted) => setOccDraft({ ...occDraft, child_dob: formatted })} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Place (Village Home) *</label>
+                <input value={occDraft.child_place ?? ''} placeholder="e.g. Nilphamari" onChange={(e) => setOccDraft({ ...occDraft, child_place: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Auth</label>
+                <input value={occDraft.child_auth ?? ''} placeholder="Birth Cert & AOC" onChange={(e) => setOccDraft({ ...occDraft, child_auth: e.target.value })} className={inputCls} />
+              </div>
+              <p className="col-span-2 text-[11px] text-slate-500 leading-relaxed">
+                On Submit the description is written automatically: &quot;Wife of the m/n airman (Wife) blessed with a (male/female) child named &apos;(CHILD)&apos; on (date) at his village home (place). Auth: …&quot;
+              </p>
+            </div>
+          ) : addOccTab === 'name_change' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Name Of (Relation) *</label>
+                <PlainSelect value={occDraft.nc_relation ?? ''} options={['Wife', 'Son', 'Daughter', 'Self', 'Father', 'Mother']} placeholder="Select" ariaLabel="Name Change Relation" onChange={(val) => setOccDraft({ ...occDraft, nc_relation: val })} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Auth</label>
+                <input value={occDraft.nc_auth ?? ''} placeholder="Birth Cert and AOC" onChange={(e) => setOccDraft({ ...occDraft, nc_auth: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">New Name (To Read) *</label>
+                <input value={occDraft.nc_new ?? ''} placeholder="NEW NAME" onChange={(e) => setOccDraft({ ...occDraft, nc_new: e.target.value })} className={`${inputCls} uppercase`} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Old Name (Instead Of) *</label>
+                <input value={occDraft.nc_old ?? ''} placeholder="OLD NAME" onChange={(e) => setOccDraft({ ...occDraft, nc_old: e.target.value })} className={`${inputCls} uppercase`} />
+              </div>
+              <p className="col-span-2 text-[11px] text-slate-500 leading-relaxed">
+                On Submit the description is written automatically: &quot;Amdt to read the name of his (Relation) as &apos;(NEW)&apos; instead of &apos;(OLD)&apos;. Auth: …&quot;
+              </p>
+            </div>
           ) : (
-            <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1">Nature of Occurrence, Dt of Eff &amp; Auth *</label>
-              <textarea rows={addOccTab === 'punishment' ? 3 : 2} value={occDraft.occurrence} placeholder={occConfig[addOccTab].placeholder} onChange={(e) => setOccDraft({ ...occDraft, occurrence: e.target.value })} className={inputCls} />
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">Punishment *</label>
+                  <input value={occDraft.pun_type ?? ''} placeholder="e.g. Letter of Displeasure" onChange={(e) => setOccDraft({ ...occDraft, pun_type: e.target.value })} className={inputCls} />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-300 mb-1">Date of Issue *</label>
+                  <DatePickerField value={occDraft.pun_date ?? ''} dateFormat="DD Mon YY" compact placeholder="29 Oct 26" ariaLabel="Punishment Date" onChange={(formatted) => setOccDraft({ ...occDraft, pun_date: formatted })} />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Issued By *</label>
+                <input value={occDraft.pun_by ?? ''} placeholder="e.g. Air Vice Marshal ..., AOC BAF ZHR" onChange={(e) => setOccDraft({ ...occDraft, pun_by: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Details (What Happened) *</label>
+                <textarea rows={3} value={occDraft.pun_details ?? ''} placeholder="It is revealed that..." onChange={(e) => setOccDraft({ ...occDraft, pun_details: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Auth</label>
+                <input value={occDraft.pun_auth ?? ''} placeholder="e.g. 00.03.1500.301.66.018.26.002/09A dt 29 Oct 26 and AOC" onChange={(e) => setOccDraft({ ...occDraft, pun_auth: e.target.value })} className={inputCls} />
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                On Submit the description is written automatically: &quot;Issued with &apos;(Punishment)&apos; by (Issued By) on (date). (Details) Auth: …&quot;
+              </p>
             </div>
           )}
         </AddModal>
