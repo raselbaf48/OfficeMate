@@ -33,6 +33,8 @@ export interface PorMlrContRow {
 
 export interface PorRecAllceRow {
   id?: string;
+  /** Internal link to a 'K' Leave row (set when auto-added for an R/L leave). Never printed. */
+  leaveId?: string;
   bd_no: string;
   rank: string;
   name: string;

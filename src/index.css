@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* 'K' Leave BD/No box: no datalist dropdown arrow — typing a matching BD No
+   still auto-fills Rank / Name / Trade from the personnel list. */
+input.no-datalist-arrow::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+input.no-datalist-arrow {
+  appearance: textfield;
+}
+
 @theme {
   --font-display: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, sans-serif;
   --font-sans: "Public Sans", "Noto Sans Bengali", system-ui, sans-serif;

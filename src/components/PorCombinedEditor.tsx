@@ -112,6 +112,52 @@ function addOneDayFormatted(dateStr: string): string {
   return formatDateByPattern(next, 'DD.MM.YY');
 }
 
+function shiftDateFormatted(dateStr: string, deltaDays: number): string {
+  const parsed = parseFlexibleDate(dateStr);
+  if (!parsed) return '';
+  const next = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate() + deltaDays);
+  return formatDateByPattern(next, 'DD.MM.YY');
+}
+
+// 'K' Leave date trio: filling any two of From / To / Days auto-fills the third.
+// Editing Days re-derives To from From (From stays the anchor) when both exist.
+function withLeaveTrioFilled(
+  row: PorLeaveRow,
+  changed: 'from' | 'to' | 'days',
+): PorLeaveRow {
+  const from = (row.from ?? '').trim();
+  const to = (row.to ?? '').trim();
+  const daysNum = parseDayInt(row.days);
+  if (changed === 'days') {
+    if (from && daysNum > 0) {
+      const nextTo = shiftDateFormatted(from, daysNum - 1);
+      return nextTo ? { ...row, to: nextTo } : row;
+    }
+    if (to && daysNum > 0) {
+      const nextFrom = shiftDateFormatted(to, -(daysNum - 1));
+      return nextFrom ? { ...row, from: nextFrom } : row;
+    }
+    return row;
+  }
+  if (from && to) {
+    const days = computeInclusiveDays(from, to);
+    return days ? { ...row, days } : row;
+  }
+  if (changed === 'from' && from && daysNum > 0) {
+    const nextTo = shiftDateFormatted(from, daysNum - 1);
+    return nextTo ? { ...row, to: nextTo } : row;
+  }
+  if (changed === 'to' && to && daysNum > 0) {
+    const nextFrom = shiftDateFormatted(to, -(daysNum - 1));
+    return nextFrom ? { ...row, from: nextFrom } : row;
+  }
+  return row;
+}
+
+function isRecreationLeave(kind: string | undefined): boolean {
+  return (kind ?? '').trim().toUpperCase() === 'R/L';
+}
+
 function parseDayInt(val: string | undefined): number {
   const s = (val ?? '').trim();
   if (!s || s === '-') return 0;
@@ -368,6 +414,51 @@ const OptionSelect: React.FC<OptionSelectProps> = ({
   );
 };
 
+interface PlainSelectProps {
+  value: string;
+  options: string[];
+  placeholder: string;
+  ariaLabel: string;
+  centered?: boolean;
+  onChange: (nextVal: string) => void;
+}
+
+// Fixed-list select with NO "+ Custom..." entry (used for Kind of Leave and
+// Living Status, whose lists must stay exactly as given).
+const PlainSelect: React.FC<PlainSelectProps> = ({
+  value,
+  options,
+  placeholder,
+  ariaLabel,
+  centered = false,
+  onChange,
+}) => {
+  const matched =
+    options.find((opt) => opt.toLowerCase() === value.trim().toLowerCase()) ?? '';
+  const effectiveValue = matched || value.trim();
+  const displayOptions =
+    effectiveValue && !matched ? [...options, effectiveValue] : options;
+  return (
+    <select
+      value={effectiveValue}
+      aria-label={ariaLabel}
+      onChange={(e) => onChange(e.target.value)}
+      className={`${selectCls} ${effectiveValue ? 'text-white' : 'text-slate-400'} ${centered ? 'text-center' : ''}`}
+    >
+      {!effectiveValue && (
+        <option value="" disabled hidden>
+          {placeholder}
+        </option>
+      )}
+      {displayOptions.map((opt) => (
+        <option key={opt} value={opt} className="text-slate-100 bg-[#111C31]">
+          {opt}
+        </option>
+      ))}
+    </select>
+  );
+};
+
 interface FilterSortBarProps {
   searchQuery: string;
   onSearchChange: (val: string) => void;
@@ -441,6 +532,76 @@ const FilterSortBar: React.FC<FilterSortBarProps> = ({
   </div>
 );
 
+interface AddModalProps {
+  title: string;
+  subtitle: string;
+  error: string | null;
+  submitLabel?: string;
+  onClose: () => void;
+  onSubmit: () => void;
+  children: React.ReactNode;
+}
+
+// Shared full-window modal for every "Add" in Combined POR (Night Count State
+// "Add Airman" style): nothing is added until Submit; Cancel adds nothing.
+const AddModal: React.FC<AddModalProps> = ({
+  title,
+  subtitle,
+  error,
+  submitLabel = 'Submit — Add Row',
+  onClose,
+  onSubmit,
+  children,
+}) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div className="bg-[#0b1424] border border-slate-700 w-full max-w-lg rounded-xl shadow-2xl p-5 text-slate-200 max-h-[92vh] overflow-y-auto">
+      <div className="flex items-start justify-between pb-2 mb-3 border-b border-slate-800">
+        <div>
+          <h3 className="font-bold text-sm text-slate-100">{title}</h3>
+          <p className="text-[11px] text-slate-400">{subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800"
+          title="Close"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      {error && (
+        <div className="mb-3 p-2.5 rounded bg-rose-950/70 border border-rose-800/80 text-rose-300 text-xs">
+          {error}
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+        className="space-y-3"
+      >
+        {children}
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800/60 border border-slate-700 rounded-md hover:bg-slate-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="px-3.5 py-1.5 text-xs font-semibold text-emerald-950 bg-emerald-500 rounded-md hover:bg-emerald-400"
+          >
+            {submitLabel}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+);
+
 export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   activeSection,
   data,
@@ -462,6 +623,26 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   const [showAddLeaveModal, setShowAddLeaveModal] = useState(false);
   const [addLeaveDraft, setAddLeaveDraft] = useState<PorLeaveRow | null>(null);
   const [addLeaveError, setAddLeaveError] = useState<string | null>(null);
+  // Drafts for the other "Add" modals (one per section, each with its own fields).
+  const [showAddDistrModal, setShowAddDistrModal] = useState(false);
+  const [distrDraft, setDistrDraft] = useState<{ office: string; copies: string } | null>(null);
+  const [distrError, setDistrError] = useState<string | null>(null);
+  const [showAddTjraModal, setShowAddTjraModal] = useState(false);
+  const [tjraDraft, setTjraDraft] = useState<PorTjraRow | null>(null);
+  const [tjraError, setTjraError] = useState<string | null>(null);
+  const [showAddMlrAuthModal, setShowAddMlrAuthModal] = useState(false);
+  const [mlrAuthDraft, setMlrAuthDraft] = useState<PorMlrAuthRow | null>(null);
+  const [mlrAuthError, setMlrAuthError] = useState<string | null>(null);
+  const [showAddRecModal, setShowAddRecModal] = useState(false);
+  const [recDraft, setRecDraft] = useState<PorRecAllceRow | null>(null);
+  const [recError, setRecError] = useState<string | null>(null);
+  const [showAddHraModal, setShowAddHraModal] = useState(false);
+  const [hraDraft, setHraDraft] = useState<PorHraRow | null>(null);
+  const [hraError, setHraError] = useState<string | null>(null);
+  const [showAddOccModal, setShowAddOccModal] = useState(false);
+  const [addOccTab, setAddOccTab] = useState<OccurrenceSubTab>('marriage');
+  const [occDraft, setOccDraft] = useState<PorOccurrenceEntry | null>(null);
+  const [occError, setOccError] = useState<string | null>(null);
   const seqCounterRef = useRef(1);
   const editedRowKeysRef = useRef<Set<string>>(new Set());
 
@@ -865,12 +1046,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             </span>
             <button
               type="button"
-              onClick={() =>
-                onChange({
-                  ...data,
-                  distr_rows: [...data.distr_rows, { office: '', copies: '01 Copy' }],
-                })
-              }
+              onClick={() => {
+                setDistrDraft({ office: '', copies: '01 Copy' });
+                setDistrError(null);
+                setShowAddDistrModal(true);
+              }}
               className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded hover:bg-emerald-500/20"
             >
               <Plus className="w-3 h-3" />
@@ -920,6 +1100,55 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             ))}
           </div>
         </div>
+        {showAddDistrModal && distrDraft && (
+          <AddModal
+            title="Add Distribution Copy"
+            subtitle="Fill Office / Unit and copies, then Submit — the copy is added only on Submit."
+            error={distrError}
+            submitLabel="Submit — Add Copy"
+            onClose={() => {
+              setShowAddDistrModal(false);
+              setDistrDraft(null);
+              setDistrError(null);
+            }}
+            onSubmit={() => {
+              if (!distrDraft.office.trim()) {
+                setDistrError('Office / Unit is required.');
+                return;
+              }
+              onChange({
+                ...data,
+                distr_rows: [
+                  ...data.distr_rows,
+                  { office: distrDraft.office.trim(), copies: distrDraft.copies.trim() || '01 Copy' },
+                ],
+              });
+              setShowAddDistrModal(false);
+              setDistrDraft(null);
+              setDistrError(null);
+            }}
+          >
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Office / Unit *</label>
+              <input
+                value={distrDraft.office}
+                placeholder="Office"
+                autoFocus
+                onChange={(e) => setDistrDraft({ ...distrDraft, office: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Copies</label>
+              <input
+                value={distrDraft.copies}
+                placeholder="01 Copy"
+                onChange={(e) => setDistrDraft({ ...distrDraft, copies: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+          </AddModal>
+        )}
       </div>
     );
   }
@@ -1007,6 +1236,58 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
       const mlrContEnabledNext =
         livingOut && wasLivingIn ? true : data.mlr_cont_enabled;
 
+      // Rec Allce: an R/L leave carries a linked Rec Allce row whose
+      // Last From / Last To stay blank. Created when Kind becomes R/L,
+      // person fields kept in sync, and removed again if Kind changes away
+      // from R/L while its dates are still blank (once dates are filled in
+      // the Rec section, the row is left alone).
+      const isRL = isRecreationLeave(ensuredNext.kind);
+      const wasRL = isRecreationLeave(prevRow.kind);
+      let mappedRec = data.rec_allce_rows;
+      let recEnabledNext = data.rec_allce_enabled;
+      if (isRL) {
+        const hasLinkedRec = mappedRec.some((x) => x.leaveId === leaveId);
+        if (hasLinkedRec) {
+          mappedRec = mappedRec.map((x) =>
+            x.leaveId === leaveId
+              ? {
+                  ...x,
+                  bd_no: ensuredNext.bd_no,
+                  rank: ensuredNext.rank,
+                  name: ensuredNext.name,
+                  trade: ensuredNext.trade,
+                }
+              : x,
+          );
+        } else if (!wasRL) {
+          // Only the moment Kind switches into R/L creates the row — editing
+          // an old R/L leave that never had a linked Rec row must not invent one.
+          mappedRec = [
+            {
+              id: makeRowId('rec'),
+              leaveId,
+              bd_no: ensuredNext.bd_no,
+              rank: ensuredNext.rank,
+              name: ensuredNext.name,
+              trade: ensuredNext.trade,
+              last_from: '',
+              last_to: '',
+            },
+            ...mappedRec,
+          ];
+          recEnabledNext = true;
+        }
+      } else {
+        mappedRec = mappedRec.filter(
+          (x) =>
+            !(
+              x.leaveId === leaveId &&
+              !(x.last_from ?? '').trim() &&
+              !(x.last_to ?? '').trim()
+            ),
+        );
+      }
+
       const complete = isLeaveRowComplete(ensuredNext);
       const canSortNow = Boolean(options?.sortIfComplete && complete);
       if (canSortNow) {
@@ -1019,6 +1300,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         tjra_rows: canSortNow ? sortBySeniority(mappedTjra) : mappedTjra,
         mlr_cont_enabled: mlrContEnabledNext,
         mlr_cont_rows: canSortNow ? sortBySeniority(mappedMlrCont) : mappedMlrCont,
+        rec_allce_enabled: recEnabledNext,
+        rec_allce_rows: mappedRec,
       });
     };
 
@@ -1073,6 +1356,18 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         dt_ceased: newLeave.from,
         dt_cont: addOneDayFormatted(newLeave.to),
       };
+      // R/L leaves also get a Rec Allce row — Last From / Last To stay blank.
+      const isRL = isRecreationLeave(newLeave.kind);
+      const newRec: PorRecAllceRow = {
+        id: makeRowId('rec'),
+        leaveId: id,
+        bd_no: newLeave.bd_no,
+        rank: newLeave.rank,
+        name: newLeave.name,
+        trade: newLeave.trade,
+        last_from: '',
+        last_to: '',
+      };
       upsertRowAirmanIfEdited(newLeave, id);
       registerNewDraft(id);
       onChange({
@@ -1085,6 +1380,10 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         mlr_cont_rows: livingOut
           ? [newMlrCont, ...data.mlr_cont_rows]
           : data.mlr_cont_rows,
+        rec_allce_enabled: isRL ? true : data.rec_allce_enabled,
+        rec_allce_rows: isRL
+          ? [newRec, ...data.rec_allce_rows]
+          : data.rec_allce_rows,
       });
       setShowAddLeaveModal(false);
       setAddLeaveDraft(null);
@@ -1103,11 +1402,21 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
       const nextLeave = data.leave_rows.filter((_, i) => i !== idx);
       const nextTjra = data.tjra_rows.filter((t) => !matchesLeaveLink(t.leaveId, target));
       const nextMlrCont = data.mlr_cont_rows.filter((m) => !matchesLeaveLink(m.leaveId, target));
+      const nextRec = data.rec_allce_rows.filter(
+        (x) =>
+          !(
+            target?.id &&
+            x.leaveId === target.id &&
+            !(x.last_from ?? '').trim() &&
+            !(x.last_to ?? '').trim()
+          ),
+      );
       onChange({
         ...data,
         leave_rows: nextLeave,
         tjra_rows: nextTjra,
         mlr_cont_rows: nextMlrCont,
+        rec_allce_rows: nextRec,
       });
     };
 
@@ -1221,7 +1530,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     onChange={(e) =>
                       updateLeaveRow(idx, applyBdChangeForStandardRow(r, e.target.value, rowKey))
                     }
-                    className={inputCls}
+                    className={`${inputCls} no-datalist-arrow`}
                   />
                 </div>
                 <div className="col-span-6 md:col-span-1 min-w-0">
@@ -1271,10 +1580,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     placeholder="DD.MM.YY"
                     ariaLabel={`Leave From Date Row ${idx + 1}`}
                     onChange={(formatted) => {
-                      const autoDays = computeInclusiveDays(formatted, r.to);
                       updateLeaveRow(
                         idx,
-                        { ...r, from: formatted, days: autoDays ?? r.days },
+                        withLeaveTrioFilled({ ...r, from: formatted }, 'from'),
                         { sortIfComplete: true },
                       );
                     }}
@@ -1289,10 +1597,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     placeholder="DD.MM.YY"
                     ariaLabel={`Leave To Date Row ${idx + 1}`}
                     onChange={(formatted) => {
-                      const autoDays = computeInclusiveDays(r.from, formatted);
                       updateLeaveRow(
                         idx,
-                        { ...r, to: formatted, days: autoDays ?? r.days },
+                        withLeaveTrioFilled({ ...r, to: formatted }, 'to'),
                         { sortIfComplete: true },
                       );
                     }}
@@ -1303,13 +1610,15 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <input
                     value={r.days}
                     placeholder="Days"
-                    onChange={(e) => updateLeaveRow(idx, { ...r, days: e.target.value })}
+                    onChange={(e) =>
+                      updateLeaveRow(idx, withLeaveTrioFilled({ ...r, days: e.target.value }, 'days'))
+                    }
                     className={`${inputCls} text-center`}
                   />
                 </div>
                 <div className="col-span-2 md:col-span-1 min-w-0">
                   <span className={mobileFieldLblCls}>Kind</span>
-                  <OptionSelect
+                  <PlainSelect
                     value={r.kind}
                     options={leaveKindOptions}
                     placeholder="Kind"
@@ -1320,7 +1629,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                 </div>
                 <div className="col-span-3 md:col-span-1 min-w-0">
                   <span className={mobileFieldLblCls}>Living Status</span>
-                  <OptionSelect
+                  <PlainSelect
                     value={getLeaveLivingStatus(r)}
                     options={LIVING_STATUS_OPTIONS}
                     placeholder="L/O"
@@ -1350,7 +1659,8 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   <h3 className="font-bold text-sm text-slate-100">Add New Leave</h3>
                   <p className="text-[11px] text-slate-400">
                     Fill all info, then Submit — the row is added only on Submit. MLR Cont is
-                    auto-added only when Living Status is L/O.
+                    auto-added only when Living Status is L/O; an R/L leave also adds a Rec
+                    Allce row (Last From/To blank). Any two of From / To / Days fill the third.
                   </p>
                 </div>
                 <button
@@ -1391,7 +1701,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                           ),
                         )
                       }
-                      className={inputCls}
+                      className={`${inputCls} no-datalist-arrow`}
                     />
                   </div>
                   <div>
@@ -1443,12 +1753,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       placeholder="DD.MM.YY"
                       ariaLabel="Add Leave From Date"
                       onChange={(formatted) => {
-                        const autoDays = computeInclusiveDays(formatted, addLeaveDraft.to);
-                        setAddLeaveDraft({
-                          ...addLeaveDraft,
-                          from: formatted,
-                          days: autoDays ?? addLeaveDraft.days,
-                        });
+                        setAddLeaveDraft(
+                          withLeaveTrioFilled({ ...addLeaveDraft, from: formatted }, 'from'),
+                        );
                       }}
                     />
                   </div>
@@ -1461,12 +1768,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                       placeholder="DD.MM.YY"
                       ariaLabel="Add Leave To Date"
                       onChange={(formatted) => {
-                        const autoDays = computeInclusiveDays(addLeaveDraft.from, formatted);
-                        setAddLeaveDraft({
-                          ...addLeaveDraft,
-                          to: formatted,
-                          days: autoDays ?? addLeaveDraft.days,
-                        });
+                        setAddLeaveDraft(
+                          withLeaveTrioFilled({ ...addLeaveDraft, to: formatted }, 'to'),
+                        );
                       }}
                     />
                   </div>
@@ -1477,13 +1781,17 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                     <input
                       value={addLeaveDraft.days}
                       placeholder="Days"
-                      onChange={(e) => setAddLeaveDraft({ ...addLeaveDraft, days: e.target.value })}
+                      onChange={(e) =>
+                        setAddLeaveDraft(
+                          withLeaveTrioFilled({ ...addLeaveDraft, days: e.target.value }, 'days'),
+                        )
+                      }
                       className={`${inputCls} text-center`}
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">Kind *</label>
-                    <OptionSelect
+                    <PlainSelect
                       value={addLeaveDraft.kind}
                       options={leaveKindOptions}
                       placeholder="Kind"
@@ -1494,7 +1802,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-300 mb-1">Living Status *</label>
-                    <OptionSelect
+                    <PlainSelect
                       value={getLeaveLivingStatus(addLeaveDraft)}
                       options={LIVING_STATUS_OPTIONS}
                       placeholder="L/O"
@@ -1655,16 +1963,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const id = makeRowId('tjra');
-                  registerNewDraft(id);
-                  onChange({
-                    ...data,
-                    tjra_enabled: true,
-                    tjra_rows: [
-                      { id, bd_no: '', rank: '', name: '', trade: '', tjra: '', lra: '', total: '', places: '' },
-                      ...data.tjra_rows,
-                    ],
-                  });
+                  setTjraDraft({ id: makeRowId('tjra'), bd_no: '', rank: '', name: '', trade: '', tjra: '', lra: '', total: '', places: '' });
+                  setTjraError(null);
+                  setShowAddTjraModal(true);
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
               >
@@ -1938,13 +2239,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const id = makeRowId('mlra');
-                  registerNewDraft(id);
-                  onChange({
-                    ...data,
-                    mlr_auth_enabled: true,
-                    mlr_auth_rows: [{ id, bd_no: '', rank: '', name: '', trade: '', wef: '' }, ...data.mlr_auth_rows],
-                  });
+                  setMlrAuthDraft({ id: makeRowId('mlra'), bd_no: '', rank: '', name: '', trade: '', wef: '' });
+                  setMlrAuthError(null);
+                  setShowAddMlrAuthModal(true);
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
               >
@@ -2212,13 +2509,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const id = makeRowId('rec');
-                  registerNewDraft(id);
-                  onChange({
-                    ...data,
-                    rec_allce_enabled: true,
-                    rec_allce_rows: [{ id, bd_no: '', rank: '', name: '', trade: '', last_from: '', last_to: '' }, ...data.rec_allce_rows],
-                  });
+                  setRecDraft({ id: makeRowId('rec'), bd_no: '', rank: '', name: '', trade: '', last_from: '', last_to: '' });
+                  setRecError(null);
+                  setShowAddRecModal(true);
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
               >
@@ -2355,13 +2648,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const id = makeRowId('hra');
-                  registerNewDraft(id);
-                  onChange({
-                    ...data,
-                    hra_enabled: true,
-                    hra_rows: [{ id, bd_no: '', rank: '', name: '', trade: '', wef: '' }, ...data.hra_rows],
-                  });
+                  setHraDraft({ id: makeRowId('hra'), bd_no: '', rank: '', name: '', trade: '', wef: '' });
+                  setHraError(null);
+                  setShowAddHraModal(true);
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
               >
@@ -2517,6 +2806,195 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           </div>
           );
         })()}
+        {showAddTjraModal && tjraDraft && (
+          <AddModal
+            title="Add TJRA / LRA Row"
+            subtitle="Fill all info, then Submit — the row is added only on Submit. (TJRA / LRA / Total: fill TJRA and LRA, Total is auto-calculated.)"
+            error={tjraError}
+            onClose={() => { setShowAddTjraModal(false); setTjraDraft(null); setTjraError(null); }}
+            onSubmit={() => {
+              const sum = parseDayInt(tjraDraft.tjra) + parseDayInt(tjraDraft.lra);
+              const row: PorTjraRow = {
+                ...tjraDraft,
+                total: tjraDraft.total.trim() || (sum > 0 ? formatPorDay(sum, false) : ''),
+              };
+              if (!isTjraRowComplete(row)) {
+                setTjraError('All fields must be filled: BD/No, Rank, Name, Trade, TJRA or LRA, Total and Places.');
+                return;
+              }
+              upsertRowAirmanIfEdited(row, row.id || 'add-tjra');
+              registerNewDraft(row.id || 'add-tjra');
+              onChange({ ...data, tjra_enabled: true, tjra_rows: [row, ...data.tjra_rows] });
+              setShowAddTjraModal(false); setTjraDraft(null); setTjraError(null);
+            }}
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+                <input value={tjraDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setTjraDraft(applyBdChangeForStandardRow(tjraDraft, e.target.value, tjraDraft.id || 'add-tjra'))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+                <OptionSelect value={tjraDraft.rank} options={rankOptions} placeholder="Rank" ariaLabel="Add TJRA Rank" onChange={(val) => { markRowEdited(tjraDraft.id || 'add-tjra'); setTjraDraft({ ...tjraDraft, rank: val }); }} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+              <input value={tjraDraft.name} placeholder="Name" onChange={(e) => { markRowEdited(tjraDraft.id || 'add-tjra'); setTjraDraft({ ...tjraDraft, name: e.target.value }); }} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+              <OptionSelect value={tjraDraft.trade} options={tradeOptions} placeholder="Trade" ariaLabel="Add TJRA Trade" onChange={(val) => { markRowEdited(tjraDraft.id || 'add-tjra'); setTjraDraft({ ...tjraDraft, trade: val }); }} />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">TJRA *</label>
+                <input value={tjraDraft.tjra} placeholder="02" onChange={(e) => setTjraDraft({ ...tjraDraft, tjra: e.target.value })} className={`${inputCls} text-center tabular-nums`} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">LRA *</label>
+                <input value={tjraDraft.lra} placeholder="13" onChange={(e) => setTjraDraft({ ...tjraDraft, lra: e.target.value })} className={`${inputCls} text-center tabular-nums`} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Total</label>
+                <input value={tjraDraft.total} placeholder="Auto" onChange={(e) => setTjraDraft({ ...tjraDraft, total: e.target.value })} className={`${inputCls} text-center tabular-nums`} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Places *</label>
+              <input value={tjraDraft.places} placeholder="Places" onChange={(e) => setTjraDraft({ ...tjraDraft, places: e.target.value })} className={inputCls} />
+            </div>
+          </AddModal>
+        )}
+        {showAddMlrAuthModal && mlrAuthDraft && (
+          <AddModal
+            title="Add MLR Auth Row"
+            subtitle="Fill all info, then Submit — the row is added only on Submit."
+            error={mlrAuthError}
+            onClose={() => { setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null); }}
+            onSubmit={() => {
+              if (!isMlrAuthRowComplete(mlrAuthDraft)) {
+                setMlrAuthError('All fields must be filled: BD/No, Rank, Name, Trade and Wef.');
+                return;
+              }
+              upsertRowAirmanIfEdited(mlrAuthDraft, mlrAuthDraft.id || 'add-mlra');
+              registerNewDraft(mlrAuthDraft.id || 'add-mlra');
+              onChange({ ...data, mlr_auth_enabled: true, mlr_auth_rows: [mlrAuthDraft, ...data.mlr_auth_rows] });
+              setShowAddMlrAuthModal(false); setMlrAuthDraft(null); setMlrAuthError(null);
+            }}
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+                <input value={mlrAuthDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setMlrAuthDraft(applyBdChangeForStandardRow(mlrAuthDraft, e.target.value, mlrAuthDraft.id || 'add-mlra'))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+                <OptionSelect value={mlrAuthDraft.rank} options={rankOptions} placeholder="Rank" ariaLabel="Add MLR Auth Rank" onChange={(val) => { markRowEdited(mlrAuthDraft.id || 'add-mlra'); setMlrAuthDraft({ ...mlrAuthDraft, rank: val }); }} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+              <input value={mlrAuthDraft.name} placeholder="Name" onChange={(e) => { markRowEdited(mlrAuthDraft.id || 'add-mlra'); setMlrAuthDraft({ ...mlrAuthDraft, name: e.target.value }); }} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+              <OptionSelect value={mlrAuthDraft.trade} options={tradeOptions} placeholder="Trade" ariaLabel="Add MLR Auth Trade" onChange={(val) => { markRowEdited(mlrAuthDraft.id || 'add-mlra'); setMlrAuthDraft({ ...mlrAuthDraft, trade: val }); }} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Wef (Dt) *</label>
+              <DatePickerField value={mlrAuthDraft.wef} dateFormat="DD.MM.YY" compact placeholder="DD.MM.YY" ariaLabel="Add MLR Auth Wef Date" onChange={(formatted) => setMlrAuthDraft({ ...mlrAuthDraft, wef: formatted })} />
+            </div>
+          </AddModal>
+        )}
+        {showAddRecModal && recDraft && (
+          <AddModal
+            title="Add Recreation Allowance Row"
+            subtitle="Fill all info, then Submit — the row is added only on Submit."
+            error={recError}
+            onClose={() => { setShowAddRecModal(false); setRecDraft(null); setRecError(null); }}
+            onSubmit={() => {
+              if (!isRecRowComplete(recDraft)) {
+                setRecError('All fields must be filled: BD/No, Rank, Name, Trade, Last From and Last To.');
+                return;
+              }
+              upsertRowAirmanIfEdited(recDraft, recDraft.id || 'add-rec');
+              registerNewDraft(recDraft.id || 'add-rec');
+              onChange({ ...data, rec_allce_enabled: true, rec_allce_rows: [recDraft, ...data.rec_allce_rows] });
+              setShowAddRecModal(false); setRecDraft(null); setRecError(null);
+            }}
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+                <input value={recDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setRecDraft(applyBdChangeForStandardRow(recDraft, e.target.value, recDraft.id || 'add-rec'))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+                <OptionSelect value={recDraft.rank} options={rankOptions} placeholder="Rank" ariaLabel="Add Rec Rank" onChange={(val) => { markRowEdited(recDraft.id || 'add-rec'); setRecDraft({ ...recDraft, rank: val }); }} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+              <input value={recDraft.name} placeholder="Name" onChange={(e) => { markRowEdited(recDraft.id || 'add-rec'); setRecDraft({ ...recDraft, name: e.target.value }); }} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+              <OptionSelect value={recDraft.trade} options={tradeOptions} placeholder="Trade" ariaLabel="Add Rec Trade" onChange={(val) => { markRowEdited(recDraft.id || 'add-rec'); setRecDraft({ ...recDraft, trade: val }); }} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Last From (Dt) *</label>
+                <DatePickerField value={recDraft.last_from} dateFormat="DD.MM.YY" compact placeholder="DD.MM.YY" ariaLabel="Add Rec Last From Date" onChange={(formatted) => setRecDraft({ ...recDraft, last_from: formatted })} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Last To (Dt) *</label>
+                <DatePickerField value={recDraft.last_to} dateFormat="DD.MM.YY" compact placeholder="DD.MM.YY" ariaLabel="Add Rec Last To Date" onChange={(formatted) => setRecDraft({ ...recDraft, last_to: formatted })} />
+              </div>
+            </div>
+          </AddModal>
+        )}
+        {showAddHraModal && hraDraft && (
+          <AddModal
+            title="Add HRA Marriage Row"
+            subtitle="Fill all info, then Submit — the row is added only on Submit."
+            error={hraError}
+            onClose={() => { setShowAddHraModal(false); setHraDraft(null); setHraError(null); }}
+            onSubmit={() => {
+              if (!isHraRowComplete(hraDraft)) {
+                setHraError('All fields must be filled: BD/No, Rank, Name, Trade and Wef.');
+                return;
+              }
+              upsertRowAirmanIfEdited(hraDraft, hraDraft.id || 'add-hra');
+              registerNewDraft(hraDraft.id || 'add-hra');
+              onChange({ ...data, hra_enabled: true, hra_rows: [hraDraft, ...data.hra_rows] });
+              setShowAddHraModal(false); setHraDraft(null); setHraError(null);
+            }}
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+                <input value={hraDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setHraDraft(applyBdChangeForStandardRow(hraDraft, e.target.value, hraDraft.id || 'add-hra'))} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+                <OptionSelect value={hraDraft.rank} options={rankOptions} placeholder="Rank" ariaLabel="Add HRA Rank" onChange={(val) => { markRowEdited(hraDraft.id || 'add-hra'); setHraDraft({ ...hraDraft, rank: val }); }} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+              <input value={hraDraft.name} placeholder="Name" onChange={(e) => { markRowEdited(hraDraft.id || 'add-hra'); setHraDraft({ ...hraDraft, name: e.target.value }); }} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade *</label>
+              <OptionSelect value={hraDraft.trade} options={tradeOptions} placeholder="Trade" ariaLabel="Add HRA Trade" onChange={(val) => { markRowEdited(hraDraft.id || 'add-hra'); setHraDraft({ ...hraDraft, trade: val }); }} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Wef (Dt) *</label>
+              <DatePickerField value={hraDraft.wef} dateFormat="DD.MM.YY" compact placeholder="DD.MM.YY" ariaLabel="Add HRA Wef Date" onChange={(formatted) => setHraDraft({ ...hraDraft, wef: formatted })} />
+            </div>
+          </AddModal>
+        )}
       </div>
     );
   }
@@ -2564,43 +3042,6 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
 
   const updateEntries = (nextList: PorOccurrenceEntry[]) => {
     onChange({ ...data, [activeOcc.key]: nextList });
-  };
-
-  const handleAddMarriageEntry = () => {
-    const id = makeMarriageId();
-    const newMarriage: PorOccurrenceEntry = {
-      id,
-      bd_no: '',
-      rank: '',
-      name: '',
-      trade_gp: '',
-      wife_name: '',
-      wife_father: '',
-      wife_mother: '',
-      wife_vill: '',
-      wife_po: '',
-      wife_ps: '',
-      wife_dist: '',
-      marriage_date: '',
-      marriage_rites: 'Islamic rites',
-      marriage_auth: 'Nikahnama and AOC',
-      occurrence: '',
-    };
-    const newHraRow: PorHraRow = {
-      marriageId: id,
-      bd_no: '',
-      rank: '',
-      name: '',
-      trade: '',
-      wef: '',
-    };
-    registerNewDraft(id);
-    onChange({
-      ...data,
-      marriage_entries: [newMarriage, ...data.marriage_entries],
-      hra_enabled: true,
-      hra_rows: [newHraRow, ...data.hra_rows],
-    });
   };
 
   const updateMarriageEntry = (
@@ -2751,16 +3192,38 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (occTab === 'marriage') {
-              handleAddMarriageEntry();
-            } else {
-              const id = makeRowId(occTab);
-              registerNewDraft(id);
-              updateEntries([
-                { id, bd_no: '', rank: '', name: '', trade_gp: '', occurrence: '' },
-                ...activeEntries,
-              ]);
-            }
+            setAddOccTab(occTab);
+            setOccDraft(
+              occTab === 'marriage'
+                ? {
+                    id: makeMarriageId(),
+                    bd_no: '',
+                    rank: '',
+                    name: '',
+                    trade_gp: '',
+                    wife_name: '',
+                    wife_father: '',
+                    wife_mother: '',
+                    wife_vill: '',
+                    wife_po: '',
+                    wife_ps: '',
+                    wife_dist: '',
+                    marriage_date: '',
+                    marriage_rites: 'Islamic rites',
+                    marriage_auth: 'Nikahnama and AOC',
+                    occurrence: '',
+                  }
+                : {
+                    id: makeRowId(occTab),
+                    bd_no: '',
+                    rank: '',
+                    name: '',
+                    trade_gp: '',
+                    occurrence: '',
+                  },
+            );
+            setOccError(null);
+            setShowAddOccModal(true);
           }}
           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md hover:bg-emerald-500/20"
         >
@@ -3037,6 +3500,135 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             );
           })}
         </div>
+      )}
+      {showAddOccModal && occDraft && (
+        <AddModal
+          title={`Add ${occConfig[addOccTab].label} Entry`}
+          subtitle={
+            addOccTab === 'marriage'
+              ? "Fill all info, then Submit — the entry is added only on Submit. HRA Marriage is auto-synced from it."
+              : 'Fill all info, then Submit — the entry is added only on Submit.'
+          }
+          error={occError}
+          submitLabel="Submit — Add Entry"
+          onClose={() => { setShowAddOccModal(false); setOccDraft(null); setOccError(null); }}
+          onSubmit={() => {
+            const isMarriage = addOccTab === 'marriage';
+            if (!isOccEntryComplete(occDraft, isMarriage)) {
+              setOccError(
+                isMarriage
+                  ? 'All fields must be filled: BD/No, Rank, Name, Trade & Gp, and the marriage particulars (wife, parents, address, date).'
+                  : 'All fields must be filled: BD/No, Rank, Name, Trade & Gp, and the occurrence details.',
+              );
+              return;
+            }
+            const cfg = occConfig[addOccTab];
+            const id = occDraft.id || makeRowId(addOccTab);
+            if (isMarriage) {
+              const entry: PorOccurrenceEntry = {
+                ...occDraft,
+                id,
+                occurrence: buildMarriageOccurrenceText(occDraft) || occDraft.occurrence,
+              };
+              const newHraRow: PorHraRow = {
+                marriageId: id,
+                bd_no: entry.bd_no,
+                rank: entry.rank,
+                name: entry.name,
+                trade: stripTradeGroup(entry.trade_gp),
+                wef: formatMarriageDateAsWef(entry.marriage_date ?? ''),
+              };
+              upsertRowAirmanIfEdited(
+                { bd_no: entry.bd_no, rank: entry.rank, name: entry.name, trade_gp: entry.trade_gp },
+                id,
+              );
+              registerNewDraft(id);
+              onChange({
+                ...data,
+                marriage_entries: [entry, ...data.marriage_entries],
+                hra_enabled: true,
+                hra_rows: [newHraRow, ...data.hra_rows],
+              });
+            } else {
+              const entry: PorOccurrenceEntry = { ...occDraft, id };
+              upsertRowAirmanIfEdited(
+                { bd_no: entry.bd_no, rank: entry.rank, name: entry.name, trade_gp: entry.trade_gp },
+                id,
+              );
+              registerNewDraft(id);
+              onChange({ ...data, [cfg.key]: [entry, ...data[cfg.key]] });
+            }
+            setShowAddOccModal(false); setOccDraft(null); setOccError(null);
+          }}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">BD/No *</label>
+              <input value={occDraft.bd_no} list={bdDatalistId} placeholder="BD/No" autoFocus onChange={(e) => setOccDraft(applyBdChangeForOccRow(occDraft, e.target.value, occDraft.id || 'add-occ'))} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Rank *</label>
+              <OptionSelect value={occDraft.rank} options={rankOptions} placeholder="Select..." ariaLabel="Add Occurrence Rank" onChange={(val) => { markRowEdited(occDraft.id || 'add-occ'); setOccDraft({ ...occDraft, rank: val }); }} />
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-300 mb-1">Name *</label>
+            <input value={occDraft.name} placeholder="Name" onChange={(e) => { markRowEdited(occDraft.id || 'add-occ'); setOccDraft({ ...occDraft, name: e.target.value }); }} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-300 mb-1">Trade &amp; Gp *</label>
+            <OptionSelect value={occDraft.trade_gp} options={occTradeGpOptions} placeholder="Select..." ariaLabel="Add Occurrence Trade" onChange={(val) => { markRowEdited(occDraft.id || 'add-occ'); setOccDraft({ ...occDraft, trade_gp: val }); }} />
+          </div>
+          {addOccTab === 'marriage' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Wife Name *</label>
+                <input value={occDraft.wife_name ?? ''} placeholder="WIFE NAME" onChange={(e) => setOccDraft({ ...occDraft, wife_name: e.target.value })} className={`${inputCls} uppercase`} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Father Name *</label>
+                <input value={occDraft.wife_father ?? ''} placeholder="Father Name" onChange={(e) => setOccDraft({ ...occDraft, wife_father: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Mother Name *</label>
+                <input value={occDraft.wife_mother ?? ''} placeholder="Mother Name" onChange={(e) => setOccDraft({ ...occDraft, wife_mother: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Village *</label>
+                <input value={occDraft.wife_vill ?? ''} placeholder="Village" onChange={(e) => setOccDraft({ ...occDraft, wife_vill: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Post Office (PO) *</label>
+                <input value={occDraft.wife_po ?? ''} placeholder="Post Office" onChange={(e) => setOccDraft({ ...occDraft, wife_po: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Police Station (PS) *</label>
+                <input value={occDraft.wife_ps ?? ''} placeholder="Police Station" onChange={(e) => setOccDraft({ ...occDraft, wife_ps: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">District *</label>
+                <input value={occDraft.wife_dist ?? ''} placeholder="District" onChange={(e) => setOccDraft({ ...occDraft, wife_dist: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Marriage Date *</label>
+                <DatePickerField value={occDraft.marriage_date ?? ''} dateFormat="DD Mon YY" compact placeholder="21 Oct 26" ariaLabel="Add Marriage Date" onChange={(formatted) => setOccDraft({ ...occDraft, marriage_date: formatted })} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Rites</label>
+                <input value={occDraft.marriage_rites ?? ''} placeholder="Islamic rites" onChange={(e) => setOccDraft({ ...occDraft, marriage_rites: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-300 mb-1">Marriage Auth</label>
+                <input value={occDraft.marriage_auth ?? ''} placeholder="Nikahnama and AOC" onChange={(e) => setOccDraft({ ...occDraft, marriage_auth: e.target.value })} className={inputCls} />
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[11px] font-medium text-slate-300 mb-1">Nature of Occurrence, Dt of Eff &amp; Auth *</label>
+              <textarea rows={addOccTab === 'punishment' ? 3 : 2} value={occDraft.occurrence} placeholder={occConfig[addOccTab].placeholder} onChange={(e) => setOccDraft({ ...occDraft, occurrence: e.target.value })} className={inputCls} />
+            </div>
+          )}
+        </AddModal>
       )}
     </div>
   );
