@@ -92,35 +92,43 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   const portalRootRef = useRef<HTMLDivElement | null>(null);
 
   // Keyboard safety net for EVERY field in this portal (login + signup
-  // wizard): when the on-screen keyboard opens without resizing the
-  // WebView window, add bottom padding equal to the keyboard height so
-  // the focused field can always be scrolled above the keyboard, and keep
-  // it centered in the visible area while the keyboard settles.
+  // wizard): while any field is focused, give the scroll container a big
+  // bottom padding (about a keyboard's height) so even the last field can
+  // be scrolled up above the keyboard, then scroll the focused field to
+  // the centre of the screen. This does not depend on the WebView
+  // resizing for the keyboard, so it also works when it does not.
   useEffect(() => {
     const root = portalRootRef.current;
-    const vv = window.visualViewport;
-    if (!root || !vv) return;
-    const update = () => {
-      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      root.style.paddingBottom = kb > 60 ? `${kb + 16}px` : '';
-      if (kb > 60) {
-        const active = document.activeElement as HTMLElement | null;
-        if (
-          active &&
-          root.contains(active) &&
-          (active.tagName === 'INPUT' ||
-            active.tagName === 'SELECT' ||
-            active.tagName === 'TEXTAREA')
-        ) {
-          active.scrollIntoView({ block: 'center' });
-        }
+    if (!root) return;
+    let clearTimer: number | undefined;
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (
+        !t ||
+        (t.tagName !== 'INPUT' && t.tagName !== 'SELECT' && t.tagName !== 'TEXTAREA')
+      ) {
+        return;
       }
+      if (clearTimer) window.clearTimeout(clearTimer);
+      root.style.paddingBottom = '48vh';
+      window.setTimeout(() => {
+        t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 380);
+      window.setTimeout(() => {
+        t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 780);
     };
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
+    const onFocusOut = () => {
+      if (clearTimer) window.clearTimeout(clearTimer);
+      clearTimer = window.setTimeout(() => {
+        root.style.paddingBottom = '';
+      }, 250);
+    };
+    root.addEventListener('focusin', onFocusIn);
+    root.addEventListener('focusout', onFocusOut);
     return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
+      root.removeEventListener('focusin', onFocusIn);
+      root.removeEventListener('focusout', onFocusOut);
     };
   }, []);
   const loginCompletedRef = useRef(false);
