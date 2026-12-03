@@ -632,12 +632,17 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               <input
                 ref={pinInputRef}
                 id="portal-pin"
-                type={showPin ? 'text' : 'password'}
+                type="text"
                 inputMode="numeric"
-                autoComplete="current-password"
+                autoComplete="off"
                 required
                 value={pin}
-                style={TIMES_FONT}
+                style={
+                  {
+                    ...TIMES_FONT,
+                    WebkitTextSecurity: showPin ? 'none' : 'disc',
+                  } as React.CSSProperties
+                }
                 onFocus={(e) => {
                   setPinFocused(true);
                   scrollFieldIntoView(e.currentTarget);
@@ -942,12 +947,18 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                   <div className="relative">
                     <input
                       id="su-pin"
-                      type={showSuPin ? 'text' : 'password'}
+                      type="text"
                       inputMode="numeric"
+                      autoComplete="off"
                       required
                       placeholder="Enter your Login PIN"
                       value={suPin}
-                      style={TIMES_FONT}
+                      style={
+                        {
+                          ...TIMES_FONT,
+                          WebkitTextSecurity: showSuPin ? 'none' : 'disc',
+                        } as React.CSSProperties
+                      }
                       onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
                       onChange={(e) => {
                         setSuPin(e.target.value);
@@ -976,12 +987,18 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                   </label>
                   <input
                     id="su-confirm-pin"
-                    type={showSuPin ? 'text' : 'password'}
+                    type="text"
                     inputMode="numeric"
+                    autoComplete="off"
                     required
                     placeholder="Re-enter Login PIN"
                     value={suConfirmPin}
-                    style={TIMES_FONT}
+                    style={
+                      {
+                        ...TIMES_FONT,
+                        WebkitTextSecurity: showSuPin ? 'none' : 'disc',
+                      } as React.CSSProperties
+                    }
                     onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
                     onChange={(e) => {
                       setSuConfirmPin(e.target.value);
