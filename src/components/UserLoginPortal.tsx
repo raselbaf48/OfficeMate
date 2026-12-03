@@ -9,6 +9,7 @@ import {
   EyeOff,
   Loader2,
   LogIn,
+  Monitor,
   Shield,
   Smartphone,
   UserPlus,
@@ -61,6 +62,65 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   onRequestMasterControl,
 }) => {
   const [mode, setMode] = useState<'login' | 'signup' | 'submitted'>('login');
+
+  // Smart app-download block: Android visitors get the APK button, desktop
+  // visitors get the PC (PWA install) button, iPhone visitors get the
+  // Add-to-Home-Screen hint. Hidden inside the native app / installed PWA.
+  const [installPromptReady, setInstallPromptReady] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      !!(window as unknown as Record<string, unknown>).__omDeferredInstallPrompt,
+  );
+  const [appInstalled, setAppInstalled] = useState(false);
+  const [downloadHint, setDownloadHint] = useState('');
+  useEffect(() => {
+    const onReady = () => setInstallPromptReady(true);
+    const onInstalled = () => {
+      setAppInstalled(true);
+      setInstallPromptReady(false);
+    };
+    window.addEventListener('om-install-prompt-ready', onReady);
+    window.addEventListener('om-app-installed', onInstalled);
+    return () => {
+      window.removeEventListener('om-install-prompt-ready', onReady);
+      window.removeEventListener('om-app-installed', onInstalled);
+    };
+  }, []);
+  const downloadPlatform = useMemo<'android' | 'ios' | 'desktop'>(() => {
+    if (typeof navigator === 'undefined') return 'desktop';
+    const ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'android';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+    return 'desktop';
+  }, []);
+  const isStandalonePwa =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as unknown as Record<string, unknown>).standalone === true);
+  const handlePcInstallClick = useCallback(async () => {
+    const deferred = (
+      window as unknown as Record<string, unknown>
+    ).__omDeferredInstallPrompt as
+      | { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+      | null;
+    if (deferred) {
+      try {
+        await deferred.prompt();
+        const choice = await deferred.userChoice;
+        if (choice.outcome === 'accepted') {
+          (window as unknown as Record<string, unknown>).__omDeferredInstallPrompt =
+            null;
+          setInstallPromptReady(false);
+        }
+      } catch {
+        // fall through to the manual hint
+      }
+      return;
+    }
+    setDownloadHint(
+      'In Chrome or Edge, click the install icon in the address bar — or open the browser menu and choose "Install OfficeMate".',
+    );
+  }, []);
 
   // Login state
   const [recentIds, setRecentIds] = useState<RecentLoginEntry[]>(() => getRecentLoginIds());
@@ -1222,24 +1282,59 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
           </div>
         ) : null}
 
-        {/* Android app download — shown on the web only, hidden inside the app itself */}
-        {typeof window !== 'undefined' && !('Capacitor' in window) ? (
+        {/* Smart app download: the button matches the visitor's device —
+            Android gets the APK, desktop gets the PC app install, iPhone
+            gets the Home Screen hint. Hidden inside the app itself. */}
+        {typeof window !== 'undefined' &&
+        !('Capacitor' in window) &&
+        !isStandalonePwa &&
+        !appInstalled ? (
           <div className="mt-7 pt-5 border-t border-slate-800/80">
-            <a
-              href="/OfficeMate.apk"
-              download
-              className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
-            >
-              <Smartphone className="w-4 h-4" />
-              <span>Download Android App</span>
-              <Download className="w-4 h-4" />
-            </a>
+            {downloadPlatform === 'android' ? (
+              <a
+                href="/OfficeMate.apk"
+                download
+                className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>Download Android App</span>
+                <Download className="w-4 h-4" />
+              </a>
+            ) : downloadPlatform === 'ios' ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setDownloadHint(
+                    'In Safari, tap the Share button, then "Add to Home Screen" — OfficeMate will appear on your phone like an app.',
+                  )
+                }
+                className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>Get the iPhone App</span>
+                <Download className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handlePcInstallClick}
+                className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Monitor className="w-4 h-4" />
+                <span>Download PC App</span>
+                <Download className="w-4 h-4" />
+              </button>
+            )}
             <p
               className="mt-2 text-center text-[11px] text-slate-500"
               style={TIMES_FONT}
             >
-              Get OfficeMate on your phone — same account, your own private
-              workspace.
+              {downloadHint ||
+                (downloadPlatform === 'desktop'
+                  ? installPromptReady
+                    ? 'Install OfficeMate on this computer — same account, your own private workspace.'
+                    : 'Get OfficeMate on this computer — same account, your own private workspace.'
+                  : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
           </div>
         ) : null}

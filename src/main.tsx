@@ -4,6 +4,19 @@ import App from './App.tsx';
 import {ErrorBoundary} from './components/ErrorBoundary.tsx';
 import './index.css';
 
+// Capture the browser's PWA install prompt as early as possible: the event
+// fires once, and the login portal's "Download PC App" button uses it later.
+(window as unknown as Record<string, unknown>).__omDeferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  (window as unknown as Record<string, unknown>).__omDeferredInstallPrompt = event;
+  window.dispatchEvent(new Event('om-install-prompt-ready'));
+});
+window.addEventListener('appinstalled', () => {
+  (window as unknown as Record<string, unknown>).__omDeferredInstallPrompt = null;
+  window.dispatchEvent(new Event('om-app-installed'));
+});
+
 // Update notification: when a new version is deployed, the new service
 // worker installs and waits. We show an in-app banner; the user taps
 // "Update Now" to activate it and reload onto the latest build (or
