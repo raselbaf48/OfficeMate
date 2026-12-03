@@ -118,7 +118,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
       return;
     }
     setDownloadHint(
-      'In Chrome or Edge, click the install icon in the address bar — or open the browser menu and choose "Install OfficeMate".',
+      'The app is already installed on this computer — click "Open in app" at the top of the browser to open it. On a new computer, this button shows the install popup directly.',
     );
   }, []);
 
@@ -1315,15 +1315,24 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 <Download className="w-4 h-4" />
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={handlePcInstallClick}
-                className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Monitor className="w-4 h-4" />
-                <span>Download PC App</span>
-                <Download className="w-4 h-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handlePcInstallClick}
+                  className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Monitor className="w-4 h-4" />
+                  <span>Download PC App</span>
+                  <Download className="w-4 h-4" />
+                </button>
+                <a
+                  href="https://drive.usercontent.google.com/download?id=1IJ6EZoqCgCKQQ_VGv26FtYOKwVdDsDWf&export=download&confirm=t"
+                  className="mt-2 block text-center text-[11px] text-slate-400 hover:text-emerald-300 underline underline-offset-2 transition-colors"
+                  style={TIMES_FONT}
+                >
+                  Prefer a program file? Download the Windows .exe (105 MB)
+                </a>
+              </>
             )}
             <p
               className="mt-2 text-center text-[11px] text-slate-500"
