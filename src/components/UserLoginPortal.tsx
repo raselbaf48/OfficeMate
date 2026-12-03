@@ -64,25 +64,14 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   const [mode, setMode] = useState<'login' | 'signup' | 'submitted'>('login');
 
   // Smart app-download block: Android visitors get the APK button, desktop
-  // visitors get the PC (PWA install) button, iPhone visitors get the
+  // visitors get the real Windows .exe program, iPhone visitors get the
   // Add-to-Home-Screen hint. Hidden inside the native app / installed PWA.
-  const [installPromptReady, setInstallPromptReady] = useState<boolean>(
-    () =>
-      typeof window !== 'undefined' &&
-      !!(window as unknown as Record<string, unknown>).__omDeferredInstallPrompt,
-  );
   const [appInstalled, setAppInstalled] = useState(false);
   const [downloadHint, setDownloadHint] = useState('');
   useEffect(() => {
-    const onReady = () => setInstallPromptReady(true);
-    const onInstalled = () => {
-      setAppInstalled(true);
-      setInstallPromptReady(false);
-    };
-    window.addEventListener('om-install-prompt-ready', onReady);
+    const onInstalled = () => setAppInstalled(true);
     window.addEventListener('om-app-installed', onInstalled);
     return () => {
-      window.removeEventListener('om-install-prompt-ready', onReady);
       window.removeEventListener('om-app-installed', onInstalled);
     };
   }, []);
@@ -97,30 +86,6 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(display-mode: standalone)').matches ||
       (navigator as unknown as Record<string, unknown>).standalone === true);
-  const handlePcInstallClick = useCallback(async () => {
-    const deferred = (
-      window as unknown as Record<string, unknown>
-    ).__omDeferredInstallPrompt as
-      | { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
-      | null;
-    if (deferred) {
-      try {
-        await deferred.prompt();
-        const choice = await deferred.userChoice;
-        if (choice.outcome === 'accepted') {
-          (window as unknown as Record<string, unknown>).__omDeferredInstallPrompt =
-            null;
-          setInstallPromptReady(false);
-        }
-      } catch {
-        // fall through to the manual hint
-      }
-      return;
-    }
-    setDownloadHint(
-      'The app is already installed on this computer — click "Open in app" at the top of the browser to open it. On a new computer, this button shows the install popup directly.',
-    );
-  }, []);
 
   // Login state
   const [recentIds, setRecentIds] = useState<RecentLoginEntry[]>(() => getRecentLoginIds());
@@ -1315,24 +1280,14 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 <Download className="w-4 h-4" />
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handlePcInstallClick}
-                  className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Monitor className="w-4 h-4" />
-                  <span>Download PC App</span>
-                  <Download className="w-4 h-4" />
-                </button>
-                <a
-                  href="https://drive.usercontent.google.com/download?id=1IJ6EZoqCgCKQQ_VGv26FtYOKwVdDsDWf&export=download&confirm=t"
-                  className="mt-2 block text-center text-[11px] text-slate-400 hover:text-emerald-300 underline underline-offset-2 transition-colors"
-                  style={TIMES_FONT}
-                >
-                  Prefer a program file? Download the Windows .exe (105 MB)
-                </a>
-              </>
+              <a
+                href="https://drive.usercontent.google.com/download?id=1IJ6EZoqCgCKQQ_VGv26FtYOKwVdDsDWf&export=download&confirm=t"
+                className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
+              >
+                <Monitor className="w-4 h-4" />
+                <span>Download PC App</span>
+                <Download className="w-4 h-4" />
+              </a>
             )}
             <p
               className="mt-2 text-center text-[11px] text-slate-500"
@@ -1340,9 +1295,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             >
               {downloadHint ||
                 (downloadPlatform === 'desktop'
-                  ? installPromptReady
-                    ? 'Install OfficeMate on this computer — same account, your own private workspace.'
-                    : 'Get OfficeMate on this computer — same account, your own private workspace.'
+                  ? 'Get the OfficeMate program (Windows .exe, 105 MB) for this computer — same account, your own private workspace.'
                   : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
           </div>
