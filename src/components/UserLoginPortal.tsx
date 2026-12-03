@@ -412,6 +412,15 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
 
   const isIdFloating = idFocused || userId.length > 0;
   const isPinFloating = pinFocused || pin.length > 0;
+  // When the on-screen keyboard opens it can cover the focused field (the
+  // portal root used to be overflow-hidden, so nothing could scroll). After
+  // the keyboard settles, scroll the field to the middle of the visible area.
+  const scrollFieldIntoView = (el: HTMLElement | null) => {
+    if (!el) return;
+    window.setTimeout(() => {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 350);
+  };
   const isMasterIdMatch =
     userId.trim().length > 0 &&
     userId.trim().toLowerCase() === getEffectiveMasterUserId(settings).toLowerCase();
@@ -419,7 +428,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
 
   return (
     <div
-      className="om-auth-portal min-h-screen flex items-center justify-center p-4 sm:p-6 relative overflow-hidden"
+      className="om-auth-portal min-h-dvh flex p-4 sm:p-6 relative overflow-y-auto overflow-x-hidden"
       style={{
         backgroundColor: '#060D12',
         backgroundImage:
@@ -430,7 +439,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         variants={modalPanelVariants}
         initial="initial"
         animate="animate"
-        className={`w-full ${mode === 'signup' ? 'max-w-[440px]' : 'max-w-[400px]'} bg-[#101827]/95 border border-slate-800/90 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.06)] px-6 py-8 sm:px-8 sm:py-9 transition-all`}
+        className={`m-auto w-full ${mode === 'signup' ? 'max-w-[440px]' : 'max-w-[400px]'} bg-[#101827]/95 border border-slate-800/90 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.06)] px-6 py-8 sm:px-8 sm:py-9 transition-all`}
       >
         {/* Top App Logo & Portal Header */}
         <div className="flex flex-col items-center text-center">
@@ -501,8 +510,9 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 onClick={() => {
                   if (recentIds.length > 0) setRecentOpen(true);
                 }}
-                onFocus={() => {
+                onFocus={(e) => {
                   setIdFocused(true);
+                  scrollFieldIntoView(e.currentTarget);
                   if (recentIds.length > 0) setRecentOpen(true);
                 }}
                 onBlur={() => setIdFocused(false)}
@@ -628,7 +638,10 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 required
                 value={pin}
                 style={TIMES_FONT}
-                onFocus={() => setPinFocused(true)}
+                onFocus={(e) => {
+                  setPinFocused(true);
+                  scrollFieldIntoView(e.currentTarget);
+                }}
                 onBlur={() => setPinFocused(false)}
                 onChange={(e) => {
                   setPin(e.target.value);
@@ -935,6 +948,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                       placeholder="Enter your Login PIN"
                       value={suPin}
                       style={TIMES_FONT}
+                      onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
                       onChange={(e) => {
                         setSuPin(e.target.value);
                         if (signupError) setSignupError('');
@@ -968,6 +982,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                     placeholder="Re-enter Login PIN"
                     value={suConfirmPin}
                     style={TIMES_FONT}
+                    onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
                     onChange={(e) => {
                       setSuConfirmPin(e.target.value);
                       if (signupError) setSignupError('');
