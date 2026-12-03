@@ -11,7 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -53,7 +53,9 @@ export default defineConfig(() => {
         },
         workbox: {
           cleanupOutdatedCaches: true,
-          skipWaiting: true,
+          // Prompt mode: the new SW waits until the user taps
+          // "Update Now" on the in-app update banner (see main.tsx).
+          skipWaiting: false,
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

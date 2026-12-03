@@ -89,6 +89,40 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
 
   const userIdContainerRef = useRef<HTMLDivElement | null>(null);
   const pinInputRef = useRef<HTMLInputElement | null>(null);
+  const portalRootRef = useRef<HTMLDivElement | null>(null);
+
+  // Keyboard safety net for EVERY field in this portal (login + signup
+  // wizard): when the on-screen keyboard opens without resizing the
+  // WebView window, add bottom padding equal to the keyboard height so
+  // the focused field can always be scrolled above the keyboard, and keep
+  // it centered in the visible area while the keyboard settles.
+  useEffect(() => {
+    const root = portalRootRef.current;
+    const vv = window.visualViewport;
+    if (!root || !vv) return;
+    const update = () => {
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      root.style.paddingBottom = kb > 60 ? `${kb + 16}px` : '';
+      if (kb > 60) {
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          active &&
+          root.contains(active) &&
+          (active.tagName === 'INPUT' ||
+            active.tagName === 'SELECT' ||
+            active.tagName === 'TEXTAREA')
+        ) {
+          active.scrollIntoView({ block: 'center' });
+        }
+      }
+    };
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
   const loginCompletedRef = useRef(false);
   const latestValuesRef = useRef({ userId, pin });
   latestValuesRef.current = { userId, pin };
@@ -428,6 +462,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
 
   return (
     <div
+      ref={portalRootRef}
       className="om-auth-portal min-h-dvh flex p-4 sm:p-6 relative overflow-y-auto overflow-x-hidden"
       style={{
         backgroundColor: '#060D12',

@@ -163,6 +163,25 @@ export default function App() {
     };
   }, [exportMenuOpen]);
 
+  // Keyboard safety net for the whole app: whenever any field gains
+  // focus, scroll it to the middle of the visible area once the
+  // on-screen keyboard has settled, so it is never hidden behind it.
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
+      ) {
+        window.setTimeout(() => {
+          t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }, 350);
+      }
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, []);
+
   // Confirm delete dialog
   const [confirmDelete, setConfirmDelete] = useState<{
     title: string;
