@@ -4,11 +4,13 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   EyeOff,
   Loader2,
   LogIn,
   Shield,
+  Smartphone,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -1217,6 +1219,27 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               <LogIn className="w-4 h-4" />
               <span>BACK TO LOGIN</span>
             </button>
+          </div>
+        ) : null}
+
+        {/* Android app download — shown on the web only, hidden inside the app itself */}
+        {typeof window !== 'undefined' && !('Capacitor' in window) ? (
+          <div className="mt-7 pt-5 border-t border-slate-800/80">
+            <a
+              href="https://drive.usercontent.google.com/download?id=16tDHr-suW4WiIwmuTXtKjCVul_2Z1N_1&export=download&confirm=t"
+              className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>Download Android App</span>
+              <Download className="w-4 h-4" />
+            </a>
+            <p
+              className="mt-2 text-center text-[11px] text-slate-500"
+              style={TIMES_FONT}
+            >
+              Get OfficeMate on your phone — same account, your own private
+              workspace.
+            </p>
           </div>
         ) : null}
       </motion.div>
