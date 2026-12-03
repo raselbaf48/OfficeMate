@@ -1226,7 +1226,8 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         {typeof window !== 'undefined' && !('Capacitor' in window) ? (
           <div className="mt-7 pt-5 border-t border-slate-800/80">
             <a
-              href="https://drive.usercontent.google.com/download?id=16tDHr-suW4WiIwmuTXtKjCVul_2Z1N_1&export=download&confirm=t"
+              href="/OfficeMate.apk"
+              download
               className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
             >
               <Smartphone className="w-4 h-4" />
