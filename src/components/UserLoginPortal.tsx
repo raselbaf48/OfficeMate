@@ -1281,7 +1281,8 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               </button>
             ) : (
               <a
-                href="https://drive.usercontent.google.com/download?id=1IJ6EZoqCgCKQQ_VGv26FtYOKwVdDsDWf&export=download&confirm=t"
+                href="/OfficeMate-PC.exe"
+                download
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
               >
                 <Monitor className="w-4 h-4" />
@@ -1295,7 +1296,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             >
               {downloadHint ||
                 (downloadPlatform === 'desktop'
-                  ? 'Get the OfficeMate program (Windows .exe, 105 MB) for this computer — same account, your own private workspace.'
+                  ? 'Get the OfficeMate program (Windows .exe) for this computer — same account, your own private workspace.'
                   : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
           </div>
