@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronRight,
+  CloudUpload,
   Download,
   Eye,
   EyeOff,
@@ -12,6 +13,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sun,
@@ -20,11 +22,12 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { OfficeMateBackupPayload } from '../services/storage';
+import type { CloudChoice } from '../services/cloudSync';
 import { AnimationPace, AppSettings, LoggedInSession, ThemeMode } from '../types/models';
 import { BACKDROP_TRANSITION, modalPanelVariants } from '../utils/motionConfig';
 import { formatDateByPattern } from '../utils/placeholderEngine';
 
-type SettingsSectionId = 'theme' | 'security' | 'backup';
+type SettingsSectionId = 'theme' | 'security' | 'backup' | 'cloud';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -37,6 +40,11 @@ interface SettingsPageProps {
   }) => Promise<{ ok: boolean; error?: string }>;
   onBackupDownload: () => Promise<void>;
   onRestoreBackup: (payload: OfficeMateBackupPayload) => Promise<void>;
+  cloudChoice?: CloudChoice | null;
+  cloudLastSync?: string | null;
+  onCloudLink?: () => Promise<void>;
+  onCloudUnlink?: () => void;
+  onCloudSyncNow?: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -110,6 +118,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onChangeLoginPin,
   onBackupDownload,
   onRestoreBackup,
+  cloudChoice,
+  cloudLastSync,
+  onCloudLink,
+  onCloudUnlink,
+  onCloudSyncNow,
   onNotify,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
@@ -285,6 +298,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         : `Reminder every ${settings.backupReminderDays}d`,
       icon: HardDriveDownload,
     },
+    ...(currentSession && currentSession.role !== 'master' && onCloudLink
+      ? [
+          {
+            id: 'cloud' as SettingsSectionId,
+            title: 'Cloud Sync (Firebase)',
+            description: 'Keep your private work in the cloud under your User ID, or on this device only.',
+            statusText:
+              cloudChoice === 'linked'
+                ? cloudLastSync
+                  ? `Linked · Last synced ${formatDateByPattern(cloudLastSync, settings.dateFormat)}`
+                  : 'Linked to Firebase Cloud'
+                : 'Local only — not linked',
+            icon: CloudUpload,
+          },
+        ]
+      : []),
   ];
 
   const activeItemMeta = settingsListItems.find((item) => item.id === activeSection) ?? null;
@@ -697,6 +726,73 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         </button>
                       </div>
                     </form>
+                  </div>
+                ) : null}
+
+                {/* 4. Cloud Sync (Firebase) */}
+                {activeSection === 'cloud' ? (
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-[#091220] border border-slate-800 space-y-3">
+                      <div className="text-xs text-slate-300 leading-relaxed">
+                        Your workspace is private to your User ID (
+                        {currentSession?.bd_no}).{' '}
+                        {cloudChoice === 'linked' ? (
+                          <>
+                            It is <span className="text-emerald-400 font-semibold">linked to Firebase Cloud</span>,
+                            so your documents and POR work follow you to any
+                            device where you sign in.
+                            {cloudLastSync ? (
+                              <div className="mt-1.5 text-emerald-400 font-medium">
+                                Last synced: {formatDateByPattern(cloudLastSync, settings.dateFormat)}
+                              </div>
+                            ) : null}
+                          </>
+                        ) : (
+                          <>
+                            It is currently kept{' '}
+                            <span className="text-amber-300 font-semibold">on this device only</span>.
+                            Link Firebase Cloud to keep a private cloud copy
+                            under your User ID.
+                          </>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {cloudChoice === 'linked' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void onCloudSyncNow?.()}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              Sync Now
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onCloudUnlink?.()}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1322] border border-slate-700/80 hover:bg-slate-800/60 text-slate-200 text-xs font-bold tracking-wide transition-colors cursor-pointer"
+                            >
+                              Switch to Local Only
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void onCloudLink?.()}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
+                          >
+                            <CloudUpload className="w-3.5 h-3.5" />
+                            Link Firebase Cloud
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        While linked, changes sync automatically every couple
+                        of minutes and again when you sign out. Nobody else
+                        can see your cloud copy — it is stored under your
+                        User ID only.
+                      </p>
+                    </div>
                   </div>
                 ) : null}
 

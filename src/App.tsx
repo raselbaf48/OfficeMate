@@ -61,9 +61,22 @@ import { triggerFileDownload } from './utils/exporters';
 import { SMOOTH_EASE, drawerVariants, pageVariants } from './utils/motionConfig';
 import {
   loadWorkspaceResumeState,
+  normalizeUserScopeKey,
   saveWorkspaceResumeState,
   setActiveUserScope,
 } from './utils/userScopedStorage';
+import {
+  fetchCloudDoc,
+  getCloudChoice,
+  getCloudLastSync,
+  pullCloud,
+  pushCloud,
+  setCloudChoice,
+  syncIfChanged,
+  syncOnLogin,
+  type CloudChoice,
+} from './services/cloudSync';
+import { CloudLinkSetup } from './components/CloudLinkSetup';
 
 const ROUTE_TITLES: Record<NavRoute, string> = {
   generate: 'Generate Official Document',
@@ -111,6 +124,9 @@ export default function App() {
 
   const [unlocked, setUnlocked] = useState(false);
   const [currentSession, setCurrentSession] = useState<LoggedInSession | null>(null);
+  const [cloudGate, setCloudGate] = useState<{ scope: string; label: string } | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudChoiceState, setCloudChoiceState] = useState<CloudChoice | null>(null);
   const [masterAuthOpen, setMasterAuthOpen] = useState(false);
   const [masterControlOpen, setMasterControlOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -922,9 +938,164 @@ export default function App() {
         ? `Signed in as Master Control (${session.bd_no}).`
         : `Signed in as ${session.rank} ${session.name} (BD/${session.bd_no}).`,
     );
+
+    // Per-user cloud choice: linked users reconcile with their private
+    // cloud copy; brand-new users first choose Link vs Local.
+    if (session.role !== 'master') {
+      const scope = normalizeUserScopeKey(session.bd_no);
+      const choice = getCloudChoice(scope);
+      setCloudChoiceState(choice);
+      if (choice === 'linked') {
+        try {
+          const result = await syncOnLogin(scope);
+          if (result === 'pulled') {
+            await loadWorkspaceForScope(scope, loggedInPerson, globalSettings);
+            notify('info', 'Your latest cloud work was loaded.');
+          }
+        } catch {
+          // Offline or cloud unreachable — the local workspace continues.
+        }
+      } else if (!choice) {
+        let hasCloud = false;
+        try {
+          hasCloud = (await fetchCloudDoc(scope)) !== null;
+        } catch {
+          hasCloud = false;
+        }
+        if (hasCloud) {
+          // They linked on another device before — adopt the link here.
+          setCloudChoice(scope, 'linked');
+          setCloudChoiceState('linked');
+          try {
+            if (await pullCloud(scope)) {
+              await loadWorkspaceForScope(scope, loggedInPerson, globalSettings);
+              notify('info', 'Your cloud work was loaded onto this device.');
+            }
+          } catch {
+            // Keep the local workspace if the pull fails.
+          }
+        } else {
+          setCloudGate({
+            scope,
+            label: `${session.rank} ${session.name} · BD/${session.bd_no}`,
+          });
+        }
+      }
+    }
   };
 
-  const handleLogoutToPortal = () => {
+  const handleCloudChoose = async (choice: CloudChoice) => {
+    if (!cloudGate) return;
+    setCloudBusy(true);
+    const { scope } = cloudGate;
+    setCloudChoice(scope, choice);
+    setCloudChoiceState(choice);
+    if (choice === 'linked') {
+      try {
+        const result = await pushCloud(scope);
+        if (result.ok) {
+          notify(
+            'success',
+            'Firebase Cloud linked. Your work now syncs privately under your User ID.',
+          );
+        } else {
+          notify(
+            'error',
+            'Link saved, but the first sync failed (file too large or offline). It will retry automatically.',
+          );
+        }
+      } catch {
+        notify(
+          'error',
+          'Link saved, but the first sync failed. Check your internet — sync will retry automatically.',
+        );
+      }
+    } else {
+      notify('info', 'Local mode: your work stays on this device only.');
+    }
+    setCloudBusy(false);
+    setCloudGate(null);
+  };
+
+  const cloudScopeForSession = (): string | null =>
+    currentSession && currentSession.role !== 'master'
+      ? normalizeUserScopeKey(currentSession.bd_no)
+      : null;
+
+  const handleCloudLink = async () => {
+    const scope = cloudScopeForSession();
+    if (!scope) return;
+    setCloudChoice(scope, 'linked');
+    setCloudChoiceState('linked');
+    try {
+      const result = await pushCloud(scope);
+      notify(
+        result.ok ? 'success' : 'error',
+        result.ok
+          ? 'Firebase Cloud linked — your work now syncs under your User ID.'
+          : 'Link saved, but sync failed. Check internet and tap Sync Now.',
+      );
+    } catch {
+      notify('error', 'Link saved, but sync failed. Check your internet connection.');
+    }
+  };
+
+  const handleCloudUnlink = () => {
+    const scope = cloudScopeForSession();
+    if (!scope) return;
+    setCloudChoice(scope, 'local');
+    setCloudChoiceState('local');
+    notify('info', 'Cloud link removed. Your work now stays on this device only.');
+  };
+
+  const handleCloudSyncNow = async () => {
+    const scope = cloudScopeForSession();
+    if (!scope || !currentSession) return;
+    try {
+      const cloud = await fetchCloudDoc(scope);
+      const lastSync = getCloudLastSync(scope);
+      if (cloud && (!lastSync || cloud.updatedAt > lastSync)) {
+        await pullCloud(scope);
+        await loadWorkspaceForScope(scope, null, globalSettings);
+        notify('success', 'Latest cloud copy loaded into your workspace.');
+      } else {
+        const pushed = await syncIfChanged(scope, true);
+        notify(
+          pushed ? 'success' : 'info',
+          pushed ? 'Your work is synced to the cloud.' : 'Already up to date.',
+        );
+      }
+    } catch {
+      notify('error', 'Sync failed — check your internet connection.');
+    }
+  };
+
+  // While signed in with a linked account, quietly push workspace changes
+  // to the user's private cloud copy every couple of minutes.
+  useEffect(() => {
+    if (!currentSession || currentSession.role === 'master') return;
+    if (cloudChoiceState !== 'linked') return;
+    const scope = normalizeUserScopeKey(currentSession.bd_no);
+    const timer = window.setInterval(() => {
+      void syncIfChanged(scope).catch(() => {});
+    }, 120000);
+    return () => window.clearInterval(timer);
+  }, [currentSession, cloudChoiceState]);
+
+  const handleLogoutToPortal = async () => {
+    // Final cloud push so the next device picks up the latest work.
+    if (
+      currentSession &&
+      currentSession.role !== 'master' &&
+      getCloudChoice(normalizeUserScopeKey(currentSession.bd_no)) === 'linked'
+    ) {
+      try {
+        await syncIfChanged(normalizeUserScopeKey(currentSession.bd_no));
+      } catch {
+        // Logout must never be blocked by a failed sync.
+      }
+    }
+    setCloudChoiceState(null);
     setMasterControlOpen(false);
     setCurrentSession(null);
     setActiveUserScope('default');
@@ -1030,6 +1201,19 @@ export default function App() {
           onLoginSuccess={handleUserLoginSuccess}
           onSubmitSignupRequest={handleSubmitSignupRequest}
           onRequestMasterControl={() => setMasterAuthOpen(true)}
+        />
+        {sharedOverlays}
+      </MotionConfig>
+    );
+  }
+
+  if (cloudGate && currentSession) {
+    return (
+      <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
+        <CloudLinkSetup
+          userLabel={cloudGate.label}
+          busy={cloudBusy}
+          onChoose={handleCloudChoose}
         />
         {sharedOverlays}
       </MotionConfig>
@@ -1363,6 +1547,15 @@ export default function App() {
               onChangeLoginPin={handleChangeLoginPin}
               onBackupDownload={handleBackupDownload}
               onRestoreBackup={handleRestoreBackup}
+              cloudChoice={cloudChoiceState}
+              cloudLastSync={
+                currentSession && currentSession.role !== 'master'
+                  ? getCloudLastSync(normalizeUserScopeKey(currentSession.bd_no))
+                  : null
+              }
+              onCloudLink={handleCloudLink}
+              onCloudUnlink={handleCloudUnlink}
+              onCloudSyncNow={handleCloudSyncNow}
               onNotify={notify}
             />
           ) : null}
