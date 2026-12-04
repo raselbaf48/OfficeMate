@@ -14,6 +14,7 @@ import {
   GeneratedDocument,
   Person,
   Signer,
+  StoredDownload,
   Template,
 } from '../types/models';
 import {
@@ -69,6 +70,11 @@ export interface StorageService {
   getSettings(): Promise<AppSettings>;
   saveSettings(settings: AppSettings): Promise<void>;
 
+  saveDownload(record: StoredDownload): Promise<void>;
+  getDownloads(): Promise<StoredDownload[]>;
+  deleteDownload(id: string): Promise<void>;
+  clearDownloads(): Promise<void>;
+
   exportBackup(): Promise<OfficeMateBackupPayload>;
   importBackup(payload: OfficeMateBackupPayload): Promise<void>;
 }
@@ -79,6 +85,7 @@ class OfficeMateDB extends Dexie {
   signers!: Table<Signer, string>;
   documents!: Table<GeneratedDocument, string>;
   settings!: Table<AppSettings, string>;
+  downloads!: Table<StoredDownload, string>;
 
   constructor(dbName: string) {
     super(dbName);
@@ -88,6 +95,9 @@ class OfficeMateDB extends Dexie {
       signers: 'id, role, name, isDefault',
       documents: 'id, templateId, personId, createdAt',
       settings: 'id',
+    });
+    this.version(2).stores({
+      downloads: 'id, createdAt',
     });
   }
 }
@@ -453,6 +463,27 @@ class DexieStorageService implements StorageService {
   async saveSettings(settings: AppSettings): Promise<void> {
     await this.seedInitialData();
     await this.getDb().settings.put({ ...settings, id: 'default' });
+  }
+
+  async saveDownload(record: StoredDownload): Promise<void> {
+    const db = this.getDb();
+    await db.downloads.put(record);
+  }
+
+  async getDownloads(): Promise<StoredDownload[]> {
+    const db = this.getDb();
+    const all = await db.downloads.toArray();
+    return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async deleteDownload(id: string): Promise<void> {
+    const db = this.getDb();
+    await db.downloads.delete(id);
+  }
+
+  async clearDownloads(): Promise<void> {
+    const db = this.getDb();
+    await db.downloads.clear();
   }
 
   async exportBackup(): Promise<OfficeMateBackupPayload> {

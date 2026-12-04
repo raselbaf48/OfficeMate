@@ -6,6 +6,7 @@ interface CloudLinkSetupProps {
   userLabel: string;
   busy: boolean;
   onChoose: (choice: CloudChoice) => void;
+  onConnectOwn?: () => void;
 }
 
 const TIMES_FONT: React.CSSProperties = { fontFamily: "'Times New Roman', Times, serif" };
@@ -19,6 +20,7 @@ export const CloudLinkSetup: React.FC<CloudLinkSetupProps> = ({
   userLabel,
   busy,
   onChoose,
+  onConnectOwn,
 }) => {
   return (
     <div
@@ -90,6 +92,25 @@ export const CloudLinkSetup: React.FC<CloudLinkSetupProps> = ({
               device&apos;s data is cleared, your work cannot be recovered.
             </span>
           </button>
+
+          {onConnectOwn ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onConnectOwn}
+              className="w-full text-left px-4 py-4 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 disabled:opacity-60 text-white shadow-lg shadow-sky-950/50 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 font-bold text-sm tracking-wide">
+                <CloudUpload className="w-4.5 h-4.5" />
+                Connect My Own Firebase
+              </span>
+              <span className="block mt-1 text-[12px] leading-relaxed font-medium text-sky-100">
+                Your work syncs to a Firebase project in your own Google
+                account instead of the shared cloud. One-time setup — about
+                a minute. You can switch back anytime from Settings.
+              </span>
+            </button>
+          ) : null}
         </div>
 
         <p className="mt-5 text-center text-[11px] text-slate-500" style={TIMES_FONT}>

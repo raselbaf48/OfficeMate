@@ -20,6 +20,7 @@ import { GenerateDocumentPage } from './pages/GenerateDocumentPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { PersonnelPage } from './pages/PersonnelPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { DownloadsPage } from './pages/DownloadsPage';
 import { TemplateBuilderPage } from './pages/TemplateBuilderPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { UploadTemplatePage } from './pages/UploadTemplatePage';
@@ -72,11 +73,19 @@ import {
   pullCloud,
   pushCloud,
   setCloudChoice,
+  setSyncDb,
   syncIfChanged,
   syncOnLogin,
   type CloudChoice,
 } from './services/cloudSync';
+import {
+  deleteUserLink,
+  fetchUserLink,
+  getUserDb,
+  type UserFirebaseLink,
+} from './services/userFirebase';
 import { CloudLinkSetup } from './components/CloudLinkSetup';
+import { FirebaseConnectWizard } from './components/FirebaseConnectWizard';
 
 const ROUTE_TITLES: Record<NavRoute, string> = {
   generate: 'Generate Official Document',
@@ -86,6 +95,7 @@ const ROUTE_TITLES: Record<NavRoute, string> = {
   personnel: 'Personnel Registry',
   batch: 'Batch Document Generator',
   history: 'Document History',
+  downloads: 'Downloads',
   settings: 'System Settings',
 };
 
@@ -97,6 +107,7 @@ const ROUTE_BREADCRUMBS: Record<NavRoute, string> = {
   personnel: 'NOMINAL ROLL',
   batch: 'BATCH EXPORT',
   history: 'ARCHIVES',
+  downloads: 'DOWNLOADS',
   settings: 'SETTINGS',
 };
 
@@ -127,6 +138,8 @@ export default function App() {
   const [cloudGate, setCloudGate] = useState<{ scope: string; label: string } | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudChoiceState, setCloudChoiceState] = useState<CloudChoice | null>(null);
+  const [ownLinkState, setOwnLinkState] = useState<UserFirebaseLink | null>(null);
+  const [ownWizardOpen, setOwnWizardOpen] = useState(false);
   const [masterAuthOpen, setMasterAuthOpen] = useState(false);
   const [masterControlOpen, setMasterControlOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -962,6 +975,21 @@ export default function App() {
     // cloud copy; brand-new users first choose Link vs Local.
     if (session.role !== 'master') {
       const scope = normalizeUserScopeKey(session.bd_no);
+      // Resolve the member's own Firebase link FIRST: every sync call
+      // below then targets their own project when linked.
+      try {
+        const link = await fetchUserLink(scope);
+        if (link && link.status === 'linked') {
+          setSyncDb(getUserDb(link.config));
+          setOwnLinkState(link);
+        } else {
+          setSyncDb(null);
+          setOwnLinkState(null);
+        }
+      } catch {
+        setSyncDb(null);
+        setOwnLinkState(null);
+      }
       const choice = getCloudChoice(scope);
       setCloudChoiceState(choice);
       if (choice === 'linked') {
@@ -1034,6 +1062,53 @@ export default function App() {
     }
     setCloudBusy(false);
     setCloudGate(null);
+  };
+
+  /** A member just linked their own Firebase (gate or Settings). */
+  const handleOwnFirebaseLinked = async (link: UserFirebaseLink) => {
+    const scope = cloudScopeForSession();
+    if (!scope) return;
+    setOwnLinkState(link);
+    setSyncDb(getUserDb(link.config));
+    if (getCloudChoice(scope) !== 'linked') {
+      setCloudChoice(scope, 'linked');
+      setCloudChoiceState('linked');
+    }
+    try {
+      const result = await pushCloud(scope);
+      notify(
+        result.ok ? 'success' : 'error',
+        result.ok
+          ? 'Your own Firebase is connected — your work now syncs to your project.'
+          : 'Connected, but the first sync failed. Tap Sync Now in Settings.',
+      );
+    } catch {
+      notify('error', 'Connected, but the first sync failed. Tap Sync Now in Settings.');
+    }
+    setOwnWizardOpen(false);
+    setCloudGate(null);
+  };
+
+  /** A member unlinks their own Firebase — fall back to the shared cloud. */
+  const handleOwnFirebaseDisconnected = async () => {
+    const scope = cloudScopeForSession();
+    if (!scope) return;
+    try {
+      await deleteUserLink(scope);
+    } catch {
+      notify('error', 'Could not remove the link. Check your internet and try again.');
+      return;
+    }
+    setOwnLinkState(null);
+    setSyncDb(null);
+    setCloudChoice(scope, 'linked');
+    setCloudChoiceState('linked');
+    try {
+      await pushCloud(scope);
+    } catch {
+      // Retry happens on the next automatic sync.
+    }
+    notify('success', 'Your own Firebase is disconnected. Your work now syncs to the shared OfficeMate cloud.');
   };
 
   const cloudScopeForSession = (): string | null =>
@@ -1115,6 +1190,9 @@ export default function App() {
       }
     }
     setCloudChoiceState(null);
+    setOwnLinkState(null);
+    setSyncDb(null);
+    setOwnWizardOpen(false);
     setMasterControlOpen(false);
     setCurrentSession(null);
     setActiveUserScope('default');
@@ -1229,11 +1307,46 @@ export default function App() {
   if (cloudGate && currentSession) {
     return (
       <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
-        <CloudLinkSetup
-          userLabel={cloudGate.label}
-          busy={cloudBusy}
-          onChoose={handleCloudChoose}
-        />
+        {ownWizardOpen ? (
+          <div
+            className="min-h-dvh flex p-4 sm:p-6 relative overflow-y-auto overflow-x-hidden"
+            style={{
+              backgroundColor: '#060D12',
+              backgroundImage:
+                'radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.12), rgba(6, 13, 18, 0.96) 62%)',
+            }}
+          >
+            <div className="m-auto w-full max-w-[430px] bg-[#101827]/95 border border-slate-800/90 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.65)] px-6 py-8 sm:px-8">
+              <h1
+                className="text-[22px] font-bold tracking-tight text-white text-center"
+                style={{ fontFamily: "'Times New Roman', Times, serif" }}
+              >
+                Connect Your Own Firebase
+              </h1>
+              <p
+                className="mt-1 text-xs text-slate-400 text-center"
+                style={{ fontFamily: "'Times New Roman', Times, serif" }}
+              >
+                {cloudGate.label}
+              </p>
+              <div className="mt-6">
+                <FirebaseConnectWizard
+                  scope={cloudGate.scope}
+                  userLabel={cloudGate.label}
+                  onLinked={(link) => void handleOwnFirebaseLinked(link)}
+                  onCancel={() => setOwnWizardOpen(false)}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <CloudLinkSetup
+            userLabel={cloudGate.label}
+            busy={cloudBusy}
+            onChoose={handleCloudChoose}
+            onConnectOwn={() => setOwnWizardOpen(true)}
+          />
+        )}
         {sharedOverlays}
       </MotionConfig>
     );
@@ -1556,6 +1669,14 @@ export default function App() {
             />
           ) : null}
 
+          {route === 'downloads' ? (
+            <DownloadsPage
+              key={`dl-${workspaceUserKey}`}
+              resolvedTheme={resolvedTheme}
+              onNotify={notify}
+            />
+          ) : null}
+
           {route === 'settings' ? (
             <SettingsPage
               key={`cfg-${workspaceUserKey}`}
@@ -1575,6 +1696,9 @@ export default function App() {
               onCloudLink={handleCloudLink}
               onCloudUnlink={handleCloudUnlink}
               onCloudSyncNow={handleCloudSyncNow}
+              ownLink={ownLinkState}
+              onOwnFirebaseLinked={handleOwnFirebaseLinked}
+              onOwnFirebaseDisconnected={handleOwnFirebaseDisconnected}
               onNotify={notify}
             />
           ) : null}

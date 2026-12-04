@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
+  Download,
   FileBadge,
   FileCheck2,
   FileSignature,
@@ -893,6 +894,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {!isCollapsed ? <span>Lock Workspace</span> : null}
             </button>
           ) : null}
+
+          <button
+            type="button"
+            onClick={() => handleSelect('downloads')}
+            title="Downloads"
+            className={`w-full flex items-center rounded-lg text-[13px] font-medium border transition-colors whitespace-nowrap ${
+              isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2.5'
+            } ${
+              activeRoute === 'downloads'
+                ? isLight
+                  ? 'bg-emerald-600 text-white border-emerald-600 font-semibold shadow-sm'
+                  : 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold shadow-sm'
+                : isLight
+                  ? 'text-slate-800 bg-white border-slate-200 hover:bg-emerald-50 hover:text-emerald-950 hover:border-emerald-300 shadow-2xs'
+                  : 'text-emerald-50 bg-[#062419] border-emerald-800/60 hover:bg-emerald-900/60 hover:text-white hover:border-emerald-700/70'
+            }`}
+          >
+            <Download
+              className={`w-4 h-4 shrink-0 ${
+                activeRoute === 'downloads'
+                  ? activeIconClass
+                  : isLight
+                    ? 'text-emerald-600'
+                    : 'text-emerald-400'
+              }`}
+            />
+            {!isCollapsed ? <span>Downloads</span> : null}
+          </button>
 
           <button
             type="button"

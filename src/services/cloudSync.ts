@@ -1,7 +1,22 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { doc, getDoc, setDoc, type Firestore } from 'firebase/firestore';
+import { db as masterDb } from '../firebase';
 import { storage, OfficeMateBackupPayload } from './storage';
 import { normalizeUserScopeKey } from '../utils/userScopedStorage';
+
+/**
+ * The Firestore instance cloud sync targets. By default the shared Master
+ * cloud; when a member has linked their OWN Firebase, App.tsx points this
+ * at the member's project so their workspace syncs there instead.
+ */
+let syncDbOverride: Firestore | null = null;
+
+export function setSyncDb(db: Firestore | null): void {
+  syncDbOverride = db;
+}
+
+function syncDb(): Firestore {
+  return syncDbOverride ?? masterDb;
+}
 
 /**
  * Per-user cloud sync for OfficeMate workspaces.
@@ -150,7 +165,7 @@ export interface CloudDoc {
 
 export async function fetchCloudDoc(scope: string): Promise<CloudDoc | null> {
   const normScope = normalizeUserScopeKey(scope);
-  const snap = await getDoc(doc(db, COLLECTION, normScope));
+  const snap = await getDoc(doc(syncDb(), COLLECTION, normScope));
   if (!snap.exists()) return null;
   const data = snap.data() as { updatedAt?: string; payloadJson?: string };
   if (!data.payloadJson) return null;
@@ -169,7 +184,7 @@ export async function pushCloud(
     return { ok: false, reason: 'too-large' };
   }
   const updatedAt = new Date().toISOString();
-  await setDoc(doc(db, COLLECTION, normScope), {
+  await setDoc(doc(syncDb(), COLLECTION, normScope), {
     ownerBd: normScope,
     updatedAt,
     payloadJson,

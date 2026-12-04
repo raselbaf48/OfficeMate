@@ -83,6 +83,11 @@ import {
   exportPersonnelToCsv,
   parseSpreadsheetPasteOrCsv,
 } from '../utils/exporters';
+import {
+  deleteUserLink,
+  listUserLinks,
+  type UserLinkRow,
+} from '../services/userFirebase';
 import { BACKDROP_TRANSITION, SMOOTH_EASE } from '../utils/motionConfig';
 import { formatDateByPattern, toBanglaDigits } from '../utils/placeholderEngine';
 import { sortBySeniority } from '../utils/porCombinedRenderer';
@@ -93,7 +98,8 @@ type MasterTab =
   | 'login_history'
   | 'credentials'
   | 'offices'
-  | 'backup';
+  | 'backup'
+  | 'firebase_links';
 
 interface MasterControlPanelProps {
   personnel: Person[];
@@ -369,6 +375,46 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   const handleDisconnectFirebaseAdmin = async () => {
     await signOutFirebaseAdmin();
     onNotify('info', 'Disconnected Firebase Admin session.');
+  };
+
+  // Linked Firebase projects (members' own Firebase, from the registry).
+  const [firebaseLinks, setFirebaseLinks] = useState<UserLinkRow[]>([]);
+  const [linksLoading, setLinksLoading] = useState(false);
+  const [linksError, setLinksError] = useState<string | null>(null);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState<string | null>(null);
+
+  const loadFirebaseLinks = async () => {
+    setLinksLoading(true);
+    setLinksError(null);
+    try {
+      setFirebaseLinks(await listUserLinks());
+    } catch (err) {
+      setLinksError(
+        err instanceof Error ? err.message : 'Could not load linked Firebase projects.',
+      );
+    } finally {
+      setLinksLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'firebase_links' && firebaseUser) {
+      void loadFirebaseLinks();
+    }
+  }, [activeTab, firebaseUser]);
+
+  const handleDisconnectUserFirebase = async (bdNo: string) => {
+    try {
+      await deleteUserLink(bdNo);
+      setFirebaseLinks((prev) => prev.filter((row) => row.bdNo !== bdNo));
+      setConfirmingDisconnect(null);
+      onNotify('success', `Disconnected the linked Firebase for BD/${bdNo}. Their work will sync to the shared cloud on next sign-in.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Could not disconnect. Check your internet and try again.',
+      );
+    }
   };
 
   // Member Database state
@@ -798,6 +844,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     { id: 'credentials', label: 'Access & Credentials', icon: KeyRound },
     { id: 'offices', label: 'Offices & Unit', icon: Building2 },
     { id: 'backup', label: 'Backup & Overview', icon: HardDriveDownload },
+    { id: 'firebase_links', label: 'Linked Firebase', icon: Cloud },
   ];
 
   const tabMeta: Record<MasterTab, { crumb: string; title: string }> = {
@@ -807,6 +854,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     credentials: { crumb: 'ACCESS CONTROL', title: 'Master Credentials & Member PINs' },
     offices: { crumb: 'OFFICE REGISTRY', title: 'Registered Offices & Unit Defaults' },
     backup: { crumb: 'SYSTEM BACKUP', title: 'Workspace Overview & Backup' },
+    firebase_links: { crumb: 'USER FIREBASE LINKS', title: 'Members’ Own Firebase Projects' },
   };
 
   const renderSidebarContent = () => (
@@ -2382,6 +2430,124 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                     <span>Download Backup JSON</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          ) : null}
+
+          {activeTab === 'firebase_links' ? (
+            <div className="max-w-3xl space-y-5">
+              <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-6 space-y-4 text-xs">
+                <div className="flex items-start gap-3">
+                  <Cloud className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h2 className="text-base font-bold text-white">
+                      Members’ Own Firebase Projects
+                    </h2>
+                    <p className="text-slate-300 leading-relaxed">
+                      When a member connects their own Firebase, the link is
+                      stored here against their BD No. Their work then syncs
+                      to their own project, and signing in with their User ID
+                      reconnects it on any device. Disconnecting a link stops
+                      the app from using that project — their local work is
+                      kept, and the next sign-in syncs to the shared cloud.
+                    </p>
+                  </div>
+                </div>
+
+                {!firebaseUser ? (
+                  <div className="px-3 py-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
+                    Connect Firebase Admin (Google sign-in) to view the linked
+                    projects.
+                    <button
+                      type="button"
+                      disabled={syncingFirebase}
+                      onClick={() => void handleConnectFirebaseAdmin()}
+                      className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60"
+                    >
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>{syncingFirebase ? 'Connecting...' : 'Connect Firebase Admin'}</span>
+                    </button>
+                  </div>
+                ) : linksLoading ? (
+                  <div className="text-slate-400">Loading linked projects…</div>
+                ) : linksError ? (
+                  <div className="px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-200 leading-relaxed">
+                    {linksError}
+                    <button
+                      type="button"
+                      onClick={() => void loadFirebaseLinks()}
+                      className="ml-2 underline cursor-pointer"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                ) : firebaseLinks.length === 0 ? (
+                  <div className="text-slate-400">
+                    No member has linked their own Firebase yet. Members can
+                    connect one from Settings → Cloud Sync, or on their first
+                    sign-in.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="text-slate-400 border-b border-slate-800">
+                          <th className="py-2 pr-3 font-semibold">BD No</th>
+                          <th className="py-2 pr-3 font-semibold">Gmail</th>
+                          <th className="py-2 pr-3 font-semibold">Project</th>
+                          <th className="py-2 pr-3 font-semibold">Linked</th>
+                          <th className="py-2 font-semibold text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {firebaseLinks.map((row) => (
+                          <tr key={row.bdNo} className="border-b border-slate-800/60">
+                            <td className="py-2.5 pr-3 font-mono text-slate-100">BD/{row.bdNo}</td>
+                            <td className="py-2.5 pr-3 text-slate-300 break-all">
+                              {row.ownerEmail || '—'}
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono text-slate-300 break-all">
+                              {row.projectId}
+                            </td>
+                            <td className="py-2.5 pr-3 text-slate-400 whitespace-nowrap">
+                              {row.linkedAt
+                                ? formatDateByPattern(row.linkedAt, settings.dateFormat)
+                                : '—'}
+                            </td>
+                            <td className="py-2.5 text-right">
+                              {confirmingDisconnect === row.bdNo ? (
+                                <span className="inline-flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDisconnectUserFirebase(row.bdNo)}
+                                    className="px-2.5 py-1.5 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-500 cursor-pointer"
+                                  >
+                                    Confirm Disconnect
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmingDisconnect(null)}
+                                    className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    Keep
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmingDisconnect(row.bdNo)}
+                                  className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Disconnect
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
           ) : null}

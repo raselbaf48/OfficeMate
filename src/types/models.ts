@@ -217,6 +217,16 @@ export interface AppSettings {
   animationPace?: AnimationPace;
 }
 
+export interface StoredDownload {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  kind: string;
+  createdAt: string;
+  blob: Blob;
+}
+
 export type NavRoute =
   | 'templates'
   | 'builder'
@@ -225,4 +235,5 @@ export type NavRoute =
   | 'personnel'
   | 'batch'
   | 'history'
+  | 'downloads'
   | 'settings';

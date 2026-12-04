@@ -23,6 +23,9 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { OfficeMateBackupPayload } from '../services/storage';
 import type { CloudChoice } from '../services/cloudSync';
+import type { UserFirebaseLink } from '../services/userFirebase';
+import { FirebaseConnectWizard } from '../components/FirebaseConnectWizard';
+import { normalizeUserScopeKey } from '../utils/userScopedStorage';
 import { AnimationPace, AppSettings, LoggedInSession, ThemeMode } from '../types/models';
 import { BACKDROP_TRANSITION, modalPanelVariants } from '../utils/motionConfig';
 import { formatDateByPattern } from '../utils/placeholderEngine';
@@ -45,6 +48,9 @@ interface SettingsPageProps {
   onCloudLink?: () => Promise<void>;
   onCloudUnlink?: () => void;
   onCloudSyncNow?: () => Promise<void>;
+  ownLink?: UserFirebaseLink | null;
+  onOwnFirebaseLinked?: (link: UserFirebaseLink) => Promise<void>;
+  onOwnFirebaseDisconnected?: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -123,9 +129,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onCloudLink,
   onCloudUnlink,
   onCloudSyncNow,
+  ownLink,
+  onOwnFirebaseLinked,
+  onOwnFirebaseDisconnected,
   onNotify,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
+  const [showOwnWizard, setShowOwnWizard] = useState(false);
+  const [disconnectingOwn, setDisconnectingOwn] = useState(false);
   const [form, setForm] = useState<AppSettings>({ ...settings });
   const [currentLoginPin, setCurrentLoginPin] = useState('');
   const [newLoginPin, setNewLoginPin] = useState('');
@@ -738,8 +749,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         {currentSession?.bd_no}).{' '}
                         {cloudChoice === 'linked' ? (
                           <>
-                            It is <span className="text-emerald-400 font-semibold">linked to Firebase Cloud</span>,
-                            so your documents and POR work follow you to any
+                            It is{' '}
+                            <span className="text-emerald-400 font-semibold">
+                              {ownLink
+                                ? 'linked to your own Firebase project'
+                                : 'linked to Firebase Cloud'}
+                            </span>
+                            , so your documents and POR work follow you to any
                             device where you sign in.
                             {cloudLastSync ? (
                               <div className="mt-1.5 text-emerald-400 font-medium">
@@ -792,6 +808,76 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         can see your cloud copy — it is stored under your
                         User ID only.
                       </p>
+                    </div>
+
+                    {/* Your Own Firebase */}
+                    <div className="p-4 rounded-xl bg-[#091220] border border-slate-800 space-y-3">
+                      <div className="text-xs text-slate-300 leading-relaxed">
+                        {ownLink ? (
+                          <>
+                            <span className="text-emerald-400 font-semibold">Your own Firebase is connected.</span>
+                            {' '}Your work syncs to your own project{' '}
+                            <span className="font-mono text-slate-100">{ownLink.projectId}</span>
+                            {ownLink.ownerEmail ? (
+                              <> ({ownLink.ownerEmail})</>
+                            ) : null}
+                            . Signing in with your User ID reconnects it on any device.
+                          </>
+                        ) : (
+                          <>
+                            You can also connect <span className="text-slate-100 font-semibold">your own Firebase project</span> —
+                            your work then syncs to a project in your own Google account
+                            instead of the shared OfficeMate cloud. One-time setup, about a minute.
+                          </>
+                        )}
+                      </div>
+                      {showOwnWizard && !ownLink && currentSession ? (
+                        <FirebaseConnectWizard
+                          scope={normalizeUserScopeKey(currentSession.bd_no)}
+                          userLabel={`${currentSession.rank} ${currentSession.name} · BD/${currentSession.bd_no}`}
+                          onLinked={async (link) => {
+                            await onOwnFirebaseLinked?.(link);
+                            setShowOwnWizard(false);
+                          }}
+                          onCancel={() => setShowOwnWizard(false)}
+                        />
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {ownLink ? (
+                            <button
+                              type="button"
+                              disabled={disconnectingOwn}
+                              onClick={async () => {
+                                setDisconnectingOwn(true);
+                                try {
+                                  await onOwnFirebaseDisconnected?.();
+                                } finally {
+                                  setDisconnectingOwn(false);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1322] border border-slate-700/80 hover:bg-slate-800/60 text-slate-200 text-xs font-bold tracking-wide transition-colors disabled:opacity-60 cursor-pointer"
+                            >
+                              {disconnectingOwn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                              Disconnect My Firebase
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setShowOwnWizard(true)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold tracking-wide transition-colors cursor-pointer"
+                            >
+                              <CloudUpload className="w-3.5 h-3.5" />
+                              Connect My Own Firebase
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {ownLink && ownLink.linkedAt ? (
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Linked {formatDateByPattern(ownLink.linkedAt, settings.dateFormat)}.
+                          Disconnecting keeps your local work and switches sync back to the shared cloud.
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}

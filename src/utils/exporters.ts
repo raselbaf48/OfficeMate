@@ -28,7 +28,11 @@ import { Person, Template } from '../types/models';
 import { isSutonnyMJAvailable, unicodeToBijoy } from './bijoyConverter';
 import { decorateMixedScriptHtml, sanitizeDocumentHtml } from './placeholderEngine';
 
-export function triggerFileDownload(blob: Blob, filename: string): void {
+export function triggerFileDownload(
+  blob: Blob,
+  filename: string,
+  opts?: { skipRecord?: boolean },
+): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -37,6 +41,13 @@ export function triggerFileDownload(blob: Blob, filename: string): void {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!opts?.skipRecord) {
+    // Keep an in-app copy on the Downloads page (fire-and-forget: a failed
+    // record must never break the export itself).
+    void import('../services/downloads')
+      .then((m) => m.recordDownload(blob, filename))
+      .catch(() => {});
+  }
 }
 
 function sanitizeFilenamePart(value: string, fallback: string): string {
