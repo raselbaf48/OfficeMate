@@ -28,7 +28,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedAccount() && (
-        request.auth.token.email == 'rasel399583@gmail.com' ||
+        request.auth.token.email == 'raselbaf48@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -202,6 +202,18 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(logId);
+    }
+    match /workspaceCloud/{bdNo} {
+      allow get: if isValidId(bdNo);
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(bdNo);
+    }
+
+    match /userFirebaseLinks/{bdNo} {
+      allow get: if isValidId(bdNo);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(bdNo);
+      allow delete: if isAdmin() || isValidId(bdNo);
     }
   }
 }
