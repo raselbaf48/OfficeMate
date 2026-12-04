@@ -31,4 +31,4 @@ function emit(partsDirName, outName) {
 }
 
 emit('apk-parts', 'OfficeMate.apk');
-emit('exe-parts', 'OfficeMate-PC.exe');
+emit('setup-parts', 'OfficeMate-Setup.exe');

@@ -86,6 +86,14 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(display-mode: standalone)').matches ||
       (navigator as unknown as Record<string, unknown>).standalone === true);
+  // Inside the Windows (Wails/WebView2) desktop app the page also looks
+  // like a desktop browser — detect the shell so the download block hides.
+  const isWailsShell =
+    typeof window !== 'undefined' &&
+    ('wails' in window ||
+      'go' in window ||
+      !!(window as unknown as { chrome?: { webview?: unknown } }).chrome
+        ?.webview);
 
   // Login state
   const [recentIds, setRecentIds] = useState<RecentLoginEntry[]>(() => getRecentLoginIds());
@@ -1252,6 +1260,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             gets the Home Screen hint. Hidden inside the app itself. */}
         {typeof window !== 'undefined' &&
         !('Capacitor' in window) &&
+        !isWailsShell &&
         !isStandalonePwa &&
         !appInstalled ? (
           <div className="mt-7 pt-5 border-t border-slate-800/80">
@@ -1281,7 +1290,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               </button>
             ) : (
               <a
-                href="/OfficeMate-PC.exe"
+                href="/OfficeMate-Setup.exe"
                 download
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
               >
@@ -1296,7 +1305,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             >
               {downloadHint ||
                 (downloadPlatform === 'desktop'
-                  ? 'Get the OfficeMate program (Windows .exe) for this computer — same account, your own private workspace.'
+                  ? 'Get the OfficeMate program for this computer — it installs with a desktop shortcut. Same account, your own private workspace.'
                   : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
           </div>
