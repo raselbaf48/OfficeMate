@@ -58,7 +58,86 @@ export function triggerFileDownload(
     return;
   }
 
+  // Inside an old version of the Android app there is no native bridge, and
+  // the WebView silently swallows the normal download — the user sees
+  // nothing happen. Say so clearly instead: the file is safe on the
+  // Downloads page, and the app itself needs updating.
+  if (isNativeAppShell()) {
+    showAppUpdateNeeded(filename);
+    return;
+  }
+
   anchorDownload(blob, filename);
+}
+
+function isNativeAppShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  try {
+    return w.Capacitor?.isNativePlatform?.() === true;
+  } catch {
+    return false;
+  }
+}
+
+function showAppUpdateNeeded(filename: string): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('om-app-update-needed')) return;
+  const overlay = document.createElement('div');
+  overlay.id = 'om-app-update-needed';
+  overlay.style.cssText = [
+    'position:fixed',
+    'inset:0',
+    'z-index:99998',
+    'background:rgba(3,7,17,0.88)',
+    'display:flex',
+    'align-items:center',
+    'justify-content:center',
+    'padding:24px',
+    "font-family:'Times New Roman', Times, serif",
+    'color:#E2E8F0',
+  ].join(';');
+  const card = document.createElement('div');
+  card.style.cssText = [
+    'width:min(92vw, 400px)',
+    'background:#0B1322',
+    'border:1px solid rgba(245,158,11,0.55)',
+    'border-radius:18px',
+    'padding:26px 22px',
+    'text-align:center',
+  ].join(';');
+  const title = document.createElement('div');
+  title.textContent = 'App update needed';
+  title.style.cssText = 'font-weight:700;font-size:20px;color:#FFFFFF';
+  const sub = document.createElement('div');
+  sub.textContent =
+    `"${filename}" could not be saved to this phone because this app version is old. ` +
+    'The file is safe in this app — open the Downloads page to view or share it. ' +
+    'To save files directly to the phone, install the latest OfficeMate app from the website.';
+  sub.style.cssText =
+    'font-size:14px;color:#CBD5E1;margin-top:10px;line-height:1.5';
+  const okBtn = document.createElement('button');
+  okBtn.textContent = 'OK';
+  okBtn.style.cssText = [
+    'background:#F59E0B',
+    'color:#1A1002',
+    'border:none',
+    'border-radius:12px',
+    'padding:12px 18px',
+    'font-weight:700',
+    'font-size:15px',
+    'cursor:pointer',
+    'width:100%',
+    'margin-top:18px',
+  ].join(';');
+  okBtn.addEventListener('click', () => overlay.remove());
+  card.appendChild(title);
+  card.appendChild(sub);
+  card.appendChild(okBtn);
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
 }
 
 interface NativeDownloaderBridge {
