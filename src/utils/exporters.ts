@@ -33,6 +33,63 @@ export function triggerFileDownload(
   filename: string,
   opts?: { skipRecord?: boolean },
 ): void {
+  if (!opts?.skipRecord) {
+    // Keep an in-app copy on the Downloads page (fire-and-forget: a failed
+    // record must never break the export itself).
+    void import('../services/downloads')
+      .then((m) => m.recordDownload(blob, filename))
+      .catch(() => {});
+  }
+
+  // Inside the OfficeMate Android app, the WebView cannot save blob:
+  // downloads at all — hand the file to the native bridge, which writes it
+  // to the device's Downloads folder.
+  const nativeDownloader = getNativeDownloader();
+  if (nativeDownloader) {
+    void blobToBase64(blob)
+      .then((base64) =>
+        nativeDownloader.saveBase64File(
+          base64,
+          filename,
+          blob.type || 'application/octet-stream',
+        ),
+      )
+      .catch(() => anchorDownload(blob, filename));
+    return;
+  }
+
+  anchorDownload(blob, filename);
+}
+
+interface NativeDownloaderBridge {
+  saveBase64File: (base64: string, filename: string, mimeType: string) => void;
+}
+
+function getNativeDownloader(): NativeDownloaderBridge | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    OfficeMateDownloader?: NativeDownloaderBridge;
+  };
+  return typeof w.OfficeMateDownloader?.saveBase64File === 'function'
+    ? w.OfficeMateDownloader
+    : null;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () =>
+      reject(reader.error ?? new Error('Could not read the file'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function anchorDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -41,13 +98,6 @@ export function triggerFileDownload(
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  if (!opts?.skipRecord) {
-    // Keep an in-app copy on the Downloads page (fire-and-forget: a failed
-    // record must never break the export itself).
-    void import('../services/downloads')
-      .then((m) => m.recordDownload(blob, filename))
-      .catch(() => {});
-  }
 }
 
 function sanitizeFilenamePart(value: string, fallback: string): string {
