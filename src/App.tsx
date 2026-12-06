@@ -177,22 +177,69 @@ export default function App() {
   }, [exportMenuOpen]);
 
   // Keyboard safety net for the whole app: whenever any field gains
-  // focus, scroll it to the middle of the visible area once the
-  // on-screen keyboard has settled, so it is never hidden behind it.
+  // focus, (1) flag the keyboard as open so modal cards dock to the top
+  // of the screen and gain deep scroll padding (see index.css), and
+  // (2) scroll the field's own scroll container so the field sits near
+  // its top — clear of the keyboard. The WebView does not resize for
+  // the keyboard, so plain scrollIntoView (which centres in the full
+  // layout viewport) still leaves lower fields hidden behind it.
   useEffect(() => {
+    let kbTimer: number | undefined;
+    const scrollFieldIntoView = (t: HTMLElement) => {
+      let el: HTMLElement | null = t.parentElement;
+      let scroller: HTMLElement | null = null;
+      while (el) {
+        const cs = window.getComputedStyle(el);
+        if (
+          (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
+          el.scrollHeight > el.clientHeight
+        ) {
+          scroller = el;
+          break;
+        }
+        el = el.parentElement;
+      }
+      if (scroller) {
+        const fieldRect = t.getBoundingClientRect();
+        const boxRect = scroller.getBoundingClientRect();
+        const target =
+          scroller.scrollTop +
+          (fieldRect.top - boxRect.top) -
+          scroller.clientHeight * 0.22;
+        scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+      } else {
+        t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    };
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as HTMLElement | null;
       if (
         t &&
         (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')
       ) {
-        window.setTimeout(() => {
-          t.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }, 350);
+        document.body.classList.add('om-kb-open');
+        window.setTimeout(() => scrollFieldIntoView(t), 350);
+        window.setTimeout(() => scrollFieldIntoView(t), 750);
       }
     };
+    const onFocusOut = () => {
+      window.clearTimeout(kbTimer);
+      kbTimer = window.setTimeout(() => {
+        const a = document.activeElement as HTMLElement | null;
+        if (
+          !a ||
+          (a.tagName !== 'INPUT' && a.tagName !== 'SELECT' && a.tagName !== 'TEXTAREA')
+        ) {
+          document.body.classList.remove('om-kb-open');
+        }
+      }, 150);
+    };
     document.addEventListener('focusin', onFocusIn);
-    return () => document.removeEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
   }, []);
 
   // Confirm delete dialog
