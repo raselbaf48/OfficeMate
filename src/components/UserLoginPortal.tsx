@@ -95,6 +95,41 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
       !!(window as unknown as { chrome?: { webview?: unknown } }).chrome
         ?.webview);
 
+  // Version label at the bottom of the portal: inside the Android app it
+  // shows the installed app's version (from the native bridge); on the web
+  // it shows the latest published version from /app-version.json.
+  const [appVersionLabel, setAppVersionLabel] = useState('');
+  useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        OfficeMateDownloader?: {
+          getVersionName?: () => string;
+          getVersionCode?: () => number;
+        };
+      }
+    ).OfficeMateDownloader;
+    try {
+      const name = bridge?.getVersionName?.();
+      if (name) {
+        setAppVersionLabel(`App Version ${name}`);
+        return;
+      }
+      const code = bridge?.getVersionCode?.();
+      if (code) {
+        setAppVersionLabel(`App Version ${code}`);
+        return;
+      }
+    } catch {
+      // fall through to the published version
+    }
+    void fetch(`/app-version.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info: { versionName?: string } | null) => {
+        if (info?.versionName) setAppVersionLabel(`Version ${info.versionName}`);
+      })
+      .catch(() => {});
+  }, []);
+
   // Login state
   const [recentIds, setRecentIds] = useState<RecentLoginEntry[]>(() => getRecentLoginIds());
   const [userId, setUserId] = useState<string>(() => getRecentLoginIds()[0]?.bdNo ?? '');
@@ -1309,6 +1344,15 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                   : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
           </div>
+        ) : null}
+
+        {appVersionLabel ? (
+          <p
+            className="mt-5 text-center text-[11px] tracking-widest text-slate-500 uppercase"
+            style={TIMES_FONT}
+          >
+            {appVersionLabel}
+          </p>
         ) : null}
       </motion.div>
     </div>

@@ -2444,7 +2444,9 @@ export async function exportHtmlItemsToPdf(
       }
     }
 
-    pdf.save(filename);
+    // Route through triggerFileDownload (NOT pdf.save): jsPDF's own save
+    // bypasses the Android bridge, so PDFs silently vanished in the app.
+    triggerFileDownload(pdf.output('blob'), filename);
   } finally {
     document.body.removeChild(host);
   }
