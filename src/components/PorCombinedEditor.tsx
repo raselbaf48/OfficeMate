@@ -42,6 +42,9 @@ interface PorCombinedEditorProps {
   // When set (sidebar POR → Airmen → Marriage), the occurrences section
   // is locked to this sub-tab and the sub-tab switcher is hidden.
   occLock?: OccurrenceSubTab;
+  // When set (sidebar POR → Airmen focus views), the 'C' Allowances
+  // section shows only these sub-tabs.
+  allceLock?: AllowanceSubTab[];
 }
 
 type AllowanceSubTab = 'tjra' | 'mlr_auth' | 'mlr_cont' | 'rec' | 'hra';
@@ -860,8 +863,14 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   onHeaderFieldChange,
   onLoadSample,
   occLock,
+  allceLock,
 }) => {
-  const [allceTab, setAllceTab] = useState<AllowanceSubTab>('tjra');
+  const [allceTabState, setAllceTab] = useState<AllowanceSubTab>('tjra');
+  const allceTab: AllowanceSubTab = allceLock
+    ? allceLock.includes(allceTabState)
+      ? allceTabState
+      : allceLock[0]
+    : allceTabState;
   const [occTabState, setOccTab] = useState<OccurrenceSubTab>('marriage');
   const occTab = occLock ?? occTabState;
   const [searchQuery, setSearchQuery] = useState('');
@@ -2124,7 +2133,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
-          {subTabs.map((st) => {
+          {subTabs
+            .filter((st) => !allceLock || allceLock.includes(st.id))
+            .map((st) => {
             const isTabActive = allceTab === st.id;
             const isHidden = !st.enabled || cParentHidden;
             return (

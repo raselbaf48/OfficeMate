@@ -774,21 +774,44 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     return validateFieldValues(activeTemplate.fields, computedValues);
   }, [activeTemplate, computedValues]);
 
+  // In a POR focus view (Leave / Marriage), the preview and exports are
+  // rendered from a filtered copy of the data — only the parts that
+  // belong to that view — while the stored values keep everything.
+  const effectiveValues = useMemo(() => {
+    if (!porFocus || activeTemplate?.id !== 'tpl-por-combined') return computedValues;
+    const data = parsePorCombinedData(computedValues.por_combined_json, computedValues);
+    const filtered: PorCombinedData =
+      porFocus === 'leave'
+        ? { ...data, hra_enabled: false, occurrences_enabled: false }
+        : {
+            ...data,
+            leave_enabled: false,
+            tjra_enabled: false,
+            mlr_auth_enabled: false,
+            mlr_cont_enabled: false,
+            rec_allce_enabled: false,
+            child_enabled: false,
+            name_change_enabled: false,
+            punishment_enabled: false,
+          };
+    return { ...computedValues, por_combined_json: JSON.stringify(filtered) };
+  }, [computedValues, porFocus, activeTemplate?.id]);
+
   const rendered = useMemo(() => {
     if (!activeTemplate) return { html: '', unfilledKeys: [] };
-    return renderTemplateBody(activeTemplate, computedValues, settings.dateFormat, {
+    return renderTemplateBody(activeTemplate, effectiveValues, settings.dateFormat, {
       highlightUnfilled: false,
       blankDotted: true,
     });
-  }, [activeTemplate, computedValues, settings.dateFormat]);
+  }, [activeTemplate, effectiveValues, settings.dateFormat]);
 
   const renderedClean = useMemo(() => {
     if (!activeTemplate) return { html: '', unfilledKeys: [] };
-    return renderTemplateBody(activeTemplate, computedValues, settings.dateFormat, {
+    return renderTemplateBody(activeTemplate, effectiveValues, settings.dateFormat, {
       highlightUnfilled: false,
       blankDotted: true,
     });
-  }, [activeTemplate, computedValues, settings.dateFormat]);
+  }, [activeTemplate, effectiveValues, settings.dateFormat]);
 
   useEffect(() => {
     const el = previewInnerRef.current;
@@ -1784,9 +1807,9 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
 
   const visibleSectionCards =
     activeTemplate?.id === 'tpl-por-combined' && porFocus === 'leave'
-      ? sectionCards.filter((c) => c.id === 'porc_leave')
+      ? sectionCards.filter((c) => c.id === 'porc_leave' || c.id === 'porc_allowances')
       : activeTemplate?.id === 'tpl-por-combined' && porFocus === 'marriage'
-        ? sectionCards.filter((c) => c.id === 'porc_occurrences')
+        ? sectionCards.filter((c) => c.id === 'porc_allowances' || c.id === 'porc_occurrences')
         : sectionCards;
 
   const cycleYears: number[] = [];
@@ -2629,6 +2652,13 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                         <PorCombinedEditor
                           activeSection={activeSection}
                           occLock={porFocus === 'marriage' ? 'marriage' : undefined}
+                          allceLock={
+                            porFocus === 'marriage'
+                              ? ['hra']
+                              : porFocus === 'leave'
+                                ? ['tjra', 'mlr_auth', 'mlr_cont', 'rec']
+                                : undefined
+                          }
                           data={parsePorCombinedData(rawValues.por_combined_json, rawValues)}
                           ranks={settings.ranks ?? []}
                           trades={settings.trades ?? DEFAULT_BAF_TRADES}
