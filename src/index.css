@@ -1254,15 +1254,16 @@ body::-webkit-scrollbar {
 }
 
 /* Keyboard-open layout (the om-kb-open class is toggled from App.tsx
-   while a field is focused): modal overlays dock their card to the top
-   of the screen, and the card gains deep bottom padding inside its
-   scroll area, so every field — and the Submit button — can be
-   scrolled clear of the on-screen keyboard. Needed because the app
-   WebView does not resize its layout viewport for the keyboard. */
+   while a field is focused): modal cards dock just above the keyboard
+   and shrink to the space above it, scrolling internally, so every
+   field — and the Submit button — stays visible with no large empty
+   gap. Needed because the app WebView does not resize its layout
+   viewport for the keyboard (42vh ≈ this device's keyboard height). */
 body.om-kb-open .fixed.inset-0.flex.items-center {
-  align-items: flex-start;
-  padding-top: 1.5vh;
+  align-items: flex-end;
+  padding-top: 0;
+  padding-bottom: 42vh;
 }
-body.om-kb-open .fixed.inset-0 > div {
-  padding-bottom: 58vh;
+body.om-kb-open .fixed.inset-0.flex.items-center > div {
+  max-height: 54vh;
 }

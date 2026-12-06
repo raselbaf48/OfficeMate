@@ -92,6 +92,8 @@ const TWO_DATE_GRID_COLS =
   'grid-cols-[84px_78px_minmax(130px,1.4fr)_minmax(118px,1.1fr)_104px_104px_58px]';
 const LEAVE_GRID_COLS =
   'grid-cols-[84px_78px_minmax(125px,1.4fr)_minmax(116px,1.1fr)_100px_100px_50px_70px_86px_58px]';
+const OCC_GRID_COLS =
+  'grid-cols-[84px_78px_minmax(150px,1.5fr)_minmax(130px,1.2fr)_58px]';
 
 function computeInclusiveDays(fromStr: string, toStr: string): string | null {
   const dFrom = parseFlexibleDate(fromStr);
@@ -3535,7 +3537,15 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           No entries in {activeOcc.label}. Click &quot;Add Entry&quot; to include this section in the Combined POR.
         </p>
       ) : (
-        <div className="max-h-72 overflow-auto space-y-2 pr-1">
+        <div className="max-h-72 overflow-auto pr-1">
+          <div className="min-w-[620px] space-y-2">
+            <div className={`${headerRowBaseCls} ${OCC_GRID_COLS}`}>
+              <span>BD No</span>
+              <span>Rank</span>
+              <span>Name</span>
+              <span>Trade &amp; Gp</span>
+              <span>Action</span>
+            </div>
           {displayedOccEntries.map(({ row: rawEntry, idx }) => {
             let entry = rawEntry;
             if (rawEntry.occurrence) {
@@ -3554,9 +3564,9 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
             return (
               <div
                 key={entry.id || `${occTab}-${idx}`}
-                className={`min-w-[620px] bg-[#0C1526] border ${complete ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5 space-y-1.5`}
+                className={`bg-[#0C1526] border ${complete ? 'border-slate-800' : 'border-amber-500/40'} rounded-md p-2 md:p-1.5 space-y-1.5`}
               >
-                <div className="grid md:grid-cols-[84px_78px_minmax(150px,1.5fr)_minmax(130px,1.2fr)_58px] gap-1.5 items-end md:items-center">
+                <div className={`grid ${OCC_GRID_COLS} gap-1.5 items-center`}>
                   <div className="md:col-span-1 min-w-0">
                     <span className={mobileFieldLblCls}>BD No</span>
                     <div className={`${roCellCls} font-mono font-semibold text-emerald-400`}>{entry.bd_no || '—'}</div>
@@ -3611,6 +3621,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
               </div>
             );
           })}
+          </div>
         </div>
       )}
             {showAddOccModal && occDraft && (
