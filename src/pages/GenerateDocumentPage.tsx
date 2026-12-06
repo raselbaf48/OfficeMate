@@ -13,6 +13,8 @@ import {
   RotateCcw,
   SlidersHorizontal,
   User,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
@@ -302,6 +304,9 @@ interface GenerateDocumentPageProps {
   initialPersonId?: string;
   initialActiveSection?: string | null;
   onActiveSectionChange?: (sec: string) => void;
+  // Sidebar POR → Airmen focus: 'leave' shows only the 'K' Leave section,
+  // 'marriage' only the 'L' Marriage entries; null = full Combined POR.
+  porFocus?: 'leave' | 'marriage' | null;
   onSelectTemplateId: (id: string) => void;
   exportTriggerRef?: React.MutableRefObject<((kind: 'pdf' | 'docx') => void) | null>;
   onExportingChange?: (kind: 'pdf' | 'docx' | null) => void;
@@ -321,6 +326,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   initialPersonId,
   initialActiveSection,
   onActiveSectionChange,
+  porFocus,
   exportTriggerRef,
   onExportingChange,
   onSaveToHistory,
@@ -408,6 +414,11 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     const ratio = Math.floor((available / paperWidthPx) * 1000) / 1000;
     return Math.min(1.0, Math.max(0.32, ratio));
   }, [previewContainerWidth, paperWidthPx]);
+
+  // User zoom on top of the auto-fit zoom (1 = fit to width). The
+  // preview area scrolls when the zoomed page is larger than it.
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const effectiveZoom = fitZoom * previewZoom;
 
   const updateActivePageOverride = (patch: Partial<PageSettings>) => {
     if (!activeTemplate) return;
@@ -558,6 +569,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     resumeSectionRef.current = undefined;
     setActiveSection(restoredSec || getDefaultSectionForTemplate(activeTemplate.id));
     setShowErrors(false);
+    setPreviewZoom(1);
     setCustomTradeFieldKey(null);
     setCustomTradeDraft('');
     setBnInputLang('bn');
@@ -569,6 +581,15 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   useEffect(() => {
     onActiveSectionChangeRef.current?.(activeSection);
   }, [activeSection]);
+
+  // Sidebar POR → Airmen focus modes: jump to the focused section and
+  // keep the form open while a focus is active (the section tab row is
+  // filtered down to just that section below).
+  useEffect(() => {
+    if (!porFocus || activeTemplate?.id !== 'tpl-por-combined') return;
+    setActiveSection(porFocus === 'leave' ? 'porc_leave' : 'porc_occurrences');
+    setFormExpanded(true);
+  }, [porFocus, activeTemplate?.id]);
 
   useEffect(() => {
     if (!activeTemplate || activeTemplate.id === 'tpl-por-combined' || !onUpsertAirman) return;
@@ -1761,6 +1782,13 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     };
   });
 
+  const visibleSectionCards =
+    activeTemplate?.id === 'tpl-por-combined' && porFocus === 'leave'
+      ? sectionCards.filter((c) => c.id === 'porc_leave')
+      : activeTemplate?.id === 'tpl-por-combined' && porFocus === 'marriage'
+        ? sectionCards.filter((c) => c.id === 'porc_occurrences')
+        : sectionCards;
+
   const cycleYears: number[] = [];
   for (let y = 2018; y <= 2038; y++) {
     cycleYears.push(y);
@@ -2427,9 +2455,9 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         >
           <div className="flex items-center gap-1.5">
             <div
-              className={`flex lg:grid ${sectionCards.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} items-center gap-1 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+              className={`flex lg:grid ${visibleSectionCards.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} items-center gap-1 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
             >
-              {sectionCards.map((sec) => {
+              {visibleSectionCards.map((sec) => {
                 const isActive = formExpanded && activeSection === sec.id;
                 const vis = sec.visibilityToggle;
                 const isHidden = vis ? !vis.isVisible : false;
@@ -2600,6 +2628,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                       >
                         <PorCombinedEditor
                           activeSection={activeSection}
+                          occLock={porFocus === 'marriage' ? 'marriage' : undefined}
                           data={parsePorCombinedData(rawValues.por_combined_json, rawValues)}
                           ranks={settings.ranks ?? []}
                           trades={settings.trades ?? DEFAULT_BAF_TRADES}
@@ -2756,6 +2785,37 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                 <span>Clear</span>
               </button>
 
+              <div className="inline-flex items-center rounded-md border border-slate-700 bg-[#111C31] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.max(0.5, Math.round((z / 1.25) * 100) / 100))}
+                  disabled={previewZoom <= 0.5}
+                  title="Zoom out"
+                  aria-label="Zoom out preview"
+                  className="px-1.5 py-1 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom(1)}
+                  title="Reset zoom (fit to width)"
+                  aria-label="Reset preview zoom"
+                  className="px-1 py-1 text-[11px] font-medium text-slate-300 hover:text-white tabular-nums min-w-[42px] text-center transition-colors"
+                >
+                  {Math.round(previewZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.min(3, Math.round(z * 1.25 * 100) / 100))}
+                  disabled={previewZoom >= 3}
+                  title="Zoom in"
+                  aria-label="Zoom in preview"
+                  className="px-1.5 py-1 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setPageSetupOpen((v) => !v)}
@@ -2870,15 +2930,15 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             ) : null}
           </AnimatePresence>
 
-          <div ref={previewContainerRef} className="w-full overflow-hidden p-1 sm:p-2.5">
-            <div className="w-full flex flex-col items-center">
+          <div ref={previewContainerRef} className="w-full overflow-auto p-1 sm:p-2.5">
+            <div className={`w-full flex flex-col ${previewZoom > 1 ? 'items-start' : 'items-center'}`}>
               <div
                 style={{
-                  width: `${(effectivePageSettings.size === 'Legal' ? 215.9 : 210) * fitZoom}mm`,
+                  width: `${(effectivePageSettings.size === 'Legal' ? 215.9 : 210) * effectiveZoom}mm`,
                   height:
                     previewNaturalHeight > 0
-                      ? `${Math.ceil(previewNaturalHeight * fitZoom) + 2}px`
-                      : `${(effectivePageSettings.size === 'Legal' ? 355.6 : 297) * fitZoom}mm`,
+                      ? `${Math.ceil(previewNaturalHeight * effectiveZoom) + 2}px`
+                      : `${(effectivePageSettings.size === 'Legal' ? 355.6 : 297) * effectiveZoom}mm`,
                   overflow: 'hidden',
                 }}
               >
@@ -2886,7 +2946,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                   <A4DocumentPreview
                     renderedHtml={rendered.html}
                     pageSettings={effectivePageSettings}
-                    zoom={fitZoom}
+                    zoom={effectiveZoom}
                   />
                 </div>
               </div>

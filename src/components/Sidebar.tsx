@@ -34,6 +34,8 @@ interface SidebarProps {
   activeTemplateId: string | null;
   resolvedTheme: 'light' | 'dark';
   onSelectDocument: (templateId: string) => void;
+  porFocus: 'leave' | 'marriage' | null;
+  onSelectPorView: (view: 'leave' | 'marriage' | 'combined') => void;
   onNavigate: (route: NavRoute) => void;
   unitName: string;
   pinEnabled: boolean;
@@ -135,11 +137,33 @@ const RATION_SUB_IDS = new Set([
   ...RATION_CERT_IDS,
 ]);
 
+// POR → Airmen leaves: Leave and Marriage open the Combined POR showing
+// only that section; Combined opens the full Combined POR.
+const POR_AIRMEN_ITEMS = [
+  {
+    view: 'leave' as const,
+    label: 'Leave',
+    icon: CalendarDays,
+  },
+  {
+    view: 'marriage' as const,
+    label: 'Marriage',
+    icon: Heart,
+  },
+  {
+    view: 'combined' as const,
+    label: 'Combined',
+    icon: FileSpreadsheet,
+  },
+];
+
 export const Sidebar: React.FC<SidebarProps> = ({
   activeRoute,
   activeTemplateId,
   resolvedTheme,
   onSelectDocument,
+  porFocus,
+  onSelectPorView,
   onNavigate,
   unitName,
   pinEnabled,
@@ -214,6 +238,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setLeaveOpen(true);
     }
   }, [isLeaveChildActive]);
+
+  const isPorActive = activeRoute === 'generate' && activeTemplateId === 'tpl-por-combined';
+  const [porOpen, setPorOpen] = useState<boolean>(true);
+  const [airmenOpen, setAirmenOpen] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (isPorActive) {
+      setPorOpen(true);
+      setAirmenOpen(true);
+    }
+  }, [isPorActive]);
+
+  const handleSelectPorView = (view: 'leave' | 'marriage' | 'combined') => {
+    onSelectPorView(view);
+    onCloseMobile();
+  };
 
   useEffect(() => {
     if (isRationChildActive) {
@@ -376,25 +416,133 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : null}
 
-        {/* Direct POR Button (Combined POR) */}
-        {(() => {
-          const isPorActive = activeRoute === 'generate' && activeTemplateId === 'tpl-por-combined';
-          return (
-            <button
-              type="button"
-              onClick={() => handleSelectDoc('tpl-por-combined')}
-              title="POR"
-              className={`w-full flex items-center rounded-lg text-[13px] font-medium transition-colors ${
-                isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'
-              } ${isPorActive ? activeLeafClass : idleLeafClass}`}
-            >
+        {/* Expandable POR -> Airmen -> Leave / Marriage / Combined */}
+        <div className="pt-0.5 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (isCollapsed) {
+                onToggleCollapse();
+                setPorOpen(true);
+                setAirmenOpen(true);
+              } else {
+                setPorOpen((prev) => !prev);
+              }
+            }}
+            aria-expanded={porOpen}
+            title="POR"
+            className={`w-full flex items-center rounded-lg text-[13px] font-medium transition-colors ${
+              isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'
+            } ${isPorActive ? activeGroupClass : idleLeafClass}`}
+          >
+            <span className={`flex items-center ${isCollapsed ? '' : 'gap-2.5 min-w-0'}`}>
               <FileSpreadsheet
-                className={`w-4 h-4 shrink-0 ${isPorActive ? activeIconClass : idleIconClass}`}
+                className={`w-4 h-4 shrink-0 ${
+                  isPorActive
+                    ? isLight
+                      ? 'text-emerald-700'
+                      : 'text-emerald-400'
+                    : idleIconClass
+                }`}
               />
               {!isCollapsed ? <span className="truncate">POR</span> : null}
-            </button>
-          );
-        })()}
+            </span>
+            {!isCollapsed ? (
+              <motion.span
+                animate={{ rotate: porOpen ? 90 : 0 }}
+                transition={ACCORDION_TRANSITION}
+                className="shrink-0 flex items-center"
+              >
+                <ChevronRight className={`w-4 h-4 ${chevronClass}`} />
+              </motion.span>
+            ) : null}
+          </button>
+
+          <AnimatePresence initial={false}>
+            {!isCollapsed && porOpen ? (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={ACCORDION_TRANSITION}
+                className="overflow-hidden"
+              >
+                <div className={`ml-3.5 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
+                  <button
+                    type="button"
+                    onClick={() => setAirmenOpen((prev) => !prev)}
+                    aria-expanded={airmenOpen}
+                    title="Airmen"
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors ${
+                      isPorActive ? activeSubGroupClass : idleLeafClass
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Users
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isPorActive
+                            ? isLight
+                              ? 'text-emerald-700'
+                              : 'text-emerald-400'
+                            : idleIconClass
+                        }`}
+                      />
+                      <span className="truncate">Airmen</span>
+                    </span>
+                    <motion.span
+                      animate={{ rotate: airmenOpen ? 90 : 0 }}
+                      transition={ACCORDION_TRANSITION}
+                      className="shrink-0 flex items-center"
+                    >
+                      <ChevronRight className={`w-3.5 h-3.5 ${chevronClass}`} />
+                    </motion.span>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {airmenOpen ? (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={ACCORDION_TRANSITION}
+                        className="overflow-hidden"
+                      >
+                        <div className={`ml-3 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
+                          {POR_AIRMEN_ITEMS.map((item) => {
+                            const ItemIcon = item.icon;
+                            const isLeafActive =
+                              isPorActive &&
+                              (item.view === 'combined'
+                                ? porFocus === null
+                                : porFocus === item.view);
+                            return (
+                              <button
+                                key={item.view}
+                                type="button"
+                                onClick={() => handleSelectPorView(item.view)}
+                                title={item.label}
+                                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors ${
+                                  isLeafActive ? activeLeafClass : idleLeafClass
+                                }`}
+                              >
+                                <ItemIcon
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isLeafActive ? activeIconClass : idleIconClass
+                                  }`}
+                                />
+                                <span className="truncate">{item.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
 
         {docItems.map((item) => {
           const Icon = item.icon;

@@ -39,6 +39,9 @@ interface PorCombinedEditorProps {
   onChange: (next: PorCombinedData) => void;
   onHeaderFieldChange: (key: string, val: string) => void;
   onLoadSample: () => void;
+  // When set (sidebar POR → Airmen → Marriage), the occurrences section
+  // is locked to this sub-tab and the sub-tab switcher is hidden.
+  occLock?: OccurrenceSubTab;
 }
 
 type AllowanceSubTab = 'tjra' | 'mlr_auth' | 'mlr_cont' | 'rec' | 'hra';
@@ -856,9 +859,11 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
   onChange,
   onHeaderFieldChange,
   onLoadSample,
+  occLock,
 }) => {
   const [allceTab, setAllceTab] = useState<AllowanceSubTab>('tjra');
-  const [occTab, setOccTab] = useState<OccurrenceSubTab>('marriage');
+  const [occTabState, setOccTab] = useState<OccurrenceSubTab>('marriage');
+  const occTab = occLock ?? occTabState;
   const [searchQuery, setSearchQuery] = useState('');
   const [draftIds, setDraftIds] = useState<Record<string, true>>({});
   // Edit-mode state: rows are read-only until Edit is clicked; Edit reopens the
@@ -3474,6 +3479,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           </button>
         </div>
       )}
+      {!occLock ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {(Object.keys(occConfig) as OccurrenceSubTab[]).map((k) => {
@@ -3521,6 +3527,7 @@ export const PorCombinedEditor: React.FC<PorCombinedEditorProps> = ({
           })}
         </div>
       </div>
+      ) : null}
 
       <FilterSortBar
         searchQuery={searchQuery}
