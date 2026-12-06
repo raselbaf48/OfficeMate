@@ -30,6 +30,20 @@ export default defineConfig(() => {
           display: 'standalone',
           start_url: '/',
           scope: '/',
+          // Lets Chrome detect the installed Android app
+          // (navigator.getInstalledRelatedApps) so the login portal can
+          // hide its "Download Android App" button on devices that
+          // already have the latest app. The relationship is verified
+          // through /.well-known/assetlinks.json and the app's
+          // asset_statements meta-data.
+          prefer_related_applications: false,
+          related_applications: [
+            {
+              platform: 'play',
+              id: 'baf.officemate.app',
+              url: 'https://play.google.com/store/apps/details?id=baf.officemate.app',
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',

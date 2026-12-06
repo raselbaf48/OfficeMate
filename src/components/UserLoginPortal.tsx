@@ -75,6 +75,23 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
       window.removeEventListener('om-app-installed', onInstalled);
     };
   }, []);
+  // If the OfficeMate Android app is already installed on this device,
+  // hide the download button (Chrome can report this via
+  // getInstalledRelatedApps, verified through assetlinks.json).
+  useEffect(() => {
+    const nav = navigator as unknown as {
+      getInstalledRelatedApps?: () => Promise<Array<{ id?: string }>>;
+    };
+    if (typeof nav.getInstalledRelatedApps !== 'function') return;
+    void nav
+      .getInstalledRelatedApps()
+      .then((apps) => {
+        if (apps?.some((a) => a.id === 'baf.officemate.app')) {
+          setAppInstalled(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const downloadPlatform = useMemo<'android' | 'ios' | 'desktop'>(() => {
     if (typeof navigator === 'undefined') return 'desktop';
     const ua = navigator.userAgent || '';
