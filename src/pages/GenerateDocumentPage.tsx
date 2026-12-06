@@ -302,9 +302,6 @@ interface GenerateDocumentPageProps {
   initialPersonId?: string;
   initialActiveSection?: string | null;
   onActiveSectionChange?: (sec: string) => void;
-  // Sidebar POR → Airmen focus: 'leave' shows only the 'K' Leave section,
-  // 'marriage' only the 'L' Marriage entries; null = full Combined POR.
-  porFocus?: 'leave' | 'marriage' | null;
   onSelectTemplateId: (id: string) => void;
   exportTriggerRef?: React.MutableRefObject<((kind: 'pdf' | 'docx') => void) | null>;
   onExportingChange?: (kind: 'pdf' | 'docx' | null) => void;
@@ -324,7 +321,6 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
   initialPersonId,
   initialActiveSection,
   onActiveSectionChange,
-  porFocus,
   exportTriggerRef,
   onExportingChange,
   onSaveToHistory,
@@ -583,15 +579,6 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     onActiveSectionChangeRef.current?.(activeSection);
   }, [activeSection]);
 
-  // Sidebar POR → Airmen focus modes: jump to the focused section and
-  // keep the form open while a focus is active (the section tab row is
-  // filtered down to just that section below).
-  useEffect(() => {
-    if (!porFocus || activeTemplate?.id !== 'tpl-por-combined') return;
-    setActiveSection(porFocus === 'leave' ? 'porc_leave' : 'porc_occurrences');
-    setFormExpanded(true);
-  }, [porFocus, activeTemplate?.id]);
-
   useEffect(() => {
     if (!activeTemplate || activeTemplate.id === 'tpl-por-combined' || !onUpsertAirman) return;
     if (!userEditedAirmanRef.current || bdChangedUnconfirmedRef.current || bdInputFocusedRef.current) {
@@ -775,44 +762,21 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     return validateFieldValues(activeTemplate.fields, computedValues);
   }, [activeTemplate, computedValues]);
 
-  // In a POR focus view (Leave / Marriage), the preview and exports are
-  // rendered from a filtered copy of the data — only the parts that
-  // belong to that view — while the stored values keep everything.
-  const effectiveValues = useMemo(() => {
-    if (!porFocus || activeTemplate?.id !== 'tpl-por-combined') return computedValues;
-    const data = parsePorCombinedData(computedValues.por_combined_json, computedValues);
-    const filtered: PorCombinedData =
-      porFocus === 'leave'
-        ? { ...data, hra_enabled: false, occurrences_enabled: false }
-        : {
-            ...data,
-            leave_enabled: false,
-            tjra_enabled: false,
-            mlr_auth_enabled: false,
-            mlr_cont_enabled: false,
-            rec_allce_enabled: false,
-            child_enabled: false,
-            name_change_enabled: false,
-            punishment_enabled: false,
-          };
-    return { ...computedValues, por_combined_json: JSON.stringify(filtered) };
-  }, [computedValues, porFocus, activeTemplate?.id]);
-
   const rendered = useMemo(() => {
     if (!activeTemplate) return { html: '', unfilledKeys: [] };
-    return renderTemplateBody(activeTemplate, effectiveValues, settings.dateFormat, {
+    return renderTemplateBody(activeTemplate, computedValues, settings.dateFormat, {
       highlightUnfilled: false,
       blankDotted: true,
     });
-  }, [activeTemplate, effectiveValues, settings.dateFormat]);
+  }, [activeTemplate, computedValues, settings.dateFormat]);
 
   const renderedClean = useMemo(() => {
     if (!activeTemplate) return { html: '', unfilledKeys: [] };
-    return renderTemplateBody(activeTemplate, effectiveValues, settings.dateFormat, {
+    return renderTemplateBody(activeTemplate, computedValues, settings.dateFormat, {
       highlightUnfilled: false,
       blankDotted: true,
     });
-  }, [activeTemplate, effectiveValues, settings.dateFormat]);
+  }, [activeTemplate, computedValues, settings.dateFormat]);
 
   useEffect(() => {
     const el = previewInnerRef.current;
@@ -1906,13 +1870,6 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     };
   });
 
-  const visibleSectionCards =
-    activeTemplate?.id === 'tpl-por-combined' && porFocus === 'leave'
-      ? sectionCards.filter((c) => c.id === 'porc_leave' || c.id === 'porc_allowances')
-      : activeTemplate?.id === 'tpl-por-combined' && porFocus === 'marriage'
-        ? sectionCards.filter((c) => c.id === 'porc_allowances' || c.id === 'porc_occurrences')
-        : sectionCards;
-
   const cycleYears: number[] = [];
   for (let y = 2018; y <= 2038; y++) {
     cycleYears.push(y);
@@ -2579,9 +2536,9 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
         >
           <div className="flex items-center gap-1.5">
             <div
-              className={`flex lg:grid ${visibleSectionCards.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} items-center gap-1 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+              className={`flex lg:grid ${sectionCards.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} items-center gap-1 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
             >
-              {visibleSectionCards.map((sec) => {
+              {sectionCards.map((sec) => {
                 const isActive = formExpanded && activeSection === sec.id;
                 const vis = sec.visibilityToggle;
                 const isHidden = vis ? !vis.isVisible : false;
@@ -2752,14 +2709,6 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                       >
                         <PorCombinedEditor
                           activeSection={activeSection}
-                          occLock={porFocus === 'marriage' ? 'marriage' : undefined}
-                          allceLock={
-                            porFocus === 'marriage'
-                              ? ['hra']
-                              : porFocus === 'leave'
-                                ? ['tjra', 'mlr_auth', 'mlr_cont', 'rec']
-                                : undefined
-                          }
                           data={parsePorCombinedData(rawValues.por_combined_json, rawValues)}
                           ranks={settings.ranks ?? []}
                           trades={settings.trades ?? DEFAULT_BAF_TRADES}

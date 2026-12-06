@@ -149,7 +149,6 @@ export default function App() {
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>('tpl-jsi-8-80');
   const [resumeActiveSection, setResumeActiveSection] = useState<string | null>(null);
-  const [porFocus, setPorFocus] = useState<'leave' | 'marriage' | null>(null);
   const [reopenValues, setReopenValues] = useState<Record<string, string> | null>(null);
   const [reopenPersonId, setReopenPersonId] = useState<string | undefined>(undefined);
 
@@ -1431,24 +1430,15 @@ export default function App() {
         activeTemplateId={selectedTemplateId}
         resolvedTheme={resolvedTheme}
         onSelectDocument={(templateId) => {
-          setPorFocus(null);
           setSelectedTemplateId(templateId);
           setResumeActiveSection(null);
           setReopenValues(null);
           setReopenPersonId(undefined);
           setRoute('generate');
         }}
-        porFocus={porFocus}
-        onSelectPorView={(view) => {
-          setPorFocus(view === 'combined' ? null : view);
+        onSelectPorView={() => {
           setSelectedTemplateId('tpl-por-combined');
-          setResumeActiveSection(
-            view === 'leave'
-              ? 'porc_leave'
-              : view === 'marriage'
-                ? 'porc_occurrences'
-                : null,
-          );
+          setResumeActiveSection(null);
           setReopenValues(null);
           setReopenPersonId(undefined);
           setRoute('generate');
@@ -1680,7 +1670,6 @@ export default function App() {
               initialPersonId={reopenPersonId}
               initialActiveSection={resumeActiveSection}
               onActiveSectionChange={(sec) => setResumeActiveSection(sec)}
-              porFocus={porFocus}
               onSelectTemplateId={(id) => {
                 setSelectedTemplateId(id);
                 setResumeActiveSection(null);

@@ -34,8 +34,7 @@ interface SidebarProps {
   activeTemplateId: string | null;
   resolvedTheme: 'light' | 'dark';
   onSelectDocument: (templateId: string) => void;
-  porFocus: 'leave' | 'marriage' | null;
-  onSelectPorView: (view: 'leave' | 'marriage' | 'combined') => void;
+  onSelectPorView: (view: 'combined') => void;
   onNavigate: (route: NavRoute) => void;
   unitName: string;
   pinEnabled: boolean;
@@ -137,32 +136,11 @@ const RATION_SUB_IDS = new Set([
   ...RATION_CERT_IDS,
 ]);
 
-// POR → Airmen leaves: Leave and Marriage open the Combined POR showing
-// only that section; Combined opens the full Combined POR.
-const POR_AIRMEN_ITEMS = [
-  {
-    view: 'leave' as const,
-    label: 'Leave',
-    icon: CalendarDays,
-  },
-  {
-    view: 'marriage' as const,
-    label: 'Marriage',
-    icon: Heart,
-  },
-  {
-    view: 'combined' as const,
-    label: 'Combined',
-    icon: FileSpreadsheet,
-  },
-];
-
 export const Sidebar: React.FC<SidebarProps> = ({
   activeRoute,
   activeTemplateId,
   resolvedTheme,
   onSelectDocument,
-  porFocus,
   onSelectPorView,
   onNavigate,
   unitName,
@@ -241,16 +219,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isPorActive = activeRoute === 'generate' && activeTemplateId === 'tpl-por-combined';
   const [porOpen, setPorOpen] = useState<boolean>(true);
-  const [airmenOpen, setAirmenOpen] = useState<boolean>(true);
 
   useEffect(() => {
     if (isPorActive) {
       setPorOpen(true);
-      setAirmenOpen(true);
     }
   }, [isPorActive]);
 
-  const handleSelectPorView = (view: 'leave' | 'marriage' | 'combined') => {
+  const handleSelectPorView = (view: 'combined') => {
     onSelectPorView(view);
     onCloseMobile();
   };
@@ -416,7 +392,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : null}
 
-        {/* Expandable POR -> Airmen -> Leave / Marriage / Combined */}
+        {/* Expandable POR -> Airmen (opens the Combined POR) */}
         <div className="pt-0.5 space-y-1">
           <button
             type="button"
@@ -424,7 +400,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               if (isCollapsed) {
                 onToggleCollapse();
                 setPorOpen(true);
-                setAirmenOpen(true);
               } else {
                 setPorOpen((prev) => !prev);
               }
@@ -470,74 +445,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className={`ml-3.5 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
                   <button
                     type="button"
-                    onClick={() => setAirmenOpen((prev) => !prev)}
-                    aria-expanded={airmenOpen}
+                    onClick={() => handleSelectPorView('combined')}
                     title="Airmen"
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors ${
-                      isPorActive ? activeSubGroupClass : idleLeafClass
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors ${
+                      isPorActive ? activeLeafClass : idleLeafClass
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Users
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isPorActive
-                            ? isLight
-                              ? 'text-emerald-700'
-                              : 'text-emerald-400'
-                            : idleIconClass
-                        }`}
-                      />
-                      <span className="truncate">Airmen</span>
-                    </span>
-                    <motion.span
-                      animate={{ rotate: airmenOpen ? 90 : 0 }}
-                      transition={ACCORDION_TRANSITION}
-                      className="shrink-0 flex items-center"
-                    >
-                      <ChevronRight className={`w-3.5 h-3.5 ${chevronClass}`} />
-                    </motion.span>
+                    <Users
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isPorActive ? activeIconClass : idleIconClass
+                      }`}
+                    />
+                    <span className="truncate">Airmen</span>
                   </button>
-
-                  <AnimatePresence initial={false}>
-                    {airmenOpen ? (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={ACCORDION_TRANSITION}
-                        className="overflow-hidden"
-                      >
-                        <div className={`ml-3 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
-                          {POR_AIRMEN_ITEMS.map((item) => {
-                            const ItemIcon = item.icon;
-                            const isLeafActive =
-                              isPorActive &&
-                              (item.view === 'combined'
-                                ? porFocus === null
-                                : porFocus === item.view);
-                            return (
-                              <button
-                                key={item.view}
-                                type="button"
-                                onClick={() => handleSelectPorView(item.view)}
-                                title={item.label}
-                                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors ${
-                                  isLeafActive ? activeLeafClass : idleLeafClass
-                                }`}
-                              >
-                                <ItemIcon
-                                  className={`w-3.5 h-3.5 shrink-0 ${
-                                    isLeafActive ? activeIconClass : idleIconClass
-                                  }`}
-                                />
-                                <span className="truncate">{item.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </motion.div>
-                    ) : null}
-                  </AnimatePresence>
                 </div>
               </motion.div>
             ) : null}
