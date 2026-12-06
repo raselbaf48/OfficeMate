@@ -13,8 +13,6 @@ import {
   RotateCcw,
   SlidersHorizontal,
   User,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
@@ -415,9 +413,12 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     return Math.min(1.0, Math.max(0.32, ratio));
   }, [previewContainerWidth, paperWidthPx]);
 
-  // User zoom on top of the auto-fit zoom (1 = fit to width). The
-  // preview area scrolls when the zoomed page is larger than it.
+  // User zoom on top of the auto-fit zoom (1 = fit to width). No zoom
+  // buttons: mouse wheel zooms toward the cursor, touch pinch zooms
+  // toward the fingers, and a one-finger/mouse drag pans.
   const [previewZoom, setPreviewZoom] = useState(1);
+  const previewZoomRef = useRef(1);
+  previewZoomRef.current = previewZoom;
   const effectiveZoom = fitZoom * previewZoom;
 
   const updateActivePageOverride = (patch: Partial<PageSettings>) => {
@@ -824,6 +825,106 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     observer.observe(el);
     return () => observer.disconnect();
   }, [activeTemplate?.id, rendered.html, effectivePageSettings]);
+
+  // Gesture zoom for the preview: wheel zooms toward the cursor,
+  // two-finger pinch zooms toward the midpoint, one-pointer drag pans.
+  // The container scrolls horizontally; vertical movement rides the
+  // window scroll because the preview grows with the page.
+  useEffect(() => {
+    const container = previewContainerRef.current;
+    if (!container) return;
+
+    const applyZoom = (factor: number, clientX: number, clientY: number) => {
+      const current = previewZoomRef.current;
+      const next = Math.min(3, Math.max(0.4, current * factor));
+      const applied = next / current;
+      if (applied === 1) return;
+      const rect = container.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const targetLeft = (container.scrollLeft + px) * applied - px;
+      let deltaY = 0;
+      const inner = previewInnerRef.current;
+      if (inner) {
+        const innerRect = inner.getBoundingClientRect();
+        const cy = clientY - innerRect.top;
+        deltaY = cy * (applied - 1);
+      }
+      previewZoomRef.current = next;
+      setPreviewZoom(next);
+      // Apply the scroll anchoring after the zoomed layout is in place,
+      // so the browser does not clamp it against the old content size.
+      requestAnimationFrame(() => {
+        container.scrollLeft = targetLeft;
+        if (deltaY !== 0) window.scrollBy(0, deltaY);
+      });
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      applyZoom(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX, e.clientY);
+    };
+    container.addEventListener('wheel', onWheel, { passive: false });
+
+    const pointers = new Map<number, { x: number; y: number }>();
+    let lastPinchDist = 0;
+    let panStart: { x: number; y: number; sl: number; wy: number } | null = null;
+
+    const onDown = (e: PointerEvent) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        container.setPointerCapture(e.pointerId);
+      } catch {
+        /* noop */
+      }
+      if (pointers.size === 2) {
+        const [p1, p2] = [...pointers.values()];
+        lastPinchDist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+        panStart = null;
+      } else if (pointers.size === 1) {
+        panStart = {
+          x: e.clientX,
+          y: e.clientY,
+          sl: container.scrollLeft,
+          wy: window.scrollY,
+        };
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2 && lastPinchDist > 0) {
+        const [p1, p2] = [...pointers.values()];
+        const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+        if (dist > 0) {
+          applyZoom(
+            dist / lastPinchDist,
+            (p1.x + p2.x) / 2,
+            (p1.y + p2.y) / 2,
+          );
+          lastPinchDist = dist;
+        }
+      } else if (pointers.size === 1 && panStart) {
+        container.scrollLeft = panStart.sl - (e.clientX - panStart.x);
+        window.scrollTo(0, panStart.wy - (e.clientY - panStart.y));
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) lastPinchDist = 0;
+      if (pointers.size === 0) panStart = null;
+    };
+    container.addEventListener('pointerdown', onDown);
+    container.addEventListener('pointermove', onMove);
+    container.addEventListener('pointerup', onUp);
+    container.addEventListener('pointercancel', onUp);
+    return () => {
+      container.removeEventListener('wheel', onWheel);
+      container.removeEventListener('pointerdown', onDown);
+      container.removeEventListener('pointermove', onMove);
+      container.removeEventListener('pointerup', onUp);
+      container.removeEventListener('pointercancel', onUp);
+    };
+  }, [activeTemplate?.id]);
 
   const buildHistoryRecord = (): GeneratedDocument | null => {
     if (!activeTemplate) return null;
@@ -2815,37 +2916,6 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                 <span>Clear</span>
               </button>
 
-              <div className="inline-flex items-center rounded-md border border-slate-700 bg-[#111C31] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom((z) => Math.max(0.5, Math.round((z / 1.25) * 100) / 100))}
-                  disabled={previewZoom <= 0.5}
-                  title="Zoom out"
-                  aria-label="Zoom out preview"
-                  className="px-1.5 py-1 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom(1)}
-                  title="Reset zoom (fit to width)"
-                  aria-label="Reset preview zoom"
-                  className="px-1 py-1 text-[11px] font-medium text-slate-300 hover:text-white tabular-nums min-w-[42px] text-center transition-colors"
-                >
-                  {Math.round(previewZoom * 100)}%
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom((z) => Math.min(3, Math.round(z * 1.25 * 100) / 100))}
-                  disabled={previewZoom >= 3}
-                  title="Zoom in"
-                  aria-label="Zoom in preview"
-                  className="px-1.5 py-1 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
               <button
                 type="button"
                 onClick={() => setPageSetupOpen((v) => !v)}
@@ -2960,7 +3030,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             ) : null}
           </AnimatePresence>
 
-          <div ref={previewContainerRef} className="w-full overflow-auto p-1 sm:p-2.5">
+          <div ref={previewContainerRef} className="w-full overflow-auto p-1 sm:p-2.5 [touch-action:none] cursor-grab active:cursor-grabbing">
             <div className={`w-full flex flex-col ${previewZoom > 1 ? 'items-start' : 'items-center'}`}>
               <div
                 style={{
