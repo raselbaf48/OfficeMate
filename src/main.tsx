@@ -120,10 +120,13 @@ const updateSW = registerSW({
 // (/app-version.json). When a newer app exists, show the same full-screen
 // prompt; "Update Now" hands the APK address to the native bridge, which
 // downloads it with the system DownloadManager (progress in the
-// notification bar) and opens the installer when done.
+// notification bar) and opens the installer when done. The Play Store
+// build reports channel "play" and is skipped here — Play delivers its
+// updates automatically.
 interface NativeAppBridge {
   getVersionCode?: () => number;
   downloadUpdate?: (apkUrl: string) => void;
+  getDistributionChannel?: () => string;
 }
 
 function showAppVersionOverlay(
@@ -203,6 +206,11 @@ function checkNativeAppUpdate() {
     typeof bridge.downloadUpdate !== 'function'
   ) {
     return;
+  }
+  try {
+    if (bridge.getDistributionChannel?.() === 'play') return;
+  } catch {
+    // Older shells have no channel method — they are direct installs.
   }
   let installed = 0;
   try {
