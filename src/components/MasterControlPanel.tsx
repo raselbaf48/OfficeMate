@@ -15,6 +15,7 @@ import {
   History,
   KeyRound,
   LogOut,
+  Mail,
   Menu,
   Pencil,
   Plus,
@@ -39,8 +40,12 @@ import {
   subscribeCrossTabAuthSync,
 } from '../services/authRegistry';
 import {
+  FIREBASE_ADMIN_EMAIL,
   clearFirebaseLoginLogs,
   clearLoginAuthCache,
+  completeAdminSignInWithLink,
+  isNativeAppShell,
+  sendAdminSignInLink,
   signInMasterAdminGoogle,
   signOutFirebaseAdmin,
   subscribeFirebaseAdmin,
@@ -349,6 +354,16 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   }, [activeTab]);
 
   const handleConnectFirebaseAdmin = async () => {
+    // Google popup sign-in cannot work inside the Android app shell; send
+    // the Master to the approvals tab, where the email-link connect lives.
+    if (isNativeAppShell()) {
+      setActiveTab('approvals');
+      onNotify(
+        'info',
+        'Inside the app, connect Firebase Admin with the email link on this page.',
+      );
+      return;
+    }
     setSyncingFirebase(true);
     try {
       const user = await signInMasterAdminGoogle();
@@ -363,6 +378,56 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
       );
     } finally {
       setSyncingFirebase(false);
+    }
+  };
+
+  const [adminLinkSent, setAdminLinkSent] = useState(false);
+  const [adminLinkPaste, setAdminLinkPaste] = useState('');
+  const [adminLinkBusy, setAdminLinkBusy] = useState(false);
+
+  const handleSendAdminSignInLink = async () => {
+    setAdminLinkBusy(true);
+    try {
+      await sendAdminSignInLink();
+      setAdminLinkSent(true);
+      onNotify(
+        'success',
+        `Sign-in link sent to ${FIREBASE_ADMIN_EMAIL}. Open Gmail and tap the link.`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      onNotify(
+        'error',
+        /operation-not-allowed/i.test(message)
+          ? 'Email link sign-in is not enabled yet. In Firebase Console: Authentication → Sign-in method → Email/Password → enable it and turn on "Email link (passwordless sign-in)", then try again.'
+          : `Could not send sign-in link: ${message}`,
+      );
+    } finally {
+      setAdminLinkBusy(false);
+    }
+  };
+
+  const handleCompleteAdminSignInLink = async () => {
+    const link = adminLinkPaste.trim();
+    if (!link) return;
+    setAdminLinkBusy(true);
+    try {
+      const user = await completeAdminSignInWithLink(link);
+      setAdminLinkPaste('');
+      setAdminLinkSent(false);
+      onNotify('success', `Connected Firebase Admin (${user.email || user.uid}).`);
+      if (onSyncFirebaseAuth) {
+        await onSyncFirebaseAuth();
+      }
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? `Sign-in link failed: ${err.message}`
+          : 'Sign-in link failed. Please request a new link.',
+      );
+    } finally {
+      setAdminLinkBusy(false);
     }
   };
 
@@ -1827,28 +1892,73 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                 </div>
 
                 {!firebaseUser ? (
-                  <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 space-y-3">
                     <div className="text-xs text-amber-200 leading-relaxed">
                       <span className="font-bold">Firebase Admin is not connected.</span>{' '}
                       New registration requests are stored in the cloud and stay invisible
-                      here until you connect the admin Google account
-                      (raselbaf48@gmail.com). The queue below only shows requests saved
-                      on this device.
+                      here until the admin account ({FIREBASE_ADMIN_EMAIL}) is connected.
+                      The queue below only shows requests saved on this device.
                     </div>
-                    <button
-                      type="button"
-                      disabled={syncingFirebase}
-                      onClick={() => void handleConnectFirebaseAdmin()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0 disabled:opacity-60"
-                    >
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>
-                        {syncingFirebase ? 'Connecting...' : 'Connect Firebase Admin'}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={adminLinkBusy}
+                        onClick={() => void handleSendAdminSignInLink()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0 disabled:opacity-60"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>
+                          {adminLinkBusy
+                            ? 'Sending...'
+                            : adminLinkSent
+                              ? 'Send Sign-In Link Again'
+                              : `Send Sign-In Link to ${FIREBASE_ADMIN_EMAIL}`}
+                        </span>
+                      </button>
+                      {!isNativeAppShell() ? (
+                        <button
+                          type="button"
+                          disabled={syncingFirebase}
+                          onClick={() => void handleConnectFirebaseAdmin()}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-60"
+                        >
+                          <Cloud className="w-3.5 h-3.5" />
+                          <span>
+                            {syncingFirebase ? 'Connecting...' : 'Connect with Google'}
+                          </span>
+                        </button>
+                      ) : null}
+                    </div>
+                    {adminLinkSent ? (
+                      <div className="space-y-2">
+                        <p className="text-[11px] text-amber-100/80 leading-relaxed">
+                          Link sent. Open Gmail ({FIREBASE_ADMIN_EMAIL}) and tap the
+                          sign-in link — if it opens this app, you are connected. If it
+                          opens the browser instead, copy the full link from the email
+                          and paste it below.
+                        </p>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={adminLinkPaste}
+                            onChange={(e) => setAdminLinkPaste(e.target.value)}
+                            placeholder="Paste the sign-in link from the email here"
+                            className="flex-1 min-w-0 px-3 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-amber-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={adminLinkBusy || !adminLinkPaste.trim()}
+                            onClick={() => void handleCompleteAdminSignInLink()}
+                            className="px-3 py-2 text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 rounded-lg shrink-0 disabled:opacity-60"
+                          >
+                            Connect with Link
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : firebaseUser.email &&
-                  firebaseUser.email.toLowerCase() !== 'raselbaf48@gmail.com' ? (
+                  firebaseUser.email.toLowerCase() !== FIREBASE_ADMIN_EMAIL ? (
                   <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="text-xs text-amber-200 leading-relaxed">
                       <span className="font-bold">

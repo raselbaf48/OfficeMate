@@ -33,7 +33,9 @@ import {
 import {
   approveSignupRequestInFirebase,
   clearLoginAuthCache,
+  completeAdminSignInWithLink,
   deleteMemberAccountFromFirebase,
+  isAdminSignInLink,
   pullFirebaseLoginAccounts,
   pullFirebaseSignupRequests,
   recordLoginLog,
@@ -342,6 +344,31 @@ export default function App() {
   // registration requests while it is connected.
   const [firebaseAdminUser, setFirebaseAdminUser] = useState<unknown>(null);
   useEffect(() => subscribeFirebaseAdmin(setFirebaseAdminUser), []);
+
+  // If the app was opened from the admin email sign-in link, complete the
+  // Firebase Admin sign-in and clean the one-time code out of the URL.
+  useEffect(() => {
+    if (!isAdminSignInLink(window.location.href)) return;
+    void (async () => {
+      try {
+        const user = await completeAdminSignInWithLink(window.location.href);
+        notify(
+          'success',
+          `Firebase Admin connected (${user.email || 'admin'}). Signup requests are now visible in Master Control.`,
+        );
+      } catch (err) {
+        notify(
+          'error',
+          err instanceof Error
+            ? `Admin sign-in link failed: ${err.message}`
+            : 'Admin sign-in link failed. Please request a new link.',
+        );
+      } finally {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Realtime signup-request queue for the Master: new registrations appear in
   // the approval queue immediately, without a manual Sync.

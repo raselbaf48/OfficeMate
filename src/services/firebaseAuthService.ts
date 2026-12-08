@@ -1,4 +1,12 @@
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  User,
+  isSignInWithEmailLink,
+  onAuthStateChanged,
+  sendSignInLinkToEmail,
+  signInWithEmailLink,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
 import {
   Timestamp,
   collection,
@@ -81,6 +89,49 @@ export function subscribeFirebaseAdmin(callback: (user: User | null) => void): (
 export async function signInMasterAdminGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
+}
+
+/** The only account Firestore rules accept as admin (see firestore.rules). */
+export const FIREBASE_ADMIN_EMAIL = 'raselbaf48@gmail.com';
+
+const ADMIN_EMAIL_LINK_KEY = 'officemate_admin_email_link';
+
+/**
+ * Google popup sign-in cannot work inside the Android app shell (the popup
+ * escapes to the system browser and the auth handler rejects it), so the
+ * admin connects with a passwordless email link instead: Firebase mails a
+ * one-time link to the admin inbox, and opening/pasting it completes the
+ * sign-in with a verified email, which is what the rules require.
+ * Requires the Email/Password provider with "Email link" enabled in the
+ * Firebase console.
+ */
+export async function sendAdminSignInLink(): Promise<void> {
+  const actionCodeSettings = {
+    url: `${window.location.origin}/?adminSignIn=1`,
+    handleCodeInApp: true,
+  };
+  window.localStorage.setItem(ADMIN_EMAIL_LINK_KEY, FIREBASE_ADMIN_EMAIL);
+  await sendSignInLinkToEmail(auth, FIREBASE_ADMIN_EMAIL, actionCodeSettings);
+}
+
+export function isAdminSignInLink(url: string): boolean {
+  return isSignInWithEmailLink(auth, url);
+}
+
+export async function completeAdminSignInWithLink(url: string): Promise<User> {
+  const email =
+    window.localStorage.getItem(ADMIN_EMAIL_LINK_KEY) || FIREBASE_ADMIN_EMAIL;
+  const result = await signInWithEmailLink(auth, email, url);
+  window.localStorage.removeItem(ADMIN_EMAIL_LINK_KEY);
+  return result.user;
+}
+
+/** True inside the installed Android app (native bridge present). */
+export function isNativeAppShell(): boolean {
+  const w = window as unknown as {
+    OfficeMateDownloader?: { saveBase64File?: unknown };
+  };
+  return typeof w.OfficeMateDownloader?.saveBase64File === 'function';
 }
 
 export async function signOutFirebaseAdmin(): Promise<void> {
