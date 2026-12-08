@@ -39,6 +39,8 @@ import {
   recordLoginLog,
   rejectSignupRequestInFirebase,
   submitSignupRequestViaFirebase,
+  subscribeFirebaseAdmin,
+  subscribeFirebaseSignupRequests,
   syncAllAuthToFirebase,
   syncMemberAccountToFirebase,
   syncSystemAuthConfigToFirebase,
@@ -334,6 +336,36 @@ export default function App() {
   useEffect(() => {
     void loadInitialAuth();
   }, [loadInitialAuth]);
+
+  // Track the Firebase Admin (Google) sign-in. Firestore rules only let that
+  // account list /signupRequests, so the approval queue can only see cloud
+  // registration requests while it is connected.
+  const [firebaseAdminUser, setFirebaseAdminUser] = useState<unknown>(null);
+  useEffect(() => subscribeFirebaseAdmin(setFirebaseAdminUser), []);
+
+  // Realtime signup-request queue for the Master: new registrations appear in
+  // the approval queue immediately, without a manual Sync.
+  const isMasterSession = currentSession?.role === 'master';
+  useEffect(() => {
+    if (!isMasterSession || !firebaseAdminUser) return;
+    return subscribeFirebaseSignupRequests(
+      (remoteRequests) => {
+        void (async () => {
+          const currentRequests = await authRegistry.getSignupRequests();
+          for (const remoteReq of remoteRequests) {
+            const localReq = currentRequests.find(
+              (r) => normalizeBdNo(r.bdNo) === normalizeBdNo(remoteReq.bdNo),
+            );
+            if (!localReq || localReq.status === 'pending') {
+              await authRegistry.saveSignupRequest(remoteReq);
+            }
+          }
+          setSignupRequests(await authRegistry.getSignupRequests());
+        })();
+      },
+      () => {},
+    );
+  }, [isMasterSession, firebaseAdminUser]);
 
   // Keep authMembers & globalSettings synchronized in real time across components & browser tabs
   useEffect(() => {
@@ -715,7 +747,7 @@ export default function App() {
 
   const handleSubmitSignupRequest = async (
     req: SignupRequest,
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; error?: string; warning?: string }> => {
     const cleanBd = normalizeBdNo(req.bdNo) || req.bdNo.trim();
     if (findPersonByBdNo(authMembers, cleanBd)) {
       return {
@@ -731,6 +763,13 @@ export default function App() {
 
     await authRegistry.saveSignupRequest(req);
     setSignupRequests(await authRegistry.getSignupRequests());
+    if (!fbRes.syncedToFirebase) {
+      return {
+        ok: true,
+        warning:
+          'Your request could not reach the server (network problem), so the Master Admin cannot see it yet. Please check your internet connection and submit the registration again.',
+      };
+    }
     return { ok: true };
   };
 
@@ -827,7 +866,7 @@ export default function App() {
     notify('info', `Declined registration request for BD/${req.bdNo}.`);
   };
 
-  const handleSyncFirebaseAuth = async () => {
+  const handleSyncFirebaseAuth = async (options?: { silent?: boolean }) => {
     const [remoteAccounts, remoteSignups] = await Promise.all([
       pullFirebaseLoginAccounts(),
       pullFirebaseSignupRequests(),
@@ -872,10 +911,12 @@ export default function App() {
     setAuthMembers(mergedMembers);
     setSignupRequests(mergedRequests);
     const { syncedMembers } = await syncAllAuthToFirebase(mergedMembers, globalSettings);
-    notify(
-      'success',
-      `Synced ${syncedMembers} User ID(s) & ${mergedRequests.filter((r) => r.status === 'pending').length} pending request(s) with Firebase.`,
-    );
+    if (!options?.silent) {
+      notify(
+        'success',
+        `Synced ${syncedMembers} User ID(s) & ${mergedRequests.filter((r) => r.status === 'pending').length} pending request(s) with Firebase.`,
+      );
+    }
   };
 
   const handleChangeLoginPin = async (input: {

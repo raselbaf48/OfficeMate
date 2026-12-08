@@ -114,7 +114,7 @@ interface MasterControlPanelProps {
   onApproveSignupRequest: (req: SignupRequest) => Promise<void>;
   onRejectSignupRequest: (req: SignupRequest) => Promise<void>;
   onSaveSettings: (next: AppSettings) => Promise<void>;
-  onSyncFirebaseAuth?: () => Promise<void>;
+  onSyncFirebaseAuth?: (options?: { silent?: boolean }) => Promise<void>;
   onBackupDownload: () => Promise<void>;
   onRestoreBackup: (payload: OfficeMateBackupPayload) => Promise<void>;
   onEnterWorkspace: () => void;
@@ -160,6 +160,15 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   useEffect(() => {
     return subscribeFirebaseAdmin(setFirebaseUser);
   }, []);
+
+  // Auto-sync once when the panel opens with the Firebase Admin already
+  // connected, so the signup approval queue is never silently stale.
+  const autoSyncedRef = useRef(false);
+  useEffect(() => {
+    if (!firebaseUser || autoSyncedRef.current || !onSyncFirebaseAuth) return;
+    autoSyncedRef.current = true;
+    void onSyncFirebaseAuth({ silent: true }).catch(() => {});
+  }, [firebaseUser, onSyncFirebaseAuth]);
 
   // Local reactive login logs listener (including cross-tab updates)
   useEffect(() => {
@@ -1802,7 +1811,61 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                       Approving a request adds the member to the active Database and lets them log in immediately with their chosen PIN.
                     </p>
                   </div>
+                  {firebaseUser ? (
+                    <button
+                      type="button"
+                      disabled={syncingFirebase}
+                      onClick={() => void handleManualFirebaseSync()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60 shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${syncingFirebase ? 'animate-spin' : ''}`}
+                      />
+                      <span>{syncingFirebase ? 'Refreshing...' : 'Refresh Queue'}</span>
+                    </button>
+                  ) : null}
                 </div>
+
+                {!firebaseUser ? (
+                  <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-amber-200 leading-relaxed">
+                      <span className="font-bold">Firebase Admin is not connected.</span>{' '}
+                      New registration requests are stored in the cloud and stay invisible
+                      here until you connect the admin Google account
+                      (raselbaf48@gmail.com). The queue below only shows requests saved
+                      on this device.
+                    </div>
+                    <button
+                      type="button"
+                      disabled={syncingFirebase}
+                      onClick={() => void handleConnectFirebaseAdmin()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0 disabled:opacity-60"
+                    >
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>
+                        {syncingFirebase ? 'Connecting...' : 'Connect Firebase Admin'}
+                      </span>
+                    </button>
+                  </div>
+                ) : firebaseUser.email &&
+                  firebaseUser.email.toLowerCase() !== 'raselbaf48@gmail.com' ? (
+                  <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-amber-200 leading-relaxed">
+                      <span className="font-bold">
+                        Connected as {firebaseUser.email} — this is not the admin account.
+                      </span>{' '}
+                      Cloud registration requests are only visible to raselbaf48@gmail.com.
+                      Disconnect and connect with the admin account.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectFirebaseAdmin()}
+                      className="px-3 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                ) : null}
 
                 {pendingRequests.length === 0 ? (
                   <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-12 text-center text-xs text-slate-400">

@@ -39,7 +39,9 @@ interface UserLoginPortalProps {
   signupRequests: SignupRequest[];
   settings: AppSettings;
   onLoginSuccess: (session: LoggedInSession, loggedInPerson: Person) => Promise<void> | void;
-  onSubmitSignupRequest: (req: SignupRequest) => Promise<{ ok: boolean; error?: string }>;
+  onSubmitSignupRequest: (
+    req: SignupRequest,
+  ) => Promise<{ ok: boolean; error?: string; warning?: string }>;
   onRequestMasterControl: () => void;
 }
 
@@ -173,6 +175,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   const [signupSubmitting, setSignupSubmitting] = useState(false);
   const [signupError, setSignupError] = useState('');
   const [submittedRecord, setSubmittedRecord] = useState<SignupRequest | null>(null);
+  const [submitWarning, setSubmitWarning] = useState<string | null>(null);
 
   const userIdContainerRef = useRef<HTMLDivElement | null>(null);
   const pinInputRef = useRef<HTMLInputElement | null>(null);
@@ -532,6 +535,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         return;
       }
 
+      setSubmitWarning(res.warning || null);
       setSubmittedRecord(requestPayload);
       setMode('submitted');
     } finally {
@@ -1227,6 +1231,12 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 </div>
               ))}
             </div>
+
+            {submitWarning ? (
+              <div className="rounded-xl bg-red-500/[0.08] border border-red-500/40 px-4 py-3 text-xs text-red-200 leading-relaxed">
+                <span className="font-bold">Warning:</span> {submitWarning}
+              </div>
+            ) : null}
 
             <div className="rounded-xl bg-amber-500/[0.07] border border-amber-500/35 p-5 text-center space-y-3">
               <div className="w-12 h-12 mx-auto rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center">

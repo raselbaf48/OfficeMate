@@ -453,32 +453,67 @@ export async function submitSignupRequestViaFirebase(
   }
 }
 
+function mapSignupRequestDoc(
+  id: string,
+  data: FirebaseSignupRequestDoc,
+  fallbackNow: string,
+): SignupRequest {
+  const bdNo = sanitizeAccountId(data.bdNo || id) || id;
+  return {
+    id: `signup-${bdNo}`,
+    bdNo,
+    pinHash: data.pinHash,
+    rank: data.rank || '',
+    name: data.name,
+    nameBn: data.nameBn || undefined,
+    trade: data.trade || '',
+    unit: data.unit || '',
+    status: data.status || 'pending',
+    createdAt: toIsoTimestamp(data.createdAt, fallbackNow),
+    updatedAt: toIsoTimestamp(data.updatedAt, fallbackNow),
+  };
+}
+
 export async function pullFirebaseSignupRequests(): Promise<SignupRequest[]> {
   if (!auth.currentUser) return [];
   const path = SIGNUP_REQUESTS_COLLECTION;
   try {
     const snap = await getDocs(collection(db, SIGNUP_REQUESTS_COLLECTION));
     const fallbackNow = new Date().toISOString();
-    return snap.docs.map((d) => {
-      const data = d.data() as FirebaseSignupRequestDoc;
-      const bdNo = sanitizeAccountId(data.bdNo || d.id) || d.id;
-      return {
-        id: `signup-${bdNo}`,
-        bdNo,
-        pinHash: data.pinHash,
-        rank: data.rank || '',
-        name: data.name,
-        nameBn: data.nameBn || undefined,
-        trade: data.trade || '',
-        unit: data.unit || '',
-        status: data.status || 'pending',
-        createdAt: toIsoTimestamp(data.createdAt, fallbackNow),
-        updatedAt: toIsoTimestamp(data.updatedAt, fallbackNow),
-      };
-    });
+    return snap.docs.map((d) =>
+      mapSignupRequestDoc(d.id, d.data() as FirebaseSignupRequestDoc, fallbackNow),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+/**
+ * Realtime listener for /signupRequests. Firestore rules only allow listing
+ * this collection to the Firebase Admin account, so this stays silent (via
+ * onPermissionError) until the Master connects that Google account.
+ */
+export function subscribeFirebaseSignupRequests(
+  onRequests: (requests: SignupRequest[]) => void,
+  onPermissionError?: (err: unknown) => void,
+): () => void {
+  if (!auth.currentUser) return () => {};
+  return onSnapshot(
+    collection(db, SIGNUP_REQUESTS_COLLECTION),
+    (snapshot) => {
+      const fallbackNow = new Date().toISOString();
+      onRequests(
+        snapshot.docs.map((d) =>
+          mapSignupRequestDoc(d.id, d.data() as FirebaseSignupRequestDoc, fallbackNow),
+        ),
+      );
+    },
+    (error) => {
+      if (onPermissionError) {
+        onPermissionError(error);
+      }
+    },
+  );
 }
 
 export async function approveSignupRequestInFirebase(
