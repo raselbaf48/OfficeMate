@@ -1,12 +1,12 @@
 {
-  "projectId": "officemate-master-cf468",
-  "appId": "1:504780469846:web:0f06fe7b02b3f0a786adf7",
-  "apiKey": "AIzaSyD7Qko_4UfrgZUGK_DHF97sSqPc0X_MnBA",
-  "authDomain": "officemate-master-cf468.firebaseapp.com",
-  "firestoreDatabaseId": "(default)",
-  "storageBucket": "officemate-master-cf468.firebasestorage.app",
-  "messagingSenderId": "504780469846",
+  "projectId": "gen-lang-client-0792290659",
+  "appId": "1:1048779729408:web:547ee385ad3f2be96746e5",
+  "apiKey": "AIzaSyDf2hvt5Pt8AwWSmkV_1yvSCQCpLtlKsiA",
+  "authDomain": "gen-lang-client-0792290659.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-officemate-4d9e9ed5-bb64-4478-a026-f5aaab441402",
+  "storageBucket": "gen-lang-client-0792290659.firebasestorage.app",
+  "messagingSenderId": "1048779729408",
   "measurementId": "",
-  "oAuthClientId": "504780469846-iu7tl8rckkb1tq4o5hi283bkbf8mcoe9.apps.googleusercontent.com",
+  "oAuthClientId": "1048779729408-bd1ujdmicrfg4qg3uvmkjghsli0p5u0j.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

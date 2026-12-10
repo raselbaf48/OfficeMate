@@ -44,6 +44,7 @@ import {
   clearFirebaseLoginLogs,
   clearLoginAuthCache,
   completeAdminSignInWithLink,
+  isFirebaseAdminEmail,
   isNativeAppShell,
   sendAdminSignInLink,
   signInMasterAdminGoogle,
@@ -1958,13 +1959,13 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                     ) : null}
                   </div>
                 ) : firebaseUser.email &&
-                  firebaseUser.email.toLowerCase() !== FIREBASE_ADMIN_EMAIL ? (
+                  !isFirebaseAdminEmail(firebaseUser.email) ? (
                   <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="text-xs text-amber-200 leading-relaxed">
                       <span className="font-bold">
                         Connected as {firebaseUser.email} — this is not the admin account.
                       </span>{' '}
-                      Cloud registration requests are only visible to raselbaf48@gmail.com.
+                      Cloud registration requests are only visible to {FIREBASE_ADMIN_EMAIL}.
                       Disconnect and connect with the admin account.
                     </div>
                     <button

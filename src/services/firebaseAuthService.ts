@@ -91,8 +91,17 @@ export async function signInMasterAdminGoogle(): Promise<User> {
   return result.user;
 }
 
-/** The only account Firestore rules accept as admin (see firestore.rules). */
-export const FIREBASE_ADMIN_EMAIL = 'raselbaf48@gmail.com';
+/** Accounts accepted as Firebase Admin (see firestore.rules). */
+export const FIREBASE_ADMIN_EMAILS = [
+  'rasel399486@gmail.com',
+  'raselbaf48@gmail.com',
+] as const;
+export const FIREBASE_ADMIN_EMAIL = FIREBASE_ADMIN_EMAILS[0];
+
+export function isFirebaseAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (FIREBASE_ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
 
 const ADMIN_EMAIL_LINK_KEY = 'officemate_admin_email_link';
 

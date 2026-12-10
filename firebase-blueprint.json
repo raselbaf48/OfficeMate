@@ -230,6 +230,66 @@
         }
       },
       "required": ["bdNo", "role", "status", "device", "createdAt"]
+    },
+    "WorkspaceCloud": {
+      "title": "WorkspaceCloud",
+      "description": "Serialized per-user OfficeMate workspace backup synchronized to Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerBd": {
+          "type": "string",
+          "description": "Normalized BD Number scope owning this workspace.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64,
+          "description": "ISO timestamp of the latest workspace sync."
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1040000,
+          "description": "JSON-serialized workspace backup payload."
+        }
+      },
+      "required": ["ownerBd", "updatedAt", "payloadJson"]
+    },
+    "UserFirebaseLink": {
+      "title": "UserFirebaseLink",
+      "description": "Per-member custom Firebase project link configuration.",
+      "type": "object",
+      "properties": {
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Google email of the member who owns the linked Firebase project."
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Linked Firebase project ID."
+        },
+        "config": {
+          "type": "object",
+          "description": "Firebase Web SDK configuration object."
+        },
+        "linkedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when the project was linked."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["linked", "disabled"],
+          "maxLength": 20
+        }
+      },
+      "required": ["ownerEmail", "projectId", "config", "linkedAt", "status"]
     }
   },
   "firestore": {
@@ -262,6 +322,18 @@
         "$ref": "#/entities/LoginLog"
       },
       "description": "Realtime login history events readable only by Master Admin."
+    },
+    "/workspaceCloud/{bdNo}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceCloud"
+      },
+      "description": "Per-user workspace cloud sync documents."
+    },
+    "/userFirebaseLinks/{bdNo}": {
+      "schema": {
+        "$ref": "#/entities/UserFirebaseLink"
+      },
+      "description": "Per-member custom Firebase project link registry."
     }
   }
 }
