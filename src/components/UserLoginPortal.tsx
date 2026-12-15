@@ -65,9 +65,10 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
 }) => {
   const [mode, setMode] = useState<'login' | 'signup' | 'submitted'>('login');
 
-  // Smart app-download block: Android visitors get the APK button, desktop
+  // Smart app-install block: Android visitors get the APK button, desktop
   // visitors get the real Windows .exe program, iPhone visitors get the
-  // Add-to-Home-Screen hint. Hidden inside the native app / installed PWA.
+  // Add-to-Home-Screen hint. Shown in browser and installed PWA; hidden
+  // inside the native app / Windows app / when the app is installed.
   const [appInstalled, setAppInstalled] = useState(false);
   const [downloadHint, setDownloadHint] = useState('');
   useEffect(() => {
@@ -101,10 +102,15 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
     return 'desktop';
   }, []);
-  const isStandalonePwa =
+  // Inside the installed Android app the native bridge is present — that
+  // (not mere presence of window.Capacitor) is how the shell is detected.
+  const isNativeShell =
     typeof window !== 'undefined' &&
-    (window.matchMedia?.('(display-mode: standalone)').matches ||
-      (navigator as unknown as Record<string, unknown>).standalone === true);
+    typeof (
+      window as unknown as {
+        OfficeMateDownloader?: { saveBase64File?: unknown };
+      }
+    ).OfficeMateDownloader?.saveBase64File === 'function';
   // Inside the Windows (Wails/WebView2) desktop app the page also looks
   // like a desktop browser — detect the shell so the download block hides.
   const isWailsShell =
@@ -1317,13 +1323,14 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
           </div>
         ) : null}
 
-        {/* Smart app download: the button matches the visitor's device —
-            Android gets the APK, desktop gets the PC app install, iPhone
-            gets the Home Screen hint. Hidden inside the app itself. */}
+        {/* Smart app install: the button matches the visitor's device —
+            Android gets the APK, desktop gets the PC app setup, iPhone
+            gets the Home Screen hint. Shown in the browser and inside the
+            installed PWA; hidden only inside the native Android app, the
+            Windows app, or when the Android app is already installed. */}
         {typeof window !== 'undefined' &&
-        !('Capacitor' in window) &&
+        !isNativeShell &&
         !isWailsShell &&
-        !isStandalonePwa &&
         !appInstalled ? (
           <div className="mt-7 pt-5 border-t border-slate-800/80">
             {downloadPlatform === 'android' ? (
@@ -1333,7 +1340,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
               >
                 <Smartphone className="w-4 h-4" />
-                <span>Download Android App</span>
+                <span>Install Android App</span>
                 <Download className="w-4 h-4" />
               </a>
             ) : downloadPlatform === 'ios' ? (
@@ -1347,7 +1354,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Smartphone className="w-4 h-4" />
-                <span>Get the iPhone App</span>
+                <span>Install iPhone App</span>
                 <Download className="w-4 h-4" />
               </button>
             ) : (
@@ -1357,7 +1364,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
               >
                 <Monitor className="w-4 h-4" />
-                <span>Download PC App</span>
+                <span>Install PC App</span>
                 <Download className="w-4 h-4" />
               </a>
             )}
@@ -1367,8 +1374,10 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             >
               {downloadHint ||
                 (downloadPlatform === 'desktop'
-                  ? 'Get the OfficeMate program for this computer — it installs with a desktop shortcut. Same account, your own private workspace.'
-                  : 'Get OfficeMate on your phone — same account, your own private workspace.')}
+                  ? 'Tap Install and the setup file will download — when it finishes, open it to install OfficeMate with a desktop shortcut. Same account, your own private workspace.'
+                  : downloadPlatform === 'android'
+                    ? 'Tap Install and the app file will download — when it finishes, tap the download notification to install. Same account, your own private workspace.'
+                    : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
           </div>
         ) : null}
