@@ -70,6 +70,25 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   // Add-to-Home-Screen hint. Shown in browser and installed PWA; hidden
   // inside the native app / Windows app / when the app is installed.
   const [appInstalled, setAppInstalled] = useState(false);
+  // Fallback: getInstalledRelatedApps can silently fail (old cached PWA
+  // manifest, non-Chrome browser), leaving the Install button visible even
+  // though the app is installed. Once the user taps Install in this
+  // browser/PWA, remember it and keep the button hidden on later opens.
+  const [installTapped, setInstallTapped] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('officemate_install_tapped_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const markInstallTapped = () => {
+    try {
+      window.localStorage.setItem('officemate_install_tapped_v1', '1');
+    } catch {
+      // storage unavailable — button still hides for this session
+    }
+    setInstallTapped(true);
+  };
   const [downloadHint, setDownloadHint] = useState('');
   useEffect(() => {
     const onInstalled = () => setAppInstalled(true);
@@ -1331,12 +1350,14 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         {typeof window !== 'undefined' &&
         !isNativeShell &&
         !isWailsShell &&
-        !appInstalled ? (
+        !appInstalled &&
+        !installTapped ? (
           <div className="mt-7 pt-5 border-t border-slate-800/80">
             {downloadPlatform === 'android' ? (
               <a
                 href="/OfficeMate.apk"
                 download
+                onClick={markInstallTapped}
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
               >
                 <Smartphone className="w-4 h-4" />
@@ -1361,6 +1382,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
               <a
                 href="/OfficeMate-Setup.exe"
                 download
+                onClick={markInstallTapped}
                 className="w-full py-3 px-4 rounded-xl bg-[#0B1322] border border-emerald-500/35 hover:bg-emerald-500/10 text-emerald-300 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors"
               >
                 <Monitor className="w-4 h-4" />
