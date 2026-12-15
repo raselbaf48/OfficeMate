@@ -137,6 +137,12 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         OfficeMateDownloader?: { saveBase64File?: unknown };
       }
     ).OfficeMateDownloader?.saveBase64File === 'function';
+  // Manual hide link shows only inside the installed PWA, where installed-app
+  // auto-detection can fail; in a browser tab auto-detection handles it.
+  const isStandalonePwa =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as unknown as Record<string, unknown>).standalone === true);
   // Inside the Windows (Wails/WebView2) desktop app the page also looks
   // like a desktop browser — detect the shell so the download block hides.
   const isWailsShell =
@@ -1408,14 +1414,16 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                     ? 'Tap Install and the app file will download — when it finishes, tap the download notification to install. Same account, your own private workspace.'
                     : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
-            <button
-              type="button"
-              onClick={markInstallTapped}
-              className="mt-1.5 mx-auto block text-[11px] text-slate-500 underline underline-offset-2 hover:text-slate-300 transition-colors cursor-pointer"
-              style={TIMES_FONT}
-            >
-              Already installed the app? Tap to hide this option
-            </button>
+            {isStandalonePwa ? (
+              <button
+                type="button"
+                onClick={markInstallTapped}
+                className="mt-1.5 mx-auto block text-[11px] text-slate-500 underline underline-offset-2 hover:text-slate-300 transition-colors cursor-pointer"
+                style={TIMES_FONT}
+              >
+                Already installed the app? Tap to hide this option
+              </button>
+            ) : null}
           </div>
         ) : null}
 
