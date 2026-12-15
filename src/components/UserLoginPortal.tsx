@@ -76,17 +76,24 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   // browser/PWA, remember it and keep the button hidden on later opens.
   const [installTapped, setInstallTapped] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('officemate_install_tapped_v1') === '1';
+      if (window.localStorage.getItem('officemate_install_tapped_v1') === '1') {
+        return true;
+      }
     } catch {
-      return false;
+      // fall through to the cookie backup
     }
+    return document.cookie
+      .split(';')
+      .some((c) => c.trim() === 'officemate_install_tapped_v1=1');
   });
   const markInstallTapped = () => {
     try {
       window.localStorage.setItem('officemate_install_tapped_v1', '1');
     } catch {
-      // storage unavailable — button still hides for this session
+      // storage unavailable — the cookie backup below still applies
     }
+    document.cookie =
+      'officemate_install_tapped_v1=1; max-age=31536000; path=/; SameSite=Lax';
     setInstallTapped(true);
   };
   const [downloadHint, setDownloadHint] = useState('');
@@ -1401,6 +1408,14 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                     ? 'Tap Install and the app file will download — when it finishes, tap the download notification to install. Same account, your own private workspace.'
                     : 'Get OfficeMate on your phone — same account, your own private workspace.')}
             </p>
+            <button
+              type="button"
+              onClick={markInstallTapped}
+              className="mt-1.5 mx-auto block text-[11px] text-slate-500 underline underline-offset-2 hover:text-slate-300 transition-colors cursor-pointer"
+              style={TIMES_FONT}
+            >
+              Already installed the app? Tap to hide this option
+            </button>
           </div>
         ) : null}
 
