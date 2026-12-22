@@ -362,6 +362,31 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSession?.bd_no, currentSession?.role]);
 
+  // While an approved admin session is active, mirror the whole Member
+  // Database to cloud member profiles. Members the Master already added
+  // there then self-approve on first cloud PIN setup (rules-enforced) —
+  // no separate approval step for known members.
+  const memberSyncKeyRef = useRef('');
+  useEffect(() => {
+    if (!cloudAdminBd || authMembers.length === 0) return;
+    const key = authMembers
+      .map((m) => cleanBdNo(m.bd_no))
+      .filter(Boolean)
+      .sort()
+      .join(',');
+    if (!key || memberSyncKeyRef.current === key) return;
+    memberSyncKeyRef.current = key;
+    void (async () => {
+      for (const member of authMembers) {
+        try {
+          await syncMemberProfile(member);
+        } catch {
+          // Best-effort; next admin session retries.
+        }
+      }
+    })();
+  }, [cloudAdminBd, authMembers]);
+
   // Keep authMembers & globalSettings synchronized in real time across components & browser tabs
   useEffect(() => {
     const refreshMembers = () => {

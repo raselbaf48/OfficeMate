@@ -208,6 +208,36 @@ export async function ensureAccessRequest(user: User, profile: CloudProfile): Pr
 async function approvalFor(user: User, profile?: CloudProfile): Promise<CloudApproval> {
   const approvedUser = await checkApproval(user);
   if (approvedUser) return { status: 'approved', user, approvedUser };
+  // Members the Master already added to the Member Database are trusted:
+  // Firestore rules let them self-approve (role user) when a members/{bdNo}
+  // profile exists and the account email matches that BD No. No separate
+  // approval step for them; only unknown BD Nos wait in the queue.
+  const bdNo = cleanBdNo(profile?.bdNo || '') || bdNoFromCloudEmail(user.email);
+  if (bdNo && bdNoFromCloudEmail(user.email) === bdNo) {
+    try {
+      await setDoc(doc(db, APPROVED_USERS_COLLECTION, user.uid), {
+        uid: user.uid,
+        bdNo,
+        name: (profile?.name || '').trim().slice(0, 120),
+        rank: (profile?.rank || '').trim().slice(0, 40),
+        trade: (profile?.trade || '').trim().slice(0, 80),
+        role: 'user',
+        approvedAt: new Date().toISOString(),
+        approvedBy: 'member-db',
+      });
+      const selfApproved = await checkApproval(user);
+      if (selfApproved) {
+        try {
+          await deleteDoc(doc(db, ACCESS_REQUESTS_COLLECTION, user.uid));
+        } catch {
+          // Stale request cleanup is best-effort.
+        }
+        return { status: 'approved', user, approvedUser: selfApproved };
+      }
+    } catch {
+      // Not in Member Database (or rules not updated yet) — queue below.
+    }
+  }
   if (profile) {
     try {
       await ensureAccessRequest(user, profile);

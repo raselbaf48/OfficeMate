@@ -28,10 +28,22 @@ service cloud.firestore {
         ]);
     }
 
-    // Approval list: self can read own status; only admin writes.
+    // Approval list: self can read own status; admin writes. Exception:
+    // a member the Master already added to the Member Database
+    // (members/{bdNo} exists, not disabled) may self-approve as role
+    // "user" when their account email matches that BD No — no separate
+    // approval step for known members. Unknown BD Nos wait in the queue.
     match /approved_users/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow write: if isAdmin() && noSecrets() &&
+      allow create: if noSecrets() && request.resource.data.uid == uid &&
+        (isAdmin() ||
+         (signedIn() && request.auth.uid == uid &&
+          request.resource.data.role == 'user' &&
+          request.auth.token.email ==
+            'u' + request.resource.data.bdNo.lower() + '@officemate-baf.app' &&
+          exists(/databases/$(database)/documents/members/$(request.resource.data.bdNo)) &&
+          get(/databases/$(database)/documents/members/$(request.resource.data.bdNo)).data.get('disabled', false) != true));
+      allow update, delete: if isAdmin() && noSecrets() &&
         (request.method == 'delete' || request.resource.data.uid == uid);
     }
 
@@ -47,7 +59,7 @@ service cloud.firestore {
          request.auth.token.email ==
            'u' + request.resource.data.bdNo.lower() + '@officemate-baf.app' &&
          noSecrets());
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
 
     // Private workspace: only the approved owner (or an admin).
