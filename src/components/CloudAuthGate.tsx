@@ -167,8 +167,9 @@ export const CloudAuthGate: React.FC<CloudAuthGateProps> = ({
           <div className="mt-4 flex items-start gap-2 text-left px-3 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <p className="text-[12px] leading-relaxed text-emerald-200/90" style={TIMES_FONT}>
-              Cloud sync-এর জন্য নিজের PIN দিয়ে account তৈরি / login করো। Admin
-              approve করলে তোমার কাজ শুধু তোমার User ID-র under-এ sync হবে।
+              Cloud sync-এর জন্য নিজের PIN দিয়ে account তৈরি / login করো। Member
+              Database-তে থাকলে PIN বসালেই সরাসরি চালু হবে, আলাদা approval লাগবে না।
+              তোমার কাজ শুধু তোমার User ID-র under-এ sync হবে।
             </p>
           </div>
         </div>
