@@ -18,9 +18,9 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { DEFAULT_BAF_TRADES } from '../data/seedData';
 import {
-  FirebaseLoginCheckResult,
+  LocalLoginCheckResult,
   recordLoginLog,
-  verifyUserLoginViaFirebase,
+  verifyUserLoginLocally,
 } from '../services/firebaseAuthService';
 import { AppSettings, LoggedInSession, Person, SignupRequest } from '../types/models';
 import { findPersonByBdNo, normalizeBdNo } from '../utils/airmenDatabase';
@@ -41,6 +41,7 @@ interface UserLoginPortalProps {
   onLoginSuccess: (session: LoggedInSession, loggedInPerson: Person) => Promise<void> | void;
   onSubmitSignupRequest: (
     req: SignupRequest,
+    pin: string,
   ) => Promise<{ ok: boolean; error?: string; warning?: string }>;
   onRequestMasterControl: () => void;
 }
@@ -319,7 +320,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
   };
 
   const completeLogin = useCallback(
-    async (result: Extract<FirebaseLoginCheckResult, { ok: true }>) => {
+    async (result: Extract<LocalLoginCheckResult, { ok: true }>) => {
       if (loginCompletedRef.current) return;
       loginCompletedRef.current = true;
       const { person, isMaster } = result;
@@ -338,7 +339,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         status: 'success',
         reason: isMaster
           ? 'Master login via Portal'
-          : `Portal login (${result.source === 'firebase' ? 'Cloud' : 'Local'})`,
+          : `Portal login (${result.source === 'cloud' ? 'Cloud approved' : 'Local'})`,
       });
 
       try {
@@ -371,12 +372,12 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void (async () => {
-        const res = await verifyUserLoginViaFirebase(
+        const res = await verifyUserLoginLocally(
           trimmedId,
           trimmedPin,
           personnel,
           settings,
-          { useCache: true, signupRequests },
+          { signupRequests },
         );
         if (cancelled || loginCompletedRef.current) return;
         if (
@@ -409,13 +410,10 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     setRecentOpen(false);
     setSubmitting(true);
     try {
-      const result = await verifyUserLoginViaFirebase(
-        userId,
-        pin,
-        personnel,
-        settings,
-        { signupRequests },
-      );
+      const result = await verifyUserLoginLocally(userId, pin, personnel, settings, {
+        signupRequests,
+        checkCloud: true,
+      });
       if (!result.ok) {
         const cleanBd = normalizeBdNo(userId) || userId.trim();
         const previewMember = cleanBd ? findPersonByBdNo(personnel, cleanBd) : undefined;
@@ -501,10 +499,22 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
       (r) => normalizeBdNo(r.bdNo) === cleanBd && r.status === 'pending',
     );
     if (existingPending) {
-      // Already registered once and still waiting for a decision — take the
-      // member straight to Step 3 (Approval) instead of registering again.
-      setSubmittedRecord(existingPending);
-      setMode('submitted');
+      // Registered before the cloud migration (local request only): prefill
+      // identity and go to the PIN step so submitting creates the cloud
+      // account + access request the admin can approve.
+      setSuBdNo(cleanBd);
+      setSuRank(existingPending.rank || '');
+      setSuName(existingPending.name || '');
+      setSuNameBn(existingPending.nameBn || '');
+      if (existingPending.trade && tradeOptions.includes(existingPending.trade)) {
+        setSuTradeChoice(existingPending.trade);
+        setSuCustomTrade('');
+      } else {
+        setSuTradeChoice(existingPending.trade ? '__custom__' : '');
+        setSuCustomTrade(existingPending.trade || '');
+      }
+      setSuUnit(existingPending.unit || '');
+      setSignupStep(2);
       return;
     }
     if (!suRank.trim()) {
@@ -540,8 +550,8 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
     const cleanBd = normalizeBdNo(suBdNo);
     const cleanPin = suPin.trim();
     const cleanConfirm = suConfirmPin.trim();
-    if (cleanPin.length < 4) {
-      setSignupError('Login PIN must be at least 4 characters.');
+    if (cleanPin.length < 6) {
+      setSignupError('Login PIN must be at least 6 characters.');
       return;
     }
     if (cleanPin !== cleanConfirm) {
@@ -567,7 +577,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
         updatedAt: now,
       };
 
-      const res = await onSubmitSignupRequest(requestPayload);
+      const res = await onSubmitSignupRequest(requestPayload, cleanPin);
       if (!res.ok) {
         setSignupError(res.error || 'Could not submit signup request.');
         return;
@@ -1114,7 +1124,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                     style={TIMES_FONT}
                     className="block text-[11px] font-bold uppercase tracking-wider text-emerald-400/90 mb-1.5"
                   >
-                    CREATE LOGIN PIN (MIN 4 CHARS) *
+                    CREATE LOGIN PIN (MIN 6 CHARS) *
                   </label>
                   <div className="relative">
                     <input

@@ -15,11 +15,9 @@ import {
   History,
   KeyRound,
   LogOut,
-  Mail,
   Menu,
   Pencil,
   Plus,
-  Radio,
   RefreshCw,
   Save,
   Search,
@@ -40,21 +38,25 @@ import {
   subscribeCrossTabAuthSync,
 } from '../services/authRegistry';
 import {
-  FIREBASE_ADMIN_EMAIL,
-  clearFirebaseLoginLogs,
-  clearLoginAuthCache,
-  completeAdminSignInWithLink,
-  isFirebaseAdminEmail,
-  isNativeAppShell,
-  sendAdminSignInLink,
-  signInMasterAdminGoogle,
-  signOutFirebaseAdmin,
-  subscribeFirebaseAdmin,
-  subscribeFirebaseLoginAccounts,
-  subscribeFirebaseLoginLogs,
-  subscribeFirebaseSystemAuth,
-  syncMemberAccountToFirebase,
-  syncSystemAuthConfigToFirebase,
+  AccessRequest,
+  ApprovedUser,
+  CloudRole,
+  bdNoFromCloudEmail,
+  checkApproval,
+  cleanBdNo,
+  clearCloudLoginLogs,
+  cloudAuthErrorMessage,
+  ensureAccessRequest,
+  refreshCloudApproval,
+  registerCloudAccount,
+  removeApprovedUser,
+  setApprovedUserRole,
+  signInCloudAccount,
+  signOutCloud,
+  subscribeAccessRequests,
+  subscribeApprovedUsers,
+  subscribeCloudAuth,
+  subscribeLoginLogs,
 } from '../services/firebaseAuthService';
 import { OfficeMateBackupPayload } from '../services/storage';
 import {
@@ -78,7 +80,6 @@ import {
   getEffectiveDefaultMemberPin,
   getEffectiveMasterUserId,
   hashCredentialSecret,
-  secretMatchesStoredHash,
 } from '../utils/auth';
 import {
   filterEnglishOnlyInput,
@@ -89,11 +90,6 @@ import {
   exportPersonnelToCsv,
   parseSpreadsheetPasteOrCsv,
 } from '../utils/exporters';
-import {
-  deleteUserLink,
-  listUserLinks,
-  type UserLinkRow,
-} from '../services/userFirebase';
 import { BACKDROP_TRANSITION, SMOOTH_EASE } from '../utils/motionConfig';
 import { formatDateByPattern, toBanglaDigits } from '../utils/placeholderEngine';
 import { sortBySeniority } from '../utils/porCombinedRenderer';
@@ -105,7 +101,7 @@ type MasterTab =
   | 'credentials'
   | 'offices'
   | 'backup'
-  | 'firebase_links';
+  | 'users';
 
 interface MasterControlPanelProps {
   personnel: Person[];
@@ -117,10 +113,9 @@ interface MasterControlPanelProps {
   onSavePerson: (person: Person) => Promise<void>;
   onBulkImport: (people: Person[]) => Promise<void>;
   onDeletePerson: (person: Person) => void;
-  onApproveSignupRequest: (req: SignupRequest) => Promise<void>;
-  onRejectSignupRequest: (req: SignupRequest) => Promise<void>;
+  onApproveAccessRequest: (req: AccessRequest, role: CloudRole) => Promise<void>;
+  onRejectAccessRequest: (req: AccessRequest) => Promise<void>;
   onSaveSettings: (next: AppSettings) => Promise<void>;
-  onSyncFirebaseAuth?: (options?: { silent?: boolean }) => Promise<void>;
   onBackupDownload: () => Promise<void>;
   onRestoreBackup: (payload: OfficeMateBackupPayload) => Promise<void>;
   onEnterWorkspace: () => void;
@@ -138,10 +133,9 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   onSavePerson,
   onBulkImport,
   onDeletePerson,
-  onApproveSignupRequest,
-  onRejectSignupRequest,
+  onApproveAccessRequest,
+  onRejectAccessRequest,
   onSaveSettings,
-  onSyncFirebaseAuth,
   onBackupDownload,
   onRestoreBackup,
   onEnterWorkspace,
@@ -150,9 +144,84 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<MasterTab>('members');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [syncingFirebase, setSyncingFirebase] = useState(false);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+
+  // Per-user cloud admin session (own BD No + PIN, admin-approved).
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudAdminState, setCloudAdminState] = useState<
+    'checking' | 'admin' | 'user' | 'pending' | 'none'
+  >('checking');
+  const [cloudApprovedUser, setCloudApprovedUser] = useState<ApprovedUser | null>(null);
+  const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
+  const [approvedUsers, setApprovedUsers] = useState<ApprovedUser[]>([]);
+  const [cloudBd, setCloudBd] = useState('474455');
+  const [cloudPin, setCloudPin] = useState('');
+  const [cloudPin2, setCloudPin2] = useState('');
+  const [cloudMode, setCloudMode] = useState<'register' | 'login'>('login');
+  const [cloudErr, setCloudErr] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [confirmingRemoveUid, setConfirmingRemoveUid] = useState<string | null>(null);
+  const [roleBusyUid, setRoleBusyUid] = useState<string | null>(null);
+  const isCloudAdmin = cloudAdminState === 'admin';
+
+  const cloudProfileFor = (bdNo: string) => {
+    const match = findPersonByBdNo(personnel, bdNo);
+    return {
+      bdNo: cleanBdNo(bdNo),
+      name: match?.name || '',
+      rank: match?.rank || '',
+      trade: match?.trade || '',
+      unit: match?.unit || settings.defaultUnit,
+    };
+  };
+
+  useEffect(() => {
+    return subscribeCloudAuth((user) => {
+      setCloudUser(user);
+      if (!user) {
+        setCloudAdminState('none');
+        setCloudApprovedUser(null);
+        setAccessRequests([]);
+        setApprovedUsers([]);
+        return;
+      }
+      setCloudAdminState('checking');
+      void (async () => {
+        try {
+          const approvedUser = await checkApproval(user);
+          if (approvedUser) {
+            setCloudApprovedUser(approvedUser);
+            setCloudAdminState(approvedUser.role === 'admin' ? 'admin' : 'user');
+            return;
+          }
+          setCloudApprovedUser(null);
+          setCloudAdminState('pending');
+          const bdNo = bdNoFromCloudEmail(user.email);
+          if (bdNo) {
+            await ensureAccessRequest(user, cloudProfileFor(bdNo)).catch(() => {});
+          }
+        } catch {
+          setCloudAdminState('none');
+        }
+      })();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Approvals + user management streams: approved admin only (rules-enforced).
+  useEffect(() => {
+    if (!isCloudAdmin) {
+      setAccessRequests([]);
+      setApprovedUsers([]);
+      return;
+    }
+    const unsubRequests = subscribeAccessRequests(setAccessRequests, () => {});
+    const unsubUsers = subscribeApprovedUsers(setApprovedUsers, () => {});
+    return () => {
+      unsubRequests();
+      unsubUsers();
+    };
+  }, [isCloudAdmin]);
 
   // Realtime Login History state
   const [localLoginLogs, setLocalLoginLogs] = useState<LoginLogEntry[]>([]);
@@ -162,19 +231,6 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   const [logFilter, setLogFilter] = useState<'all' | 'success' | 'failed'>('all');
   const [clearingLogs, setClearingLogs] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
-
-  useEffect(() => {
-    return subscribeFirebaseAdmin(setFirebaseUser);
-  }, []);
-
-  // Auto-sync once when the panel opens with the Firebase Admin already
-  // connected, so the signup approval queue is never silently stale.
-  const autoSyncedRef = useRef(false);
-  useEffect(() => {
-    if (!firebaseUser || autoSyncedRef.current || !onSyncFirebaseAuth) return;
-    autoSyncedRef.current = true;
-    void onSyncFirebaseAuth({ silent: true }).catch(() => {});
-  }, [firebaseUser, onSyncFirebaseAuth]);
 
   // Local reactive login logs listener (including cross-tab updates)
   useEffect(() => {
@@ -204,145 +260,22 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     };
   }, []);
 
-  // Firestore realtime onSnapshot listener for /loginLogs when Firebase Admin is connected
+  // Cloud login logs stream: approved admin only.
   useEffect(() => {
-    if (!firebaseUser) {
+    if (!isCloudAdmin) {
       setFirebaseLoginLogs([]);
       setFirebaseLogLive(false);
       return;
     }
-    setFirebaseLogLive(true);
-    let unsubscribe = () => {};
-    try {
-      unsubscribe = subscribeFirebaseLoginLogs(
-        (logs) => {
-          setFirebaseLoginLogs(logs);
-          setFirebaseLogLive(true);
-        },
-        () => {
-          setFirebaseLogLive(false);
-        },
-      );
-    } catch {
-      setFirebaseLogLive(false);
-    }
-    return () => {
-      unsubscribe();
-    };
-  }, [firebaseUser]);
-
-  // Firestore realtime onSnapshot sync for /loginAccounts and /systemAuth/master
-  useEffect(() => {
-    if (!firebaseUser) return;
-
-    const unsubAccounts = subscribeFirebaseLoginAccounts(
-      (remoteAccounts) => {
-        void (async () => {
-          const currentMembers = await authRegistry.getMembers();
-          const currentGlobal = await authRegistry.getGlobalSettings();
-          const now = new Date().toISOString();
-
-          for (const remote of remoteAccounts) {
-            const localExisting = findPersonByBdNo(currentMembers, remote.bdNo);
-            const remoteUpdatedMs =
-              remote.updatedAt && typeof (remote.updatedAt as { toDate?: () => Date }).toDate === 'function'
-                ? (remote.updatedAt as { toDate: () => Date }).toDate().getTime()
-                : typeof remote.updatedAt === 'string'
-                  ? Date.parse(remote.updatedAt)
-                  : NaN;
-            const localPinUpdatedMs = localExisting?.pinUpdatedAt
-              ? Date.parse(localExisting.pinUpdatedAt)
-              : NaN;
-
-            if (
-              localExisting &&
-              !Number.isNaN(localPinUpdatedMs) &&
-              (Number.isNaN(remoteUpdatedMs) || localPinUpdatedMs > remoteUpdatedMs)
-            ) {
-              // Local member PIN update is newer; push up to Firestore
-              await syncMemberAccountToFirebase(localExisting, currentGlobal).catch(() => {});
-              continue;
-            }
-
-            if (!localExisting) {
-              await authRegistry.saveMember({
-                id: `person-fb-${remote.bdNo}`,
-                bd_no: remote.bdNo,
-                rank: remote.rank || '',
-                name: remote.name,
-                trade: remote.trade || '',
-                unit: remote.unit || '',
-                phone: '',
-                notes: 'Synced from Firebase',
-                loginPinHash: remote.pinHash,
-                loginDisabled: Boolean(remote.disabled),
-                createdAt: now,
-                updatedAt: now,
-              });
-              clearLoginAuthCache(remote.bdNo);
-            } else if (
-              remote.pinHash !== localExisting.loginPinHash ||
-              Boolean(remote.disabled) !== Boolean(localExisting.loginDisabled)
-            ) {
-              const keepLocalPlainPin =
-                localExisting.loginPin &&
-                (await secretMatchesStoredHash(localExisting.loginPin, remote.pinHash));
-              await authRegistry.saveMember({
-                ...localExisting,
-                loginPin: keepLocalPlainPin ? localExisting.loginPin : undefined,
-                loginPinHash: remote.pinHash,
-                loginDisabled: Boolean(remote.disabled),
-                updatedAt: now,
-              });
-              clearLoginAuthCache(remote.bdNo);
-            }
-          }
-        })();
+    const unsubscribe = subscribeLoginLogs(
+      (logs) => {
+        setFirebaseLoginLogs(logs);
+        setFirebaseLogLive(true);
       },
-      () => {},
+      () => setFirebaseLogLive(false),
     );
-
-    const unsubMaster = subscribeFirebaseSystemAuth(
-      (remoteCfg) => {
-        void (async () => {
-          const currentGlobal = await authRegistry.getGlobalSettings();
-          const remoteUpdatedMs = remoteCfg.updatedAtIso
-            ? Date.parse(remoteCfg.updatedAtIso)
-            : NaN;
-          const localUpdatedMs = currentGlobal.masterPinUpdatedAt
-            ? Date.parse(currentGlobal.masterPinUpdatedAt)
-            : NaN;
-
-          if (
-            !Number.isNaN(localUpdatedMs) &&
-            (Number.isNaN(remoteUpdatedMs) || localUpdatedMs > remoteUpdatedMs)
-          ) {
-            await syncSystemAuthConfigToFirebase(currentGlobal).catch(() => {});
-            return;
-          }
-
-          if (
-            remoteCfg.masterPassHash !== currentGlobal.masterPasswordHash ||
-            remoteCfg.masterUserId !== getEffectiveMasterUserId(currentGlobal)
-          ) {
-            await authRegistry.saveGlobalSettings({
-              ...currentGlobal,
-              masterUserId: remoteCfg.masterUserId,
-              masterPasswordHash: remoteCfg.masterPassHash,
-              masterPinUpdatedAt: remoteCfg.updatedAtIso || new Date().toISOString(),
-            });
-            clearLoginAuthCache();
-          }
-        })();
-      },
-      () => {},
-    );
-
-    return () => {
-      unsubAccounts();
-      unsubMaster();
-    };
-  }, [firebaseUser]);
+    return unsubscribe;
+  }, [isCloudAdmin]);
 
   // Lightweight 15s tick for relative timestamps on Login History & PIN updates
   useEffect(() => {
@@ -354,141 +287,155 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     return () => window.clearInterval(id);
   }, [activeTab]);
 
-  const handleConnectFirebaseAdmin = async () => {
-    // Google popup sign-in cannot work inside the Android app shell; send
-    // the Master to the approvals tab, where the email-link connect lives.
-    if (isNativeAppShell()) {
-      setActiveTab('approvals');
-      onNotify(
-        'info',
-        'Inside the app, connect Firebase Admin with the email link on this page.',
-      );
+  const applyCloudApproval = (status: string, approvedUser: ApprovedUser | null) => {
+    setCloudApprovedUser(approvedUser);
+    setCloudAdminState(
+      status === 'approved'
+        ? approvedUser?.role === 'admin'
+          ? 'admin'
+          : 'user'
+        : status === 'pending'
+          ? 'pending'
+          : 'none',
+    );
+  };
+
+  const handleCloudAdminSubmit = async () => {
+    setCloudErr('');
+    const bdNo = cleanBdNo(cloudBd);
+    if (!bdNo || bdNo.length < 2) {
+      setCloudErr('সঠিক BD No দাও।');
       return;
     }
-    setSyncingFirebase(true);
+    if (cloudPin.trim().length < 6) {
+      setCloudErr('PIN কমপক্ষে ৬ অক্ষরের হতে হবে।');
+      return;
+    }
+    if (cloudMode === 'register' && cloudPin.trim() !== cloudPin2.trim()) {
+      setCloudErr('দুই PIN মিলছে না।');
+      return;
+    }
+    setCloudBusy(true);
     try {
-      const user = await signInMasterAdminGoogle();
-      onNotify('success', `Connected Firebase Admin (${user.email || user.uid}).`);
-      if (onSyncFirebaseAuth) {
-        await onSyncFirebaseAuth();
+      const profile = cloudProfileFor(bdNo);
+      const approval =
+        cloudMode === 'register'
+          ? await registerCloudAccount(profile, cloudPin)
+          : await signInCloudAccount(profile, cloudPin);
+      setCloudUser(approval.user);
+      applyCloudApproval(approval.status, approval.approvedUser);
+      setCloudPin('');
+      setCloudPin2('');
+      if (approval.status === 'approved') {
+        onNotify(
+          'success',
+          approval.approvedUser?.role === 'admin'
+            ? `Cloud Admin connected (BD/${bdNo}).`
+            : `Cloud account approved (BD/${bdNo}), but it is not an admin account.`,
+        );
       }
     } catch (err) {
-      onNotify(
-        'error',
-        err instanceof Error ? err.message : 'Firebase Admin Google sign-in cancelled or failed.',
-      );
+      const code = String((err as { code?: string })?.code || '');
+      if (code.includes('email-already-in-use')) setCloudMode('login');
+      setCloudErr(cloudAuthErrorMessage(err));
     } finally {
-      setSyncingFirebase(false);
+      setCloudBusy(false);
     }
   };
 
-  const [adminLinkSent, setAdminLinkSent] = useState(false);
-  const [adminLinkPaste, setAdminLinkPaste] = useState('');
-  const [adminLinkBusy, setAdminLinkBusy] = useState(false);
-
-  const handleSendAdminSignInLink = async () => {
-    setAdminLinkBusy(true);
+  const handleCloudRecheck = async () => {
+    setCloudBusy(true);
+    setCloudErr('');
     try {
-      await sendAdminSignInLink();
-      setAdminLinkSent(true);
-      onNotify(
-        'success',
-        `Sign-in link sent to ${FIREBASE_ADMIN_EMAIL}. Open Gmail and tap the link.`,
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      onNotify(
-        'error',
-        /operation-not-allowed/i.test(message)
-          ? 'Email link sign-in is not enabled yet. In Firebase Console: Authentication → Sign-in method → Email/Password → enable it and turn on "Email link (passwordless sign-in)", then try again.'
-          : `Could not send sign-in link: ${message}`,
-      );
-    } finally {
-      setAdminLinkBusy(false);
-    }
-  };
-
-  const handleCompleteAdminSignInLink = async () => {
-    const link = adminLinkPaste.trim();
-    if (!link) return;
-    setAdminLinkBusy(true);
-    try {
-      const user = await completeAdminSignInWithLink(link);
-      setAdminLinkPaste('');
-      setAdminLinkSent(false);
-      onNotify('success', `Connected Firebase Admin (${user.email || user.uid}).`);
-      if (onSyncFirebaseAuth) {
-        await onSyncFirebaseAuth();
+      const bdNo = bdNoFromCloudEmail(cloudUser?.email) || cleanBdNo(cloudBd);
+      const approval = await refreshCloudApproval(cloudProfileFor(bdNo));
+      setCloudUser(approval.user);
+      applyCloudApproval(approval.status, approval.approvedUser);
+      if (approval.status === 'pending') {
+        setCloudErr('এখনো approval হয়নি। Admin approve করলে আবার check করো।');
       }
+    } catch {
+      setCloudErr('Cloud check হয়নি। Internet check করে আবার চেষ্টা করো।');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    await signOutCloud();
+    setCloudUser(null);
+    setCloudApprovedUser(null);
+    setCloudAdminState('none');
+    setAccessRequests([]);
+    setApprovedUsers([]);
+    onNotify('info', 'Cloud admin session disconnected.');
+  };
+
+  const handleApproveRequest = async (request: AccessRequest, role: CloudRole) => {
+    setProcessingRequestId(request.uid);
+    try {
+      await onApproveAccessRequest(request, role);
     } catch (err) {
       onNotify(
         'error',
-        err instanceof Error
-          ? `Sign-in link failed: ${err.message}`
-          : 'Sign-in link failed. Please request a new link.',
+        err instanceof Error ? `Approval failed: ${err.message}` : 'Approval failed.',
       );
     } finally {
-      setAdminLinkBusy(false);
+      setProcessingRequestId(null);
     }
   };
 
-  const handleManualFirebaseSync = async () => {
-    if (!onSyncFirebaseAuth) return;
-    setSyncingFirebase(true);
+  const handleRejectRequest = async (request: AccessRequest) => {
+    setProcessingRequestId(request.uid);
     try {
-      await onSyncFirebaseAuth();
+      await onRejectAccessRequest(request);
     } catch (err) {
       onNotify(
         'error',
-        err instanceof Error ? err.message : 'Failed to sync login accounts to Firebase.',
+        err instanceof Error ? `Reject failed: ${err.message}` : 'Reject failed.',
       );
     } finally {
-      setSyncingFirebase(false);
+      setProcessingRequestId(null);
     }
   };
 
-  const handleDisconnectFirebaseAdmin = async () => {
-    await signOutFirebaseAdmin();
-    onNotify('info', 'Disconnected Firebase Admin session.');
-  };
-
-  // Linked Firebase projects (members' own Firebase, from the registry).
-  const [firebaseLinks, setFirebaseLinks] = useState<UserLinkRow[]>([]);
-  const [linksLoading, setLinksLoading] = useState(false);
-  const [linksError, setLinksError] = useState<string | null>(null);
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState<string | null>(null);
-
-  const loadFirebaseLinks = async () => {
-    setLinksLoading(true);
-    setLinksError(null);
+  const handleToggleUserRole = async (user: ApprovedUser) => {
+    if (cloudUser && user.uid === cloudUser.uid) {
+      onNotify('info', 'নিজের admin role নিজে বদলানো যাবে না।');
+      return;
+    }
+    const nextRole: CloudRole = user.role === 'admin' ? 'user' : 'admin';
+    setRoleBusyUid(user.uid);
     try {
-      setFirebaseLinks(await listUserLinks());
-    } catch (err) {
-      setLinksError(
-        err instanceof Error ? err.message : 'Could not load linked Firebase projects.',
-      );
-    } finally {
-      setLinksLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'firebase_links' && firebaseUser) {
-      void loadFirebaseLinks();
-    }
-  }, [activeTab, firebaseUser]);
-
-  const handleDisconnectUserFirebase = async (bdNo: string) => {
-    try {
-      await deleteUserLink(bdNo);
-      setFirebaseLinks((prev) => prev.filter((row) => row.bdNo !== bdNo));
-      setConfirmingDisconnect(null);
-      onNotify('success', `Disconnected the linked Firebase for BD/${bdNo}. Their work will sync to the shared cloud on next sign-in.`);
+      await setApprovedUserRole(user.uid, nextRole);
+      onNotify('success', `BD/${user.bdNo} is now ${nextRole === 'admin' ? 'Admin' : 'User'}.`);
     } catch (err) {
       onNotify(
         'error',
-        err instanceof Error ? err.message : 'Could not disconnect. Check your internet and try again.',
+        err instanceof Error ? `Role change failed: ${err.message}` : 'Role change failed.',
       );
+    } finally {
+      setRoleBusyUid(null);
+    }
+  };
+
+  const handleRemoveApprovedUser = async (user: ApprovedUser) => {
+    if (cloudUser && user.uid === cloudUser.uid) {
+      onNotify('info', 'নিজের cloud access নিজে remove করা যাবে না।');
+      return;
+    }
+    setRoleBusyUid(user.uid);
+    try {
+      await removeApprovedUser(user.uid, user.bdNo);
+      setConfirmingRemoveUid(null);
+      onNotify('success', `Cloud access removed for BD/${user.bdNo}.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? `Remove failed: ${err.message}` : 'Remove failed.',
+      );
+    } finally {
+      setRoleBusyUid(null);
     }
   };
 
@@ -558,10 +505,11 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     [personnel],
   );
 
-  const pendingRequests = useMemo(
+  const localPendingRequests = useMemo(
     () => signupRequests.filter((r) => r.status === 'pending'),
     [signupRequests],
   );
+  const pendingCount = isCloudAdmin ? accessRequests.length : localPendingRequests.length;
   const resolvedRequests = useMemo(
     () => signupRequests.filter((r) => r.status !== 'pending'),
     [signupRequests],
@@ -622,8 +570,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     try {
       await authRegistry.clearLoginLogs();
       setLocalLoginLogs([]);
-      if (firebaseUser) {
-        await clearFirebaseLoginLogs();
+      if (isCloudAdmin) {
+        await clearCloudLoginLogs();
         setFirebaseLoginLogs([]);
       }
       onNotify('info', 'Login history logs cleared.');
@@ -722,7 +670,6 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
           updatedAt: now,
         };
 
-    clearLoginAuthCache(cleanBd);
     await onSavePerson(record);
     setEditingMember(null);
     onNotify(
@@ -824,7 +771,6 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
       nextMasterPinUpdatedAt = new Date().toISOString();
     }
 
-    clearLoginAuthCache();
     await onSaveSettings({
       ...settings,
       masterUserId: cleanMasterId,
@@ -908,6 +854,169 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     }
   };
 
+
+  const renderCloudAdminSection = () => (
+    <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm sm:text-base font-bold text-white">Cloud Admin</h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            নিজের BD No + PIN দিয়ে sign in করো। Approval ও user management শুধু
+            approved admin account দিয়েই হবে।
+          </p>
+        </div>
+        {isCloudAdmin ? (
+          <button
+            type="button"
+            onClick={() => void handleCloudSignOut()}
+            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 shrink-0"
+          >
+            Disconnect
+          </button>
+        ) : null}
+      </div>
+
+      {cloudAdminState === 'checking' ? (
+        <div className="text-xs text-slate-400">Cloud session check হচ্ছে…</div>
+      ) : isCloudAdmin ? (
+        <div className="border border-emerald-500/40 bg-emerald-500/[0.07] rounded-xl px-4 py-3 text-xs text-emerald-200">
+          <span className="font-bold">
+            Cloud Admin connected — BD/{cloudApprovedUser?.bdNo}
+            {cloudApprovedUser?.name ? ` (${cloudApprovedUser.rank} ${cloudApprovedUser.name})` : ''}
+          </span>
+          <div className="text-[11px] text-emerald-200/75 mt-0.5 break-all">
+            UID: {cloudUser?.uid}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {cloudAdminState === 'pending' && cloudUser ? (
+            <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 space-y-2 text-xs text-amber-200">
+              <div>
+                <span className="font-bold">Cloud account pending approval.</span>{' '}
+                BD/{bdNoFromCloudEmail(cloudUser.email)} account তৈরি হয়েছে — admin
+                approve করলেই approvals খুলবে। প্রথম admin-কে Firebase Console থেকে
+                approve করতে হবে।
+              </div>
+              <div className="text-[11px] break-all bg-slate-900/60 border border-amber-500/25 rounded-lg p-2 font-mono">
+                UID: {cloudUser.uid}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void handleCloudRecheck()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
+                  আবার check করো
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCloudSignOut()}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                >
+                  অন্য BD No দিয়ে sign in
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {cloudAdminState === 'user' && cloudApprovedUser ? (
+            <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 text-xs text-amber-200">
+              <span className="font-bold">
+                BD/{cloudApprovedUser.bdNo} approved, কিন্তু admin নয়।
+              </span>{' '}
+              Approvals-এর জন্য admin account দিয়ে sign in করো।
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3 text-xs">
+            <div>
+              <label className="block font-medium text-slate-300 mb-1.5">BD No</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={cloudBd}
+                onChange={(e) => setCloudBd(filterNumericOnlyInput(e.target.value, 'en'))}
+                placeholder="474455"
+                className="w-full px-3 py-2.5 bg-[#111C31] text-white border border-slate-700 rounded-lg font-mono focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-300 mb-1.5">Mode</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCloudMode('login')}
+                  className={`py-2.5 rounded-lg font-bold ${
+                    cloudMode === 'login'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-[#111C31] border border-slate-700 text-slate-200'
+                  }`}
+                >
+                  আগে PIN বসানো আছে
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCloudMode('register')}
+                  className={`py-2.5 rounded-lg font-bold ${
+                    cloudMode === 'register'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-[#111C31] border border-slate-700 text-slate-200'
+                  }`}
+                >
+                  প্রথমবার / নতুন PIN
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-300 mb-1.5">
+                PIN (কমপক্ষে ৬ অক্ষর)
+              </label>
+              <input
+                type="password"
+                value={cloudPin}
+                onChange={(e) => setCloudPin(e.target.value)}
+                placeholder="Cloud PIN"
+                autoComplete={cloudMode === 'register' ? 'new-password' : 'current-password'}
+                className="w-full px-3 py-2.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            {cloudMode === 'register' ? (
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">
+                  নতুন PIN আবার লিখো
+                </label>
+                <input
+                  type="password"
+                  value={cloudPin2}
+                  onChange={(e) => setCloudPin2(e.target.value)}
+                  placeholder="Confirm PIN"
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            ) : null}
+          </div>
+          {cloudErr ? <p className="text-xs text-red-300">{cloudErr}</p> : null}
+          <button
+            type="button"
+            disabled={cloudBusy}
+            onClick={() => void handleCloudAdminSubmit()}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 rounded-lg disabled:opacity-60"
+          >
+            <Cloud className="w-4 h-4" />
+            {cloudBusy
+              ? 'Wait…'
+              : cloudMode === 'register'
+                ? 'নতুন PIN বসিয়ে account তৈরি করো'
+                : 'Cloud Admin Login'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   const navItems: Array<{
     id: MasterTab;
     label: string;
@@ -919,17 +1028,17 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     { id: 'credentials', label: 'Access & Credentials', icon: KeyRound },
     { id: 'offices', label: 'Offices & Unit', icon: Building2 },
     { id: 'backup', label: 'Backup & Overview', icon: HardDriveDownload },
-    { id: 'firebase_links', label: 'Linked Firebase', icon: Cloud },
+    { id: 'users', label: 'Cloud Users', icon: Cloud },
   ];
 
   const tabMeta: Record<MasterTab, { crumb: string; title: string }> = {
     members: { crumb: 'ACTIVE DATABASE', title: 'Member Database & App Autofill' },
-    approvals: { crumb: 'SIGNUP APPROVALS', title: 'Member Sign-Up Approval Queue' },
+    approvals: { crumb: 'CLOUD APPROVALS', title: 'Cloud Access Approval Queue' },
     login_history: { crumb: 'LIVE AUDIT STREAM', title: 'Realtime Login History' },
     credentials: { crumb: 'ACCESS CONTROL', title: 'Master Credentials & Member PINs' },
     offices: { crumb: 'OFFICE REGISTRY', title: 'Registered Offices & Unit Defaults' },
     backup: { crumb: 'SYSTEM BACKUP', title: 'Workspace Overview & Backup' },
-    firebase_links: { crumb: 'USER FIREBASE LINKS', title: 'Members’ Own Firebase Projects' },
+    users: { crumb: 'CLOUD USERS', title: 'Approved Cloud Users' },
   };
 
   const renderSidebarContent = () => (
@@ -1002,7 +1111,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                 >
                   {personnel.length}
                 </span>
-              ) : item.id === 'approvals' && pendingRequests.length > 0 ? (
+              ) : item.id === 'approvals' && pendingCount > 0 ? (
                 <span
                   className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums ${
                     active
@@ -1010,7 +1119,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                       : 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
                   }`}
                 >
-                  {pendingRequests.length}
+                  {pendingCount}
                 </span>
               ) : item.id === 'login_history' ? (
                 <span className="inline-flex items-center gap-1.5 shrink-0">
@@ -1154,7 +1263,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                 <div className="bg-[#0C1526] border border-slate-800 rounded-xl px-4 py-3">
                   <div className="text-[11px] text-slate-400">Pending Approvals</div>
                   <div className="text-xl font-bold text-amber-300 tabular-nums mt-0.5">
-                    {pendingRequests.length}
+                    {pendingCount}
                   </div>
                 </div>
                 <div className="bg-[#0C1526] border border-slate-800 rounded-xl px-4 py-3">
@@ -1165,17 +1274,17 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                 </div>
               </div>
 
-              {pendingRequests.length > 0 ? (
+              {pendingCount > 0 ? (
                 <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 text-xs">
                     <Clock className="w-4 h-4 text-amber-300 shrink-0" />
                     <div>
                       <div className="font-semibold text-amber-200">
-                        {pendingRequests.length} new member sign-up request
-                        {pendingRequests.length === 1 ? '' : 's'} waiting for Master Admin approval
+                        {pendingCount} cloud access request
+                        {pendingCount === 1 ? '' : 's'} waiting for Master Admin approval
                       </div>
                       <div className="text-[11px] text-amber-200/75">
-                        Approve requests to add them into the Member Database and enable their login.
+                        Approve requests to open cloud sync for them and add them into the Member Database.
                       </div>
                     </div>
                   </div>
@@ -1185,47 +1294,49 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>Review Approvals ({pendingRequests.length})</span>
+                    <span>Review Approvals ({pendingCount})</span>
                   </button>
                 </div>
               ) : null}
 
-              {/* Firebase User ID & PIN Sync Banner */}
+              {/* Cloud Admin status banner */}
               <div className="bg-[#0C1526] border border-slate-800 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {firebaseUser ? (
+                  {isCloudAdmin ? (
                     <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
                   ) : (
                     <CloudOff className="w-4 h-4 text-slate-400 shrink-0" />
                   )}
                   <div className="min-w-0 text-xs">
                     <div className="font-semibold text-white truncate">
-                      {firebaseUser
-                        ? `Firebase Auth Connected (${firebaseUser.email || firebaseUser.uid})`
-                        : 'Firebase User ID & PIN Sync (Not Connected)'}
+                      {isCloudAdmin
+                        ? `Cloud Admin Connected (BD/${cloudApprovedUser?.bdNo || ''})`
+                        : cloudAdminState === 'pending'
+                          ? 'Cloud account pending approval'
+                          : cloudAdminState === 'user'
+                            ? 'Cloud account approved — not admin'
+                            : 'Cloud Admin (Not Connected)'}
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      Firebase stores only User IDs and hashed PINs for login matching.
+                      Approvals and cloud user management need an approved admin
+                      cloud session (own BD No + PIN). No PIN is stored in the cloud.
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  {firebaseUser ? (
+                  {isCloudAdmin ? (
                     <>
                       <button
                         type="button"
-                        disabled={syncingFirebase}
-                        onClick={() => void handleManualFirebaseSync()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60"
+                        onClick={() => setActiveTab('approvals')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
                       >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${syncingFirebase ? 'animate-spin' : ''}`}
-                        />
-                        <span>{syncingFirebase ? 'Syncing...' : 'Sync IDs & PINs'}</span>
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Approvals ({accessRequests.length})</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDisconnectFirebaseAdmin()}
+                        onClick={() => void handleCloudSignOut()}
                         className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
                       >
                         Disconnect
@@ -1234,12 +1345,11 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={syncingFirebase}
-                      onClick={() => void handleConnectFirebaseAdmin()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60"
+                      onClick={() => setActiveTab('approvals')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
                     >
                       <Cloud className="w-3.5 h-3.5" />
-                      <span>{syncingFirebase ? 'Connecting...' : 'Connect Firebase Admin'}</span>
+                      <span>Cloud Admin Sign-In</span>
                     </button>
                   )}
                 </div>
@@ -1864,131 +1974,39 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
             </div>
           ) : null}
 
-          {/* PENDING SIGN-UP APPROVALS TAB */}
+          {/* CLOUD ACCESS APPROVALS TAB */}
           {activeTab === 'approvals' ? (
             <div className="space-y-5">
+              {renderCloudAdminSection()}
+
               <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm sm:text-base font-bold text-white">
-                      Pending Member Sign-Up Requests ({pendingRequests.length})
-                    </h2>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Approving a request adds the member to the active Database and lets them log in immediately with their chosen PIN.
-                    </p>
-                  </div>
-                  {firebaseUser ? (
-                    <button
-                      type="button"
-                      disabled={syncingFirebase}
-                      onClick={() => void handleManualFirebaseSync()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60 shrink-0"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${syncingFirebase ? 'animate-spin' : ''}`}
-                      />
-                      <span>{syncingFirebase ? 'Refreshing...' : 'Refresh Queue'}</span>
-                    </button>
-                  ) : null}
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-white">
+                    Pending Cloud Access Requests ({isCloudAdmin ? accessRequests.length : 0})
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Approve করলে member-এর cloud sync খুলবে এবং সে Member
+                    Database-এও যোগ হবে। Make Admin দিলে সে নিজেও approval দিতে পারবে।
+                  </p>
                 </div>
 
-                {!firebaseUser ? (
-                  <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 space-y-3">
-                    <div className="text-xs text-amber-200 leading-relaxed">
-                      <span className="font-bold">Firebase Admin is not connected.</span>{' '}
-                      New registration requests are stored in the cloud and stay invisible
-                      here until the admin account ({FIREBASE_ADMIN_EMAIL}) is connected.
-                      The queue below only shows requests saved on this device.
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={adminLinkBusy}
-                        onClick={() => void handleSendAdminSignInLink()}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0 disabled:opacity-60"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>
-                          {adminLinkBusy
-                            ? 'Sending...'
-                            : adminLinkSent
-                              ? 'Send Sign-In Link Again'
-                              : `Send Sign-In Link to ${FIREBASE_ADMIN_EMAIL}`}
-                        </span>
-                      </button>
-                      {!isNativeAppShell() ? (
-                        <button
-                          type="button"
-                          disabled={syncingFirebase}
-                          onClick={() => void handleConnectFirebaseAdmin()}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-60"
-                        >
-                          <Cloud className="w-3.5 h-3.5" />
-                          <span>
-                            {syncingFirebase ? 'Connecting...' : 'Connect with Google'}
-                          </span>
-                        </button>
-                      ) : null}
-                    </div>
-                    {adminLinkSent ? (
-                      <div className="space-y-2">
-                        <p className="text-[11px] text-amber-100/80 leading-relaxed">
-                          Link sent. Open Gmail ({FIREBASE_ADMIN_EMAIL}) and tap the
-                          sign-in link — if it opens this app, you are connected. If it
-                          opens the browser instead, copy the full link from the email
-                          and paste it below.
-                        </p>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={adminLinkPaste}
-                            onChange={(e) => setAdminLinkPaste(e.target.value)}
-                            placeholder="Paste the sign-in link from the email here"
-                            className="flex-1 min-w-0 px-3 py-2 text-xs bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-amber-400"
-                          />
-                          <button
-                            type="button"
-                            disabled={adminLinkBusy || !adminLinkPaste.trim()}
-                            onClick={() => void handleCompleteAdminSignInLink()}
-                            className="px-3 py-2 text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 rounded-lg shrink-0 disabled:opacity-60"
-                          >
-                            Connect with Link
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
+                {!isCloudAdmin ? (
+                  <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-10 text-center text-xs text-slate-400">
+                    Approvals দেখতে উপরে approved admin account দিয়ে Cloud Admin
+                    sign in করো।
                   </div>
-                ) : firebaseUser.email &&
-                  !isFirebaseAdminEmail(firebaseUser.email) ? (
-                  <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="text-xs text-amber-200 leading-relaxed">
-                      <span className="font-bold">
-                        Connected as {firebaseUser.email} — this is not the admin account.
-                      </span>{' '}
-                      Cloud registration requests are only visible to {FIREBASE_ADMIN_EMAIL}.
-                      Disconnect and connect with the admin account.
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDisconnectFirebaseAdmin()}
-                      className="px-3 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shrink-0"
-                    >
-                      Disconnect
-                    </button>
-                  </div>
-                ) : null}
-
-                {pendingRequests.length === 0 ? (
+                ) : accessRequests.length === 0 ? (
                   <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-12 text-center text-xs text-slate-400">
-                    No pending sign-up requests right now. New registrations from the User Login Portal will appear here for approval.
+                    No pending cloud access requests right now. New registrations
+                    will appear here in real time.
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl bg-[#091220] overflow-hidden">
-                    {pendingRequests.map((req) => {
-                      const busy = processingRequestId === req.id;
+                    {accessRequests.map((req) => {
+                      const busy = processingRequestId === req.uid;
                       return (
                         <div
-                          key={req.id}
+                          key={req.uid}
                           className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                         >
                           <div className="space-y-1 min-w-0">
@@ -1999,37 +2017,26 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                               <span className="font-semibold text-white text-sm">
                                 {req.rank} {req.name}
                               </span>
-                              {req.nameBn ? (
-                                <span className="text-slate-400">({req.nameBn})</span>
-                              ) : null}
                             </div>
                             <div className="text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span>
                                 Trade: <strong className="text-white">{req.trade || '—'}</strong>
                               </span>
-                              <span>
-                                Unit: <strong className="text-emerald-300">{req.unit}</strong>
-                              </span>
-                              <span className="text-slate-400">
-                                Requested {formatDateByPattern(req.createdAt, settings.dateFormat)}
-                              </span>
+                              {req.updatedAt ? (
+                                <span className="text-slate-400">
+                                  Requested {formatDateByPattern(req.updatedAt, settings.dateFormat)}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="text-[10px] text-slate-500 break-all font-mono">
+                              UID: {req.uid}
                             </div>
                           </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => {
-                                void (async () => {
-                                  setProcessingRequestId(req.id);
-                                  try {
-                                    await onRejectSignupRequest(req);
-                                  } finally {
-                                    setProcessingRequestId(null);
-                                  }
-                                })();
-                              }}
+                              onClick={() => void handleRejectRequest(req)}
                               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-300 bg-red-500/10 border border-red-500/35 rounded-lg hover:bg-red-500/20 disabled:opacity-50"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -2038,20 +2045,20 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => {
-                                void (async () => {
-                                  setProcessingRequestId(req.id);
-                                  try {
-                                    await onApproveSignupRequest(req);
-                                  } finally {
-                                    setProcessingRequestId(null);
-                                  }
-                                })();
-                              }}
+                              onClick={() => void handleApproveRequest(req, 'admin')}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-200 bg-amber-500/10 border border-amber-500/40 rounded-lg hover:bg-amber-500/20 disabled:opacity-50"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Make Admin</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleApproveRequest(req, 'user')}
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-50"
                             >
                               <Check className="w-3.5 h-3.5" />
-                              <span>{busy ? 'Approving...' : 'Approve & Add'}</span>
+                              <span>{busy ? 'Approving...' : 'Approve'}</span>
                             </button>
                           </div>
                         </div>
@@ -2060,6 +2067,49 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                   </div>
                 )}
               </div>
+
+              {localPendingRequests.filter(
+                (r) => !accessRequests.some((a) => a.bdNo === cleanBdNo(r.bdNo)),
+              ).length > 0 ? (
+                <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3 text-xs">
+                  <h3 className="font-bold text-slate-200">
+                    Local-only Pending Registrations (
+                    {
+                      localPendingRequests.filter(
+                        (r) => !accessRequests.some((a) => a.bdNo === cleanBdNo(r.bdNo)),
+                      ).length
+                    }
+                    )
+                  </h3>
+                  <p className="text-slate-400 leading-relaxed">
+                    এদের cloud account এখনো তৈরি হয়নি, তাই cloud approval দেওয়া
+                    যাবে না। Member-কে আবার Register করতে বলো (নতুন PIN কমপক্ষে ৬
+                    অক্ষর) অথবা login করে Cloud gate থেকে account তৈরি করতে বলো —
+                    তারপর request উপরের queue-তে আসবে।
+                  </p>
+                  <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl bg-[#091220] overflow-hidden">
+                    {localPendingRequests
+                      .filter((r) => !accessRequests.some((a) => a.bdNo === cleanBdNo(r.bdNo)))
+                      .map((req) => (
+                        <div
+                          key={req.id}
+                          className="px-4 py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 truncate">
+                            <span className="font-mono text-emerald-400 mr-2">BD/{req.bdNo}</span>
+                            <span className="text-white font-medium">
+                              {req.rank} {req.name}
+                            </span>
+                            <span className="text-slate-400 ml-2">· {req.unit}</span>
+                          </div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wider shrink-0 text-amber-300">
+                            No cloud account
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
 
               {resolvedRequests.length > 0 ? (
                 <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3 text-xs">
@@ -2115,22 +2165,21 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-400">
                       {firebaseLogLive
-                        ? 'Streaming live login attempts across connected devices via Firestore.'
-                        : 'Tracking all local portal and Master Control logins in real time. Connect Firebase Admin for cross-device sync.'}
+                        ? 'Streaming cloud login attempts from approved devices.'
+                        : 'Tracking local portal and Master Control logins. Cloud logs appear with an approved admin session.'}
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {!firebaseUser ? (
+                  {!isCloudAdmin ? (
                     <button
                       type="button"
-                      disabled={syncingFirebase}
-                      onClick={() => void handleConnectFirebaseAdmin()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60"
+                      onClick={() => setActiveTab('approvals')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
                     >
-                      <Radio className="w-3.5 h-3.5" />
-                      <span>{syncingFirebase ? 'Connecting...' : 'Sync Cloud Live'}</span>
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>Cloud Admin Sign-In</span>
                     </button>
                   ) : null}
                   {mergedLoginLogs.length > 0 ? (
@@ -2608,116 +2657,123 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
             </div>
           ) : null}
 
-          {activeTab === 'firebase_links' ? (
-            <div className="max-w-3xl space-y-5">
-              <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-6 space-y-4 text-xs">
-                <div className="flex items-start gap-3">
-                  <Cloud className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h2 className="text-base font-bold text-white">
-                      Members’ Own Firebase Projects
-                    </h2>
-                    <p className="text-slate-300 leading-relaxed">
-                      When a member connects their own Firebase, the link is
-                      stored here against their BD No. Their work then syncs
-                      to their own project, and signing in with their User ID
-                      reconnects it on any device. Disconnecting a link stops
-                      the app from using that project — their local work is
-                      kept, and the next sign-in syncs to the shared cloud.
-                    </p>
-                  </div>
+          {activeTab === 'users' ? (
+            <div className="space-y-5">
+              {renderCloudAdminSection()}
+
+              <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-white">
+                    Approved Cloud Users ({isCloudAdmin ? approvedUsers.length : 0})
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Role বদলালে admin অধিকার বদলাবে। Remove access করলে ওই
+                    member-এর cloud sync বন্ধ হয়ে যাবে (local data মুছবে না)।
+                  </p>
                 </div>
 
-                {!firebaseUser ? (
-                  <div className="px-3 py-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
-                    Connect Firebase Admin (Google sign-in) to view the linked
-                    projects.
-                    <button
-                      type="button"
-                      disabled={syncingFirebase}
-                      onClick={() => void handleConnectFirebaseAdmin()}
-                      className="ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 disabled:opacity-60"
-                    >
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>{syncingFirebase ? 'Connecting...' : 'Connect Firebase Admin'}</span>
-                    </button>
+                {!isCloudAdmin ? (
+                  <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-10 text-center text-xs text-slate-400">
+                    Cloud users দেখতে উপরে approved admin account দিয়ে Cloud
+                    Admin sign in করো।
                   </div>
-                ) : linksLoading ? (
-                  <div className="text-slate-400">Loading linked projects…</div>
-                ) : linksError ? (
-                  <div className="px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-200 leading-relaxed">
-                    {linksError}
-                    <button
-                      type="button"
-                      onClick={() => void loadFirebaseLinks()}
-                      className="ml-2 underline cursor-pointer"
-                    >
-                      Try again
-                    </button>
-                  </div>
-                ) : firebaseLinks.length === 0 ? (
-                  <div className="text-slate-400">
-                    No member has linked their own Firebase yet. Members can
-                    connect one from Settings → Cloud Sync, or on their first
-                    sign-in.
+                ) : approvedUsers.length === 0 ? (
+                  <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-12 text-center text-xs text-slate-400">
+                    No approved cloud users yet.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto border border-slate-800 rounded-xl bg-[#091220]">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="text-slate-400 border-b border-slate-800">
-                          <th className="py-2 pr-3 font-semibold">BD No</th>
-                          <th className="py-2 pr-3 font-semibold">Gmail</th>
-                          <th className="py-2 pr-3 font-semibold">Project</th>
-                          <th className="py-2 pr-3 font-semibold">Linked</th>
-                          <th className="py-2 font-semibold text-right">Action</th>
+                        <tr className="text-slate-400 border-b border-slate-800 bg-[#0F1B2E]">
+                          <th className="py-2.5 px-3 font-semibold">BD No</th>
+                          <th className="py-2.5 px-3 font-semibold">Name</th>
+                          <th className="py-2.5 px-3 font-semibold">Rank</th>
+                          <th className="py-2.5 px-3 font-semibold">Trade</th>
+                          <th className="py-2.5 px-3 font-semibold">Role</th>
+                          <th className="py-2.5 px-3 font-semibold">Approved</th>
+                          <th className="py-2.5 px-3 font-semibold text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {firebaseLinks.map((row) => (
-                          <tr key={row.bdNo} className="border-b border-slate-800/60">
-                            <td className="py-2.5 pr-3 font-mono text-slate-100">BD/{row.bdNo}</td>
-                            <td className="py-2.5 pr-3 text-slate-300 break-all">
-                              {row.ownerEmail || '—'}
-                            </td>
-                            <td className="py-2.5 pr-3 font-mono text-slate-300 break-all">
-                              {row.projectId}
-                            </td>
-                            <td className="py-2.5 pr-3 text-slate-400 whitespace-nowrap">
-                              {row.linkedAt
-                                ? formatDateByPattern(row.linkedAt, settings.dateFormat)
-                                : '—'}
-                            </td>
-                            <td className="py-2.5 text-right">
-                              {confirmingDisconnect === row.bdNo ? (
-                                <span className="inline-flex gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDisconnectUserFirebase(row.bdNo)}
-                                    className="px-2.5 py-1.5 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-500 cursor-pointer"
-                                  >
-                                    Confirm Disconnect
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmingDisconnect(null)}
-                                    className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 cursor-pointer"
-                                  >
-                                    Keep
-                                  </button>
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmingDisconnect(row.bdNo)}
-                                  className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 cursor-pointer"
+                        {approvedUsers.map((user) => {
+                          const isSelf = cloudUser?.uid === user.uid;
+                          const busy = roleBusyUid === user.uid;
+                          return (
+                            <tr key={user.uid} className="border-b border-slate-800/60">
+                              <td className="py-2.5 px-3 font-mono text-emerald-400 font-semibold">
+                                BD/{user.bdNo}
+                                {isSelf ? (
+                                  <span className="ml-1.5 text-[10px] text-slate-400">(you)</span>
+                                ) : null}
+                              </td>
+                              <td className="py-2.5 px-3 text-white">{user.name || '—'}</td>
+                              <td className="py-2.5 px-3 text-slate-300">{user.rank || '—'}</td>
+                              <td className="py-2.5 px-3 text-slate-300">{user.trade || '—'}</td>
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`text-[11px] font-bold uppercase tracking-wider ${
+                                    user.role === 'admin' ? 'text-amber-300' : 'text-emerald-400'
+                                  }`}
                                 >
-                                  Disconnect
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                                  {user.role}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+                                {user.approvedAt
+                                  ? formatDateByPattern(user.approvedAt, settings.dateFormat)
+                                  : '—'}
+                                {user.approvedBy ? (
+                                  <div className="text-[10px] text-slate-500">
+                                    by BD/{user.approvedBy}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                {confirmingRemoveUid === user.uid ? (
+                                  <span className="inline-flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleRemoveApprovedUser(user)}
+                                      className="px-2.5 py-1.5 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-500 disabled:opacity-50"
+                                    >
+                                      Confirm Remove
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmingRemoveUid(null)}
+                                      className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
+                                    >
+                                      Keep
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={busy || isSelf}
+                                      onClick={() => void handleToggleUserRole(user)}
+                                      className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40"
+                                      title={isSelf ? 'নিজের role বদলানো যাবে না' : undefined}
+                                    >
+                                      {user.role === 'admin' ? 'Make User' : 'Make Admin'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy || isSelf}
+                                      onClick={() => setConfirmingRemoveUid(user.uid)}
+                                      className="px-2.5 py-1.5 text-xs font-medium text-red-300 bg-red-500/10 border border-red-500/35 rounded-lg hover:bg-red-500/20 disabled:opacity-40"
+                                      title={isSelf ? 'নিজের access remove করা যাবে না' : undefined}
+                                    >
+                                      Remove Access
+                                    </button>
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

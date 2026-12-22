@@ -22,10 +22,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { OfficeMateBackupPayload } from '../services/storage';
-import type { CloudChoice } from '../services/cloudSync';
-import type { UserFirebaseLink } from '../services/userFirebase';
-import { FirebaseConnectWizard } from '../components/FirebaseConnectWizard';
-import { normalizeUserScopeKey } from '../utils/userScopedStorage';
+import type { CloudRole, CloudStatus } from '../services/firebaseAuthService';
 import { AnimationPace, AppSettings, LoggedInSession, ThemeMode } from '../types/models';
 import { BACKDROP_TRANSITION, modalPanelVariants } from '../utils/motionConfig';
 import { formatDateByPattern } from '../utils/placeholderEngine';
@@ -43,14 +40,11 @@ interface SettingsPageProps {
   }) => Promise<{ ok: boolean; error?: string }>;
   onBackupDownload: () => Promise<void>;
   onRestoreBackup: (payload: OfficeMateBackupPayload) => Promise<void>;
-  cloudChoice?: CloudChoice | null;
+  cloudStatus?: CloudStatus;
+  cloudRole?: CloudRole | null;
   cloudLastSync?: string | null;
-  onCloudLink?: () => Promise<void>;
-  onCloudUnlink?: () => void;
   onCloudSyncNow?: () => Promise<void>;
-  ownLink?: UserFirebaseLink | null;
-  onOwnFirebaseLinked?: (link: UserFirebaseLink) => Promise<void>;
-  onOwnFirebaseDisconnected?: () => Promise<void>;
+  onOpenCloudGate?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -124,19 +118,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onChangeLoginPin,
   onBackupDownload,
   onRestoreBackup,
-  cloudChoice,
+  cloudStatus,
+  cloudRole,
   cloudLastSync,
-  onCloudLink,
-  onCloudUnlink,
   onCloudSyncNow,
-  ownLink,
-  onOwnFirebaseLinked,
-  onOwnFirebaseDisconnected,
+  onOpenCloudGate,
   onNotify,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
-  const [showOwnWizard, setShowOwnWizard] = useState(false);
-  const [disconnectingOwn, setDisconnectingOwn] = useState(false);
   const [form, setForm] = useState<AppSettings>({ ...settings });
   const [currentLoginPin, setCurrentLoginPin] = useState('');
   const [newLoginPin, setNewLoginPin] = useState('');
@@ -223,8 +212,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setPinChangeError('Please enter your current Login PIN.');
       return;
     }
-    if (cleanNew.length < 4) {
-      setPinChangeError('New Login PIN must be at least 4 characters.');
+    const minPinLength = currentSession?.role === 'master' ? 4 : 6;
+    if (cleanNew.length < minPinLength) {
+      setPinChangeError(`New Login PIN must be at least ${minPinLength} characters.`);
       return;
     }
     if (cleanNew !== cleanConfirm) {
@@ -245,7 +235,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setCurrentLoginPin('');
       setNewLoginPin('');
       setConfirmLoginPin('');
-      onNotify('success', 'Login PIN updated & synced with Master Control.');
+      onNotify('success', 'Login PIN updated.');
     } finally {
       setChangingLoginPin(false);
     }
@@ -309,18 +299,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         : `Reminder every ${settings.backupReminderDays}d`,
       icon: HardDriveDownload,
     },
-    ...(currentSession && currentSession.role !== 'master' && onCloudLink
+    ...(currentSession && currentSession.role !== 'master' && onOpenCloudGate
       ? [
           {
             id: 'cloud' as SettingsSectionId,
-            title: 'Cloud Sync (Firebase)',
-            description: 'Keep your private work in the cloud under your User ID, or on this device only.',
+            title: 'Cloud Sync',
+            description: 'Your private work syncs under your User ID after admin approval, or stays on this device only.',
             statusText:
-              cloudChoice === 'linked'
+              cloudStatus === 'approved'
                 ? cloudLastSync
-                  ? `Linked · Last synced ${formatDateByPattern(cloudLastSync, settings.dateFormat)}`
-                  : 'Linked to Firebase Cloud'
-                : 'Local only — not linked',
+                  ? `Approved${cloudRole === 'admin' ? ' (Admin)' : ''} · Last synced ${formatDateByPattern(cloudLastSync, settings.dateFormat)}`
+                  : `Approved${cloudRole === 'admin' ? ' (Admin)' : ''} · Cloud sync on`
+                : cloudStatus === 'pending'
+                  ? 'Pending admin approval — sync off'
+                  : cloudStatus === 'checking'
+                    ? 'Checking cloud approval…'
+                    : 'Local only — sync off',
             icon: CloudUpload,
           },
         ]
@@ -620,7 +614,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                           <div>
                             <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                              New PIN (min 4)
+                              New PIN (min 6)
                             </label>
                             <input
                               type={showLoginPins ? 'text' : 'password'}
@@ -665,7 +659,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400/90">
                             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>Syncs live to Master Control</span>
+                            <span>Cloud PIN updates too when cloud-approved</span>
                           </span>
                           <button
                             type="submit"
@@ -740,144 +734,79 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </div>
                 ) : null}
 
-                {/* 4. Cloud Sync (Firebase) */}
+                {/* 4. Cloud Sync */}
                 {activeSection === 'cloud' ? (
                   <div className="space-y-4">
                     <div className="p-4 rounded-xl bg-[#091220] border border-slate-800 space-y-3">
                       <div className="text-xs text-slate-300 leading-relaxed">
                         Your workspace is private to your User ID (
                         {currentSession?.bd_no}).{' '}
-                        {cloudChoice === 'linked' ? (
+                        {cloudStatus === 'approved' ? (
                           <>
-                            It is{' '}
+                            Your cloud account is{' '}
                             <span className="text-emerald-400 font-semibold">
-                              {ownLink
-                                ? 'linked to your own Firebase project'
-                                : 'linked to Firebase Cloud'}
+                              approved{cloudRole === 'admin' ? ' (Admin)' : ''}
                             </span>
-                            , so your documents and POR work follow you to any
-                            device where you sign in.
+                            , so your documents and POR work sync privately
+                            under your User ID and follow you to any device
+                            where you sign in.
                             {cloudLastSync ? (
                               <div className="mt-1.5 text-emerald-400 font-medium">
                                 Last synced: {formatDateByPattern(cloudLastSync, settings.dateFormat)}
                               </div>
                             ) : null}
                           </>
+                        ) : cloudStatus === 'pending' ? (
+                          <>
+                            Your cloud account is{' '}
+                            <span className="text-amber-300 font-semibold">
+                              waiting for admin approval
+                            </span>
+                            . Until approved, your work stays on this device
+                            only and does not sync.
+                          </>
+                        ) : cloudStatus === 'checking' ? (
+                          <>Checking your cloud approval…</>
                         ) : (
                           <>
-                            It is currently kept{' '}
-                            <span className="text-amber-300 font-semibold">on this device only</span>.
-                            Link Firebase Cloud to keep a private cloud copy
-                            under your User ID.
+                            Cloud sync is{' '}
+                            <span className="text-amber-300 font-semibold">off</span>{' '}
+                            — your work is kept on this device only. Set up
+                            your cloud account with your PIN; after admin
+                            approval it syncs under your User ID.
                           </>
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {cloudChoice === 'linked' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void onCloudSyncNow?.()}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                              Sync Now
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onCloudUnlink?.()}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1322] border border-slate-700/80 hover:bg-slate-800/60 text-slate-200 text-xs font-bold tracking-wide transition-colors cursor-pointer"
-                            >
-                              Switch to Local Only
-                            </button>
-                          </>
+                        {cloudStatus === 'approved' ? (
+                          <button
+                            type="button"
+                            onClick={() => void onCloudSyncNow?.()}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            Sync Now
+                          </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => void onCloudLink?.()}
+                            onClick={() => onOpenCloudGate?.()}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
                           >
                             <CloudUpload className="w-3.5 h-3.5" />
-                            Link Firebase Cloud
+                            {cloudStatus === 'pending'
+                              ? 'Check Cloud Approval'
+                              : 'Set Up Cloud Account'}
                           </button>
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 leading-relaxed">
-                        While linked, changes sync automatically every couple
-                        of minutes and again when you sign out. Nobody else
-                        can see your cloud copy — it is stored under your
-                        User ID only.
+                        While approved, changes sync automatically every
+                        couple of minutes and again when you sign out. Nobody
+                        else can see your cloud copy — it is stored under
+                        your User ID only, and your PIN is never stored in
+                        the cloud database.
                       </p>
-                    </div>
-
-                    {/* Your Own Firebase */}
-                    <div className="p-4 rounded-xl bg-[#091220] border border-slate-800 space-y-3">
-                      <div className="text-xs text-slate-300 leading-relaxed">
-                        {ownLink ? (
-                          <>
-                            <span className="text-emerald-400 font-semibold">Your own Firebase is connected.</span>
-                            {' '}Your work syncs to your own project{' '}
-                            <span className="font-mono text-slate-100">{ownLink.projectId}</span>
-                            {ownLink.ownerEmail ? (
-                              <> ({ownLink.ownerEmail})</>
-                            ) : null}
-                            . Signing in with your User ID reconnects it on any device.
-                          </>
-                        ) : (
-                          <>
-                            You can also connect <span className="text-slate-100 font-semibold">your own Firebase project</span> —
-                            your work then syncs to a project in your own Google account
-                            instead of the shared OfficeMate cloud. One-time setup, about a minute.
-                          </>
-                        )}
-                      </div>
-                      {showOwnWizard && !ownLink && currentSession ? (
-                        <FirebaseConnectWizard
-                          scope={normalizeUserScopeKey(currentSession.bd_no)}
-                          userLabel={`${currentSession.rank} ${currentSession.name} · BD/${currentSession.bd_no}`}
-                          onLinked={async (link) => {
-                            await onOwnFirebaseLinked?.(link);
-                            setShowOwnWizard(false);
-                          }}
-                          onCancel={() => setShowOwnWizard(false)}
-                        />
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {ownLink ? (
-                            <button
-                              type="button"
-                              disabled={disconnectingOwn}
-                              onClick={async () => {
-                                setDisconnectingOwn(true);
-                                try {
-                                  await onOwnFirebaseDisconnected?.();
-                                } finally {
-                                  setDisconnectingOwn(false);
-                                }
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1322] border border-slate-700/80 hover:bg-slate-800/60 text-slate-200 text-xs font-bold tracking-wide transition-colors disabled:opacity-60 cursor-pointer"
-                            >
-                              {disconnectingOwn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                              Disconnect My Firebase
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setShowOwnWizard(true)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold tracking-wide transition-colors cursor-pointer"
-                            >
-                              <CloudUpload className="w-3.5 h-3.5" />
-                              Connect My Own Firebase
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {ownLink && ownLink.linkedAt ? (
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
-                          Linked {formatDateByPattern(ownLink.linkedAt, settings.dateFormat)}.
-                          Disconnecting keeps your local work and switches sync back to the shared cloud.
-                        </p>
-                      ) : null}
                     </div>
                   </div>
                 ) : null}

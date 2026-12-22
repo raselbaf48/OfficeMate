@@ -1,69 +1,74 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    // OfficeMate per-user cloud auth.
+    // Cloud data is accessible ONLY to admin-approved Firebase Auth accounts
+    // (approved_users/{uid}). Public signup alone grants nothing.
+    // Bootstrap: project owner creates the first approved_users/{uid} doc
+    // with role "admin" in Firebase Console; that admin then approves others
+    // in Master Control from access_requests.
 
+    function signedIn() { return request.auth != null; }
+    function approved() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/approved_users/$(request.auth.uid));
+    }
+    function myDoc() {
+      return get(/databases/$(database)/documents/approved_users/$(request.auth.uid)).data;
+    }
     function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && (request.auth.token.email == 'rasel399486@gmail.com' || request.auth.token.email == 'raselbaf48@gmail.com');
+      return approved() && myDoc().role == 'admin';
+    }
+    function noSecrets() {
+      return request.method == 'delete' ||
+        !request.resource.data.keys().hasAny([
+          'pin', 'password', 'pinHash', 'loginPin', 'loginPinHash',
+          'pinCode', 'defaultMemberPin', 'masterPin', 'masterPasswordHash',
+          'adminPass', 'ownerPass'
+        ]);
     }
 
-    match /test/connection {
-      allow get: if true;
+    // Approval list: self can read own status; only admin writes.
+    match /approved_users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if isAdmin() && noSecrets() &&
+        (request.method == 'delete' || request.resource.data.uid == uid);
     }
 
-    match /systemAuth/{configId} {
-      allow get: if configId == 'master';
-      allow list, delete: if isAdmin();
-      allow create, update: if isAdmin()
-        && configId == 'master'
-        && request.resource.data.keys().hasOnly(['masterUserId', 'masterPassHash', 'defaultMemberPinHash', 'createdAt', 'updatedAt']);
+    // Access requests: a signed-in user may create/update only their own
+    // pending request, and its BD No must match their cloud account email
+    // (u<bdNo>@officemate-baf.app). Admin reads/decides all.
+    match /access_requests/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if isAdmin() ||
+        (signedIn() && request.auth.uid == uid &&
+         request.resource.data.uid == uid &&
+         request.resource.data.status == 'pending' &&
+         request.auth.token.email ==
+           'u' + request.resource.data.bdNo.lower() + '@officemate-baf.app' &&
+         noSecrets());
+      allow delete: if isAdmin();
     }
 
-    match /loginAccounts/{bdNo} {
-      allow get: if bdNo.size() <= 32;
-      allow list, delete: if isAdmin();
-      allow create, update: if isAdmin()
-        && bdNo.size() <= 32
-        && request.resource.data.keys().hasOnly(['bdNo', 'pinHash', 'rank', 'name', 'trade', 'unit', 'disabled', 'createdAt', 'updatedAt'])
-        && request.resource.data.bdNo == bdNo;
-    }
-
-    match /signupRequests/{bdNo} {
-      allow get: if bdNo.size() <= 32;
-      allow list, update, delete: if isAdmin();
-      allow create: if bdNo.size() <= 32
-        && request.resource.data.keys().hasOnly(['bdNo', 'pinHash', 'rank', 'name', 'nameBn', 'trade', 'unit', 'status', 'createdAt', 'updatedAt'])
-        && request.resource.data.bdNo == bdNo
-        && request.resource.data.status == 'pending';
-    }
-
-    match /loginLogs/{logId} {
-      allow get, list, delete: if isAdmin();
-      allow create: if logId.size() <= 128
-        && request.resource.data.keys().hasOnly(['bdNo', 'rank', 'name', 'unit', 'role', 'status', 'reason', 'device', 'createdAt'])
-        && request.resource.data.role in ['member', 'master'];
-    }
-
+    // Private workspace: only the approved owner (or an admin).
     match /workspaceCloud/{bdNo} {
-      allow get, delete: if bdNo.size() <= 128;
-      allow list: if isAdmin();
-      allow create, update: if bdNo.size() <= 128
-        && request.resource.data.keys().hasOnly(['ownerBd', 'updatedAt', 'payloadJson'])
-        && request.resource.data.ownerBd == bdNo
-        && request.resource.data.payloadJson is string;
+      allow read, write: if approved() &&
+        (isAdmin() || myDoc().bdNo == bdNo) && noSecrets();
     }
 
-    match /userFirebaseLinks/{bdNo} {
-      allow get, delete: if bdNo.size() <= 128;
-      allow list: if isAdmin();
-      allow create, update: if bdNo.size() <= 128
-        && request.resource.data.keys().hasOnly(['ownerEmail', 'projectId', 'config', 'linkedAt', 'status'])
-        && request.resource.data.status in ['linked', 'disabled'];
+    // Member profiles only — never PINs or hashes.
+    match /members/{bdNo} {
+      allow read: if approved();
+      allow write: if isAdmin() && noSecrets() &&
+        (request.method == 'delete' || request.resource.data.bdNo == bdNo);
     }
+
+    // Login audit: approved users create entries; admin reads/manages.
+    match /loginLogs/{id} {
+      allow create: if approved() && noSecrets();
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /{document=**} { allow read, write: if false; }
   }
 }

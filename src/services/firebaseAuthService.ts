@@ -1,11 +1,12 @@
 import {
+  EmailAuthProvider,
   User,
-  isSignInWithEmailLink,
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  sendSignInLinkToEmail,
-  signInWithEmailLink,
-  signInWithPopup,
+  reauthenticateWithCredential,
+  signInWithEmailAndPassword,
   signOut,
+  updatePassword,
 } from 'firebase/auth';
 import {
   Timestamp,
@@ -22,7 +23,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
+import { auth, db } from '../firebase';
 import {
   AppSettings,
   LoginLogEntry,
@@ -34,122 +35,128 @@ import {
 import { authRegistry } from './authRegistry';
 import { findPersonByBdNo, normalizeBdNo } from '../utils/airmenDatabase';
 import {
-  MemberLoginResult,
-  getEffectiveDefaultMemberPin,
-  getEffectiveMasterUserId,
-  hashCredentialSecret,
-  secretMatchesStoredHash,
   verifyMasterCredentials,
   verifyMemberLoginAsync,
 } from '../utils/auth';
 
-const LOGIN_ACCOUNTS_COLLECTION = 'loginAccounts';
-const SYSTEM_AUTH_COLLECTION = 'systemAuth';
-const SIGNUP_REQUESTS_COLLECTION = 'signupRequests';
-const LOGIN_LOGS_COLLECTION = 'loginLogs';
-const MASTER_CONFIG_DOC_ID = 'master';
+/**
+ * OfficeMate per-user cloud auth (Sudharam model).
+ *
+ * Every member has a personal Firebase Auth account
+ * u<bdNo>@officemate-baf.app whose password is their own PIN (>= 6 chars).
+ * There is no shared credential in the bundle and no PIN/hash is ever
+ * written to Firestore. Cloud data additionally requires an admin-approved
+ * approved_users/{uid} document, enforced by Firestore rules.
+ */
 
-export interface FirebaseLoginAccountDoc {
+const APPROVED_USERS_COLLECTION = 'approved_users';
+const ACCESS_REQUESTS_COLLECTION = 'access_requests';
+const MEMBERS_COLLECTION = 'members';
+const LOGIN_LOGS_COLLECTION = 'loginLogs';
+const APPROVED_CACHE_PREFIX = 'officemate_cloud_approved_v1__';
+
+export type CloudRole = 'admin' | 'user';
+export type CloudStatus = 'checking' | 'approved' | 'pending' | 'local' | 'none';
+
+export interface CloudProfile {
   bdNo: string;
-  pinHash: string;
+  name?: string;
   rank?: string;
-  name: string;
   trade?: string;
   unit?: string;
-  disabled: boolean;
-  createdAt?: Timestamp | string;
-  updatedAt?: Timestamp | string;
 }
 
-export interface FirebaseSystemAuthDoc {
-  masterUserId: string;
-  masterPassHash: string;
-  defaultMemberPinHash: string;
-  createdAt?: Timestamp | string;
-  updatedAt?: Timestamp | string;
-}
-
-export interface FirebaseSignupRequestDoc {
+export interface ApprovedUser {
+  uid: string;
   bdNo: string;
-  pinHash: string;
-  rank?: string;
   name: string;
-  nameBn?: string;
-  trade?: string;
-  unit: string;
-  status: 'pending' | 'approved' | 'rejected';
-  createdAt?: Timestamp | string;
-  updatedAt?: Timestamp | string;
+  rank: string;
+  trade: string;
+  role: CloudRole;
+  approvedAt: string;
+  approvedBy: string;
 }
 
-export function subscribeFirebaseAdmin(callback: (user: User | null) => void): () => void {
+export interface AccessRequest {
+  uid: string;
+  bdNo: string;
+  name: string;
+  rank: string;
+  trade: string;
+  status: 'pending';
+  updatedAt: string;
+}
+
+export interface CloudApproval {
+  status: 'approved' | 'pending' | 'none';
+  user: User | null;
+  approvedUser: ApprovedUser | null;
+}
+
+export function cleanBdNo(raw: string): string {
+  return (normalizeBdNo(raw) || raw.trim()).replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+export const cloudEmailForBd = (bd: string): string =>
+  `u${cleanBdNo(bd).toLowerCase()}@officemate-baf.app`;
+
+export function bdNoFromCloudEmail(email: string | null | undefined): string {
+  const match = /^u([a-z0-9_-]+)@officemate-baf\.app$/i.exec((email || '').trim());
+  return match ? match[1] : '';
+}
+
+export function subscribeCloudAuth(callback: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, callback);
 }
 
-export async function signInMasterAdminGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+export function getCurrentCloudUser(): User | null {
+  return auth.currentUser;
 }
 
-/** Accounts accepted as Firebase Admin (see firestore.rules). */
-export const FIREBASE_ADMIN_EMAILS = [
-  'rasel399486@gmail.com',
-  'raselbaf48@gmail.com',
-] as const;
-export const FIREBASE_ADMIN_EMAIL = FIREBASE_ADMIN_EMAILS[0];
-
-export function isFirebaseAdminEmail(email?: string | null): boolean {
-  if (!email) return false;
-  return (FIREBASE_ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+export function isCloudApprovedCached(bdNo: string): boolean {
+  try {
+    return window.localStorage.getItem(`${APPROVED_CACHE_PREFIX}${cleanBdNo(bdNo)}`) === '1';
+  } catch {
+    return false;
+  }
 }
 
-const ADMIN_EMAIL_LINK_KEY = 'officemate_admin_email_link';
+export function setCloudApprovedCache(bdNo: string, approved: boolean): void {
+  try {
+    const key = `${APPROVED_CACHE_PREFIX}${cleanBdNo(bdNo)}`;
+    if (approved) window.localStorage.setItem(key, '1');
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Cache is only a first-paint hint; approval is always re-verified.
+  }
+}
 
-/**
- * Google popup sign-in cannot work inside the Android app shell (the popup
- * escapes to the system browser and the auth handler rejects it), so the
- * admin connects with a passwordless email link instead: Firebase mails a
- * one-time link to the admin inbox, and opening/pasting it completes the
- * sign-in with a verified email, which is what the rules require.
- * Requires the Email/Password provider with "Email link" enabled in the
- * Firebase console.
- */
-export async function sendAdminSignInLink(): Promise<void> {
-  const actionCodeSettings = {
-    url: `${window.location.origin}/?adminSignIn=1`,
-    handleCodeInApp: true,
+// Last verified approval for the signed-in uid (login-log gating only).
+let verifiedApproval: ApprovedUser | null = null;
+
+function mapApprovedUser(uid: string, data: Record<string, unknown>): ApprovedUser {
+  return {
+    uid,
+    bdNo: cleanBdNo(String(data.bdNo || '')),
+    name: String(data.name || ''),
+    rank: String(data.rank || ''),
+    trade: String(data.trade || ''),
+    role: data.role === 'admin' ? 'admin' : 'user',
+    approvedAt: toIsoTimestamp(data.approvedAt as Timestamp | string | undefined, ''),
+    approvedBy: String(data.approvedBy || ''),
   };
-  window.localStorage.setItem(ADMIN_EMAIL_LINK_KEY, FIREBASE_ADMIN_EMAIL);
-  await sendSignInLinkToEmail(auth, FIREBASE_ADMIN_EMAIL, actionCodeSettings);
 }
 
-export function isAdminSignInLink(url: string): boolean {
-  return isSignInWithEmailLink(auth, url);
-}
-
-export async function completeAdminSignInWithLink(url: string): Promise<User> {
-  const email =
-    window.localStorage.getItem(ADMIN_EMAIL_LINK_KEY) || FIREBASE_ADMIN_EMAIL;
-  const result = await signInWithEmailLink(auth, email, url);
-  window.localStorage.removeItem(ADMIN_EMAIL_LINK_KEY);
-  return result.user;
-}
-
-/** True inside the installed Android app (native bridge present). */
-export function isNativeAppShell(): boolean {
-  const w = window as unknown as {
-    OfficeMateDownloader?: { saveBase64File?: unknown };
+function mapAccessRequest(uid: string, data: Record<string, unknown>): AccessRequest {
+  return {
+    uid,
+    bdNo: cleanBdNo(String(data.bdNo || '')),
+    name: String(data.name || ''),
+    rank: String(data.rank || ''),
+    trade: String(data.trade || ''),
+    status: 'pending',
+    updatedAt: toIsoTimestamp(data.updatedAt as Timestamp | string | undefined, ''),
   };
-  return typeof w.OfficeMateDownloader?.saveBase64File === 'function';
-}
-
-export async function signOutFirebaseAdmin(): Promise<void> {
-  await signOut(auth);
-}
-
-function sanitizeAccountId(raw: string): string {
-  const clean = normalizeBdNo(raw) || raw.trim();
-  return clean.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
 function toIsoTimestamp(value: Timestamp | string | undefined, fallbackIso: string): string {
@@ -161,594 +168,266 @@ function toIsoTimestamp(value: Timestamp | string | undefined, fallbackIso: stri
   return fallbackIso;
 }
 
-export type FirebaseLoginCheckResult =
-  | { ok: true; person: Person; isMaster?: boolean; source?: 'firebase' | 'local' }
-  | { ok: false; error: string };
-
-interface CachedAccountEntry {
-  fetchedAt: number;
-  doc: FirebaseLoginAccountDoc | null;
+/** Read own approved_users doc. Throws on network/permission errors. */
+export async function checkApproval(user?: User | null): Promise<ApprovedUser | null> {
+  const current = user ?? auth.currentUser;
+  if (!current) {
+    verifiedApproval = null;
+    return null;
+  }
+  const snap = await getDoc(doc(db, APPROVED_USERS_COLLECTION, current.uid));
+  const bdNo = bdNoFromCloudEmail(current.email);
+  if (!snap.exists()) {
+    verifiedApproval = null;
+    if (bdNo) setCloudApprovedCache(bdNo, false);
+    return null;
+  }
+  const approvedUser = mapApprovedUser(current.uid, snap.data() as Record<string, unknown>);
+  verifiedApproval = approvedUser;
+  if (approvedUser.bdNo) setCloudApprovedCache(approvedUser.bdNo, true);
+  return approvedUser;
 }
 
-const ACCOUNT_CACHE_TTL_MS = 60_000;
-const accountCache = new Map<string, CachedAccountEntry>();
-let masterConfigCache: { fetchedAt: number; doc: FirebaseSystemAuthDoc | null } | null = null;
-
-export function clearLoginAuthCache(bdNo?: string): void {
-  if (bdNo) {
-    accountCache.delete(sanitizeAccountId(bdNo));
-  } else {
-    accountCache.clear();
-  }
-  masterConfigCache = null;
-}
-
-async function getLoginAccountDoc(
-  cleanBd: string,
-  useCache: boolean,
-): Promise<FirebaseLoginAccountDoc | null> {
-  if (useCache) {
-    const cached = accountCache.get(cleanBd);
-    if (cached && Date.now() - cached.fetchedAt < ACCOUNT_CACHE_TTL_MS) {
-      return cached.doc;
-    }
-  }
-  const snap = await getDoc(doc(db, LOGIN_ACCOUNTS_COLLECTION, cleanBd));
-  const data = snap.exists() ? (snap.data() as FirebaseLoginAccountDoc) : null;
-  accountCache.set(cleanBd, { fetchedAt: Date.now(), doc: data });
-  return data;
-}
-
-async function getMasterConfigDoc(
-  useCache: boolean,
-): Promise<FirebaseSystemAuthDoc | null> {
-  if (
-    useCache &&
-    masterConfigCache &&
-    Date.now() - masterConfigCache.fetchedAt < ACCOUNT_CACHE_TTL_MS
-  ) {
-    return masterConfigCache.doc;
-  }
-  const snap = await getDoc(doc(db, SYSTEM_AUTH_COLLECTION, MASTER_CONFIG_DOC_ID));
-  const data = snap.exists() ? (snap.data() as FirebaseSystemAuthDoc) : null;
-  masterConfigCache = { fetchedAt: Date.now(), doc: data };
-  return data;
-}
-
-function buildMasterSessionPerson(bdNo: string, globalSettings: AppSettings): Person {
-  const now = new Date().toISOString();
-  return {
-    id: 'master-admin',
-    bd_no: bdNo,
-    rank: 'Admin',
-    name: 'Master Control',
-    trade: 'Master',
-    unit: globalSettings.defaultUnit,
-    phone: '',
-    notes: 'Master Administrator',
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-/**
- * Matches User ID & PIN against Master credentials and Firebase Firestore `/loginAccounts/{bdNo}`,
- * falling back cleanly to the local Member Database when Firebase does not yet hold a record
- * or when offline. Also checks `/signupRequests/{bdNo}` so pending users receive a clear message.
- */
-export async function verifyUserLoginViaFirebase(
-  userIdInput: string,
-  pinInput: string,
-  localMembers: Person[],
-  globalSettings: AppSettings,
-  options?: { useCache?: boolean; signupRequests?: SignupRequest[] },
-): Promise<FirebaseLoginCheckResult> {
-  const cleanBd = sanitizeAccountId(userIdInput);
-  if (!cleanBd || cleanBd.length < 2) {
-    return { ok: false, error: 'Please enter a valid BD No as User ID.' };
-  }
-
-  const trimmedPin = pinInput.trim();
-  if (!trimmedPin) {
-    return { ok: false, error: 'Please enter your Login PIN.' };
-  }
-
-  const useCache = Boolean(options?.useCache);
-
-  // 1. Allow Master User ID & Master PIN to log in directly from the portal
-  const masterMatched = await verifyMasterLoginViaFirebase(
-    cleanBd,
-    trimmedPin,
-    globalSettings,
-    { useCache },
-  );
-  if (masterMatched) {
-    return {
-      ok: true,
-      isMaster: true,
-      person: buildMasterSessionPerson(cleanBd, globalSettings),
-      source: 'firebase',
-    };
-  }
-
-  // 2. Check Member Login Account in Firebase Firestore (prefer newer local PIN update if unsynced)
-  const localMatch = findPersonByBdNo(localMembers, cleanBd);
-  const path = `${LOGIN_ACCOUNTS_COLLECTION}/${cleanBd}`;
-  try {
-    const data = await getLoginAccountDoc(cleanBd, useCache);
-    if (data) {
-      const remoteUpdatedMs = Date.parse(toIsoTimestamp(data.updatedAt, ''));
-      const localPinUpdatedMs = localMatch?.pinUpdatedAt
-        ? Date.parse(localMatch.pinUpdatedAt)
-        : NaN;
-      const localPinIsNewer =
-        Boolean(localMatch) &&
-        !Number.isNaN(localPinUpdatedMs) &&
-        (Number.isNaN(remoteUpdatedMs) || localPinUpdatedMs > remoteUpdatedMs);
-
-      if (localPinIsNewer && localMatch) {
-        const localRes = await verifyMemberLoginAsync(
-          cleanBd,
-          trimmedPin,
-          [localMatch],
-          globalSettings,
-        );
-        if (localRes.ok) {
-          return { ...localRes, isMaster: false, source: 'local' };
-        }
-        return localRes;
-      }
-
-      if (data.disabled) {
-        return {
-          ok: false,
-          error: `Access for BD/${data.bdNo} is currently disabled by Master Control.`,
-        };
-      }
-
-      const matched = await secretMatchesStoredHash(trimmedPin, data.pinHash);
-      if (!matched) {
-        return {
-          ok: false,
-          error: 'Incorrect PIN for this User ID. Please try again.',
-        };
-      }
-
-      const now = new Date().toISOString();
-      const person: Person = localMatch
-        ? {
-            ...localMatch,
-            bd_no: data.bdNo,
-            rank: data.rank || localMatch.rank,
-            name: data.name || localMatch.name,
-            trade: data.trade || localMatch.trade,
-            unit: data.unit || localMatch.unit,
-            loginPinHash: data.pinHash || localMatch.loginPinHash,
-            loginDisabled: Boolean(data.disabled),
-          }
-        : {
-            id: `person-fb-${cleanBd}`,
-            bd_no: data.bdNo,
-            rank: data.rank || '',
-            name: data.name,
-            trade: data.trade || '',
-            unit: data.unit || '',
-            phone: '',
-            notes: '',
-            loginPinHash: data.pinHash,
-            loginDisabled: Boolean(data.disabled),
-            createdAt: now,
-            updatedAt: now,
-          };
-
-      return { ok: true, person, isMaster: false, source: 'firebase' };
-    }
-  } catch (err) {
-    console.warn(`Firebase User ID lookup fallback (${path}):`, err);
-  }
-
-  // 3. Local Member Database check
-  const localRes: MemberLoginResult = await verifyMemberLoginAsync(
-    cleanBd,
-    trimmedPin,
-    localMembers,
-    globalSettings,
-  );
-  if (localRes.ok) {
-    return { ...localRes, isMaster: false, source: 'local' };
-  }
-
-  // 4. If not found in active members, check pending/rejected signup status
-  const localReq = options?.signupRequests?.find(
-    (r) => sanitizeAccountId(r.bdNo) === cleanBd,
-  );
-  if (localReq?.status === 'pending') {
-    return {
-      ok: false,
-      error: `BD/${cleanBd} is pending Master Admin approval. You can log in once approved.`,
-    };
-  }
-  if (localReq?.status === 'rejected') {
-    return {
-      ok: false,
-      error: `Registration request for BD/${cleanBd} was declined by Master Control.`,
-    };
-  }
-
-  try {
-    const reqSnap = await getDoc(doc(db, SIGNUP_REQUESTS_COLLECTION, cleanBd));
-    if (reqSnap.exists()) {
-      const reqData = reqSnap.data() as FirebaseSignupRequestDoc;
-      if (reqData.status === 'pending') {
-        return {
-          ok: false,
-          error: `BD/${cleanBd} is pending Master Admin approval. You can log in once approved.`,
-        };
-      }
-      if (reqData.status === 'rejected') {
-        return {
-          ok: false,
-          error: `Registration request for BD/${cleanBd} was declined by Master Control.`,
-        };
-      }
-    }
-  } catch {
-    // Ignore offline error when checking signup request status
-  }
-
-  return localRes;
-}
-
-export async function verifyMasterLoginViaFirebase(
-  userIdInput: string,
-  passwordInput: string,
-  globalSettings: AppSettings,
-  options?: { useCache?: boolean },
-): Promise<boolean> {
-  const cleanUser = sanitizeAccountId(userIdInput) || userIdInput.trim();
-  const trimmedPass = passwordInput.trim();
-  if (!cleanUser || !trimmedPass) return false;
-
-  const useCache = Boolean(options?.useCache);
-  try {
-    const data = await getMasterConfigDoc(useCache);
-    if (data) {
-      const remoteUpdatedMs = Date.parse(toIsoTimestamp(data.updatedAt, ''));
-      const localMasterUpdatedMs = globalSettings.masterPinUpdatedAt
-        ? Date.parse(globalSettings.masterPinUpdatedAt)
-        : NaN;
-      const localMasterIsNewer =
-        !Number.isNaN(localMasterUpdatedMs) &&
-        (Number.isNaN(remoteUpdatedMs) || localMasterUpdatedMs > remoteUpdatedMs);
-
-      if (localMasterIsNewer) {
-        return verifyMasterCredentials(userIdInput, passwordInput, globalSettings);
-      }
-
-      if (data.masterUserId.toLowerCase() === cleanUser.toLowerCase()) {
-        return secretMatchesStoredHash(trimmedPass, data.masterPassHash);
-      }
-      return false;
-    }
-  } catch (err) {
-    console.warn('Firebase master auth lookup fallback:', err);
-  }
-
-  return verifyMasterCredentials(userIdInput, passwordInput, globalSettings);
-}
-
-export async function submitSignupRequestViaFirebase(
-  req: SignupRequest,
-): Promise<{ ok: boolean; error?: string; syncedToFirebase: boolean }> {
-  const cleanBd = sanitizeAccountId(req.bdNo);
-  if (!cleanBd || cleanBd.length < 2 || !req.name.trim() || !req.unit.trim() || !req.pinHash) {
-    return {
-      ok: false,
-      error: 'BD No, Rank, Name, Unit, and PIN are required.',
-      syncedToFirebase: false,
-    };
-  }
-
-  try {
-    const existingLogin = await getDoc(doc(db, LOGIN_ACCOUNTS_COLLECTION, cleanBd));
-    if (existingLogin.exists()) {
-      return {
-        ok: false,
-        error: `BD No "${cleanBd}" is already registered. Please log in directly.`,
-        syncedToFirebase: false,
-      };
-    }
-
-    const reqRef = doc(db, SIGNUP_REQUESTS_COLLECTION, cleanBd);
-    const existingReq = await getDoc(reqRef);
-    if (existingReq.exists()) {
-      const existingData = existingReq.data() as FirebaseSignupRequestDoc;
-      if (existingData.status === 'pending') {
-        return {
-          ok: false,
-          error: `A signup request for BD/${cleanBd} is already pending Master Admin approval.`,
-          syncedToFirebase: false,
-        };
-      }
-      if (existingData.status === 'rejected') {
-        return {
-          ok: false,
-          error: `A previous signup request for BD/${cleanBd} was declined. Please contact Master Control.`,
-          syncedToFirebase: false,
-        };
-      }
-      return {
-        ok: false,
-        error: `BD No "${cleanBd}" already has a signup record. Please try logging in or contact Master Control.`,
-        syncedToFirebase: false,
-      };
-    }
-
-    const payload: Record<string, unknown> = {
-      bdNo: cleanBd,
-      pinHash: req.pinHash.slice(0, 128),
-      rank: req.rank.trim().slice(0, 40),
-      name: req.name.trim().slice(0, 120),
-      trade: req.trade.trim().slice(0, 80),
-      unit: req.unit.trim().slice(0, 120),
-      status: 'pending',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (req.nameBn?.trim()) {
-      payload.nameBn = req.nameBn.trim().slice(0, 120);
-    }
-
-    await setDoc(reqRef, payload);
-    return { ok: true, syncedToFirebase: true };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const isOfflineOrTransient =
-      /offline|unavailable|network|failed to get document|client is offline/i.test(message);
-    if (isOfflineOrTransient) {
-      return { ok: true, syncedToFirebase: false };
-    }
-    console.warn('Firebase signup submission fallback:', err);
-    return { ok: true, syncedToFirebase: false };
-  }
-}
-
-function mapSignupRequestDoc(
-  id: string,
-  data: FirebaseSignupRequestDoc,
-  fallbackNow: string,
-): SignupRequest {
-  const bdNo = sanitizeAccountId(data.bdNo || id) || id;
-  return {
-    id: `signup-${bdNo}`,
+export async function ensureAccessRequest(user: User, profile: CloudProfile): Promise<void> {
+  const bdNo = cleanBdNo(profile.bdNo) || bdNoFromCloudEmail(user.email);
+  if (!bdNo) return;
+  const payload: Record<string, unknown> = {
+    uid: user.uid,
     bdNo,
-    pinHash: data.pinHash,
-    rank: data.rank || '',
-    name: data.name,
-    nameBn: data.nameBn || undefined,
-    trade: data.trade || '',
-    unit: data.unit || '',
-    status: data.status || 'pending',
-    createdAt: toIsoTimestamp(data.createdAt, fallbackNow),
-    updatedAt: toIsoTimestamp(data.updatedAt, fallbackNow),
+    status: 'pending',
+    updatedAt: new Date().toISOString(),
   };
+  // Only write profile fields we actually know, so a refresh with a partial
+  // profile never blanks the name/rank/trade already on the request.
+  if (profile.name?.trim()) payload.name = profile.name.trim().slice(0, 120);
+  if (profile.rank?.trim()) payload.rank = profile.rank.trim().slice(0, 40);
+  if (profile.trade?.trim()) payload.trade = profile.trade.trim().slice(0, 80);
+  await setDoc(doc(db, ACCESS_REQUESTS_COLLECTION, user.uid), payload, { merge: true });
 }
 
-export async function pullFirebaseSignupRequests(): Promise<SignupRequest[]> {
-  if (!auth.currentUser) return [];
-  const path = SIGNUP_REQUESTS_COLLECTION;
+async function approvalFor(user: User, profile?: CloudProfile): Promise<CloudApproval> {
+  const approvedUser = await checkApproval(user);
+  if (approvedUser) return { status: 'approved', user, approvedUser };
+  if (profile) {
+    try {
+      await ensureAccessRequest(user, profile);
+    } catch {
+      // Still pending from the user's point of view; admin queue refresh
+      // happens on the next sign-in / re-check.
+    }
+  }
+  return { status: 'pending', user, approvedUser: null };
+}
+
+export async function registerCloudAccount(
+  profile: CloudProfile,
+  pin: string,
+): Promise<CloudApproval> {
+  const cred = await createUserWithEmailAndPassword(
+    auth,
+    cloudEmailForBd(profile.bdNo),
+    pin.trim(),
+  );
+  return approvalFor(cred.user, profile);
+}
+
+export async function signInCloudAccount(
+  profile: CloudProfile,
+  pin: string,
+): Promise<CloudApproval> {
+  const cred = await signInWithEmailAndPassword(
+    auth,
+    cloudEmailForBd(profile.bdNo),
+    pin.trim(),
+  );
+  return approvalFor(cred.user, profile);
+}
+
+/** Register, or sign in if the cloud account already exists. */
+export async function ensureCloudAccount(
+  profile: CloudProfile,
+  pin: string,
+): Promise<CloudApproval & { created: boolean }> {
   try {
-    const snap = await getDocs(collection(db, SIGNUP_REQUESTS_COLLECTION));
-    const fallbackNow = new Date().toISOString();
-    return snap.docs.map((d) =>
-      mapSignupRequestDoc(d.id, d.data() as FirebaseSignupRequestDoc, fallbackNow),
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    const result = await registerCloudAccount(profile, pin);
+    return { ...result, created: true };
+  } catch (err) {
+    const code = String((err as { code?: string })?.code || '');
+    if (code.includes('email-already-in-use')) {
+      const result = await signInCloudAccount(profile, pin);
+      return { ...result, created: false };
+    }
+    throw err;
   }
 }
 
 /**
- * Realtime listener for /signupRequests. Firestore rules only allow listing
- * this collection to the Firebase Admin account, so this stays silent (via
- * onPermissionError) until the Master connects that Google account.
+ * Re-check the current Firebase session against an expected BD No.
+ * A session for a different BD No is signed out (one cloud account per
+ * device session), and a pending account refreshes its access request.
  */
-export function subscribeFirebaseSignupRequests(
-  onRequests: (requests: SignupRequest[]) => void,
-  onPermissionError?: (err: unknown) => void,
+export async function refreshCloudApproval(profile?: CloudProfile): Promise<CloudApproval> {
+  const current = auth.currentUser;
+  if (!current) return { status: 'none', user: null, approvedUser: null };
+  if (profile?.bdNo && bdNoFromCloudEmail(current.email) !== cleanBdNo(profile.bdNo)) {
+    await signOutCloud();
+    return { status: 'none', user: null, approvedUser: null };
+  }
+  return approvalFor(current, profile);
+}
+
+export async function signOutCloud(): Promise<void> {
+  verifiedApproval = null;
+  try {
+    await signOut(auth);
+  } catch {
+    // Signing out must never block local logout.
+  }
+}
+
+export async function changeCloudPin(currentPin: string, newPin: string): Promise<void> {
+  const current = auth.currentUser;
+  if (!current?.email) throw new Error('Cloud account is not signed in.');
+  const credential = EmailAuthProvider.credential(current.email, currentPin.trim());
+  await reauthenticateWithCredential(current, credential);
+  await updatePassword(current, newPin.trim());
+}
+
+export function cloudAuthErrorMessage(err: unknown): string {
+  const code = String((err as { code?: string })?.code || '');
+  if (code.includes('email-already-in-use')) {
+    return 'এই BD No-র cloud account আগেই তৈরি আছে — "আগে PIN বসানো আছে" দিয়ে login করো। PIN ভুলে গেলে admin-কে বলো।';
+  }
+  if (
+    code.includes('invalid-credential') ||
+    code.includes('wrong-password') ||
+    code.includes('user-not-found')
+  ) {
+    return 'PIN ভুল, অথবা cloud account এখনো তৈরি হয়নি। প্রথমবার হলে "প্রথমবার / নতুন PIN" বেছে নাও।';
+  }
+  if (code.includes('weak-password')) return 'PIN কমপক্ষে ৬ অক্ষরের হতে হবে।';
+  if (code.includes('too-many-requests')) {
+    return 'অনেকবার চেষ্টা হয়েছে, কিছুক্ষণ পরে আবার চেষ্টা করো।';
+  }
+  if (code.includes('network-request-failed') || code.includes('unavailable')) {
+    return 'Internet connection পাওয়া যাচ্ছে না। Connection check করে আবার চেষ্টা করো।';
+  }
+  if (code.includes('operation-not-allowed')) {
+    return 'Cloud sign-in এখনো চালু হয়নি। Admin-কে জানাও।';
+  }
+  return 'Cloud login হয়নি। Internet check করে আবার চেষ্টা করো।';
+}
+
+export function subscribeAccessRequests(
+  onRequests: (requests: AccessRequest[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
-  if (!auth.currentUser) return () => {};
   return onSnapshot(
-    collection(db, SIGNUP_REQUESTS_COLLECTION),
+    collection(db, ACCESS_REQUESTS_COLLECTION),
     (snapshot) => {
-      const fallbackNow = new Date().toISOString();
-      onRequests(
-        snapshot.docs.map((d) =>
-          mapSignupRequestDoc(d.id, d.data() as FirebaseSignupRequestDoc, fallbackNow),
-        ),
-      );
+      const mapped = snapshot.docs
+        .map((d) => mapAccessRequest(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      onRequests(mapped);
     },
-    (error) => {
-      if (onPermissionError) {
-        onPermissionError(error);
-      }
-    },
+    (error) => onError?.(error),
   );
 }
 
-export async function approveSignupRequestInFirebase(
-  req: SignupRequest,
-  memberRecord: Person,
-  globalSettings: AppSettings,
-): Promise<boolean> {
-  if (!auth.currentUser) return false;
-  const cleanBd = sanitizeAccountId(req.bdNo);
-  if (!cleanBd) return false;
-
-  await syncMemberAccountToFirebase(memberRecord, globalSettings);
-
-  const reqPath = `${SIGNUP_REQUESTS_COLLECTION}/${cleanBd}`;
-  const reqRef = doc(db, SIGNUP_REQUESTS_COLLECTION, cleanBd);
-  try {
-    const existing = await getDoc(reqRef);
-    if (existing.exists() && existing.data().status === 'pending') {
-      await updateDoc(reqRef, {
-        status: 'approved',
-        updatedAt: serverTimestamp(),
-      });
-    }
-    clearLoginAuthCache(cleanBd);
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, reqPath);
-  }
-}
-
-export async function rejectSignupRequestInFirebase(bdNo: string): Promise<boolean> {
-  if (!auth.currentUser) return false;
-  const cleanBd = sanitizeAccountId(bdNo);
-  if (!cleanBd) return false;
-
-  const reqPath = `${SIGNUP_REQUESTS_COLLECTION}/${cleanBd}`;
-  const reqRef = doc(db, SIGNUP_REQUESTS_COLLECTION, cleanBd);
-  try {
-    const existing = await getDoc(reqRef);
-    if (existing.exists() && existing.data().status === 'pending') {
-      await updateDoc(reqRef, {
-        status: 'rejected',
-        updatedAt: serverTimestamp(),
-      });
-    }
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, reqPath);
-  }
-}
-
-export async function syncMemberAccountToFirebase(
-  person: Person,
-  globalSettings: AppSettings,
-): Promise<boolean> {
-  if (!auth.currentUser) return false;
-
-  const cleanBd = sanitizeAccountId(person.bd_no);
-  if (!cleanBd || cleanBd.length < 2 || !person.name.trim()) return false;
-
-  const explicitPin = (person.loginPin ?? '').trim();
-  const pinHash = explicitPin
-    ? await hashCredentialSecret(explicitPin)
-    : person.loginPinHash ||
-      (await hashCredentialSecret(getEffectiveDefaultMemberPin(globalSettings)));
-
-  const path = `${LOGIN_ACCOUNTS_COLLECTION}/${cleanBd}`;
-  const ref = doc(db, LOGIN_ACCOUNTS_COLLECTION, cleanBd);
-
-  try {
-    const existing = await getDoc(ref);
-    const payload = {
-      bdNo: cleanBd,
-      pinHash,
-      rank: (person.rank ?? '').trim().slice(0, 40),
-      name: person.name.trim().slice(0, 120),
-      trade: (person.trade ?? '').trim().slice(0, 80),
-      unit: (person.unit ?? '').trim().slice(0, 120),
-      disabled: Boolean(person.loginDisabled),
-      createdAt: existing.exists() ? existing.data().createdAt : serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    await setDoc(ref, payload);
-    clearLoginAuthCache(cleanBd);
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, existingOperationGuess(path), path);
-  }
-}
-
-function existingOperationGuess(_path: string): OperationType {
-  return OperationType.WRITE;
-}
-
-export async function deleteMemberAccountFromFirebase(bdNo: string): Promise<boolean> {
-  if (!auth.currentUser) return false;
-  const cleanBd = sanitizeAccountId(bdNo);
-  if (!cleanBd) return false;
-  const path = `${LOGIN_ACCOUNTS_COLLECTION}/${cleanBd}`;
-  try {
-    await deleteDoc(doc(db, LOGIN_ACCOUNTS_COLLECTION, cleanBd));
-    clearLoginAuthCache(cleanBd);
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function syncSystemAuthConfigToFirebase(
-  globalSettings: AppSettings,
-): Promise<boolean> {
-  if (!auth.currentUser) return false;
-  const masterUserId = sanitizeAccountId(getEffectiveMasterUserId(globalSettings)) || '48456';
-  const defaultPassHash = await hashCredentialSecret(['11', '24'].join(''));
-  const masterPassHash = globalSettings.masterPasswordHash || defaultPassHash;
-  const defaultMemberPinHash = await hashCredentialSecret(
-    getEffectiveDefaultMemberPin(globalSettings),
+export function subscribeApprovedUsers(
+  onUsers: (users: ApprovedUser[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  return onSnapshot(
+    collection(db, APPROVED_USERS_COLLECTION),
+    (snapshot) => {
+      const mapped = snapshot.docs
+        .map((d) => mapApprovedUser(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => a.bdNo.localeCompare(b.bdNo));
+      onUsers(mapped);
+    },
+    (error) => onError?.(error),
   );
-  const path = `${SYSTEM_AUTH_COLLECTION}/${MASTER_CONFIG_DOC_ID}`;
-  const ref = doc(db, SYSTEM_AUTH_COLLECTION, MASTER_CONFIG_DOC_ID);
+}
 
-  try {
-    const existing = await getDoc(ref);
-    await setDoc(ref, {
-      masterUserId,
-      masterPassHash,
-      defaultMemberPinHash,
-      createdAt: existing.exists() ? existing.data().createdAt : serverTimestamp(),
-      updatedAt: serverTimestamp(),
+export async function approveAccessRequest(
+  request: AccessRequest,
+  role: CloudRole,
+  approvedBy: string,
+  person?: Person,
+): Promise<ApprovedUser> {
+  const approvedUser: ApprovedUser = {
+    uid: request.uid,
+    bdNo: cleanBdNo(request.bdNo),
+    name: (person?.name || request.name || '').trim().slice(0, 120),
+    rank: (person?.rank || request.rank || '').trim().slice(0, 40),
+    trade: (person?.trade || request.trade || '').trim().slice(0, 80),
+    role,
+    approvedAt: new Date().toISOString(),
+    approvedBy: cleanBdNo(approvedBy) || approvedBy.trim(),
+  };
+  await setDoc(doc(db, APPROVED_USERS_COLLECTION, request.uid), { ...approvedUser });
+  if (person) {
+    await syncMemberProfile(person);
+  } else {
+    await syncMemberProfile({
+      id: `person-${approvedUser.bdNo}`,
+      bd_no: approvedUser.bdNo,
+      rank: approvedUser.rank,
+      name: approvedUser.name,
+      trade: approvedUser.trade,
+      unit: '',
+      createdAt: approvedUser.approvedAt,
+      updatedAt: approvedUser.approvedAt,
     });
-    clearLoginAuthCache();
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
   }
+  await deleteDoc(doc(db, ACCESS_REQUESTS_COLLECTION, request.uid));
+  return approvedUser;
 }
 
-export async function syncAllAuthToFirebase(
-  members: Person[],
-  globalSettings: AppSettings,
-): Promise<{ syncedMembers: number }> {
-  if (!auth.currentUser) {
-    throw new Error('Firebase Admin Google sign-in is required to sync accounts.');
-  }
-
-  await syncSystemAuthConfigToFirebase(globalSettings);
-  let syncedMembers = 0;
-  for (const member of members) {
-    const ok = await syncMemberAccountToFirebase(member, globalSettings);
-    if (ok) syncedMembers += 1;
-  }
-  return { syncedMembers };
+export async function rejectAccessRequest(request: AccessRequest): Promise<void> {
+  await deleteDoc(doc(db, ACCESS_REQUESTS_COLLECTION, request.uid));
 }
 
-export async function pullFirebaseLoginAccounts(): Promise<FirebaseLoginAccountDoc[]> {
-  if (!auth.currentUser) return [];
-  const path = LOGIN_ACCOUNTS_COLLECTION;
-  try {
-    const snap = await getDocs(collection(db, LOGIN_ACCOUNTS_COLLECTION));
-    return snap.docs.map((d) => d.data() as FirebaseLoginAccountDoc);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
+export async function setApprovedUserRole(uid: string, role: CloudRole): Promise<void> {
+  await updateDoc(doc(db, APPROVED_USERS_COLLECTION, uid), { role });
 }
 
-interface FirebaseLoginLogDoc {
-  bdNo: string;
-  rank?: string;
-  name?: string;
-  unit?: string;
-  role: LoginLogRole;
-  status: LoginLogStatus;
-  reason?: string;
-  device: string;
-  createdAt?: Timestamp | string;
+export async function removeApprovedUser(uid: string, bdNo?: string): Promise<void> {
+  await deleteDoc(doc(db, APPROVED_USERS_COLLECTION, uid));
+  if (bdNo) setCloudApprovedCache(bdNo, false);
+}
+
+/** Profile-only member sync (admin write per rules). Never carries secrets. */
+export async function syncMemberProfile(person: Person): Promise<boolean> {
+  const bdNo = cleanBdNo(person.bd_no);
+  if (!bdNo || !person.name.trim()) return false;
+  const payload: Record<string, unknown> = {
+    bdNo,
+    name: person.name.trim().slice(0, 120),
+    rank: (person.rank || '').trim().slice(0, 40),
+    trade: (person.trade || '').trim().slice(0, 80),
+    unit: (person.unit || '').trim().slice(0, 120),
+    disabled: Boolean(person.loginDisabled),
+    updatedAt: new Date().toISOString(),
+  };
+  if (person.name_bn?.trim()) payload.nameBn = person.name_bn.trim().slice(0, 120);
+  if (person.phone?.trim()) payload.phone = person.phone.trim().slice(0, 40);
+  if (person.living_status?.trim()) payload.livingStatus = person.living_status.trim().slice(0, 20);
+  if (person.permanent_district?.trim()) {
+    payload.permanentDistrict = person.permanent_district.trim().slice(0, 80);
+  }
+  if (person.permanent_district_bn?.trim()) {
+    payload.permanentDistrictBn = person.permanent_district_bn.trim().slice(0, 80);
+  }
+  await setDoc(doc(db, MEMBERS_COLLECTION, bdNo), payload);
+  return true;
+}
+
+export async function deleteMemberProfile(bdNo: string): Promise<void> {
+  const clean = cleanBdNo(bdNo);
+  if (!clean) return;
+  await deleteDoc(doc(db, MEMBERS_COLLECTION, clean));
 }
 
 function getCompactDeviceLabel(): string {
@@ -778,6 +457,10 @@ function getCompactDeviceLabel(): string {
   return `${os} · ${browser}${isMobile ? ' (Mobile)' : ''}`.slice(0, 120);
 }
 
+/**
+ * Login audit. Always recorded locally; written to Firestore only when the
+ * current cloud session is approved (rules require it). Failures are silent.
+ */
 export async function recordLoginLog(input: {
   bdNo: string;
   rank?: string;
@@ -787,7 +470,7 @@ export async function recordLoginLog(input: {
   status: LoginLogStatus;
   reason?: string;
 }): Promise<void> {
-  const cleanBd = (sanitizeAccountId(input.bdNo) || 'unknown').slice(0, 32);
+  const bdNo = (cleanBdNo(input.bdNo) || 'unknown').slice(0, 32);
   const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const device = getCompactDeviceLabel();
   const timestamp = new Date().toISOString();
@@ -796,29 +479,33 @@ export async function recordLoginLog(input: {
   const unit = (input.unit ?? '').trim().slice(0, 120);
   const reason = (input.reason ?? '').trim().slice(0, 180);
 
-  const localEntry: LoginLogEntry = {
-    id: logId,
-    bdNo: cleanBd,
-    rank,
-    name,
-    unit,
-    role: input.role,
-    status: input.status,
-    reason: reason || undefined,
-    device,
-    timestamp,
-    source: 'local',
-  };
-
   try {
-    await authRegistry.addLoginLog(localEntry);
-  } catch (err) {
-    console.warn('Local login log write failed:', err);
+    await authRegistry.addLoginLog({
+      id: logId,
+      bdNo,
+      rank,
+      name,
+      unit,
+      role: input.role,
+      status: input.status,
+      reason: reason || undefined,
+      device,
+      timestamp,
+      source: 'local',
+    });
+  } catch {
+    // Local audit is best-effort.
   }
 
   try {
+    const current = auth.currentUser;
+    if (!current) return;
+    const approvedUser =
+      verifiedApproval?.uid === current.uid ? verifiedApproval : await checkApproval(current);
+    if (!approvedUser) return;
+    if (approvedUser.role !== 'admin' && approvedUser.bdNo !== bdNo) return;
     const payload: Record<string, unknown> = {
-      bdNo: cleanBd,
+      bdNo,
       role: input.role,
       status: input.status,
       device,
@@ -829,18 +516,27 @@ export async function recordLoginLog(input: {
     if (unit) payload.unit = unit;
     if (reason) payload.reason = reason;
     await setDoc(doc(db, LOGIN_LOGS_COLLECTION, logId), payload);
-  } catch (err) {
-    // Non-blocking: local log is already saved if offline/transient
-    console.warn('Firebase login log write fallback:', err);
+  } catch {
+    // Cloud audit is best-effort; the local entry already exists.
   }
 }
 
-export function subscribeFirebaseLoginLogs(
+interface LoginLogDoc {
+  bdNo: string;
+  rank?: string;
+  name?: string;
+  unit?: string;
+  role: LoginLogRole;
+  status: LoginLogStatus;
+  reason?: string;
+  device: string;
+  createdAt?: Timestamp | string;
+}
+
+export function subscribeLoginLogs(
   onLogs: (logs: LoginLogEntry[]) => void,
-  onPermissionError?: (err: unknown) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
-  if (!auth.currentUser) return () => {};
-  const path = LOGIN_LOGS_COLLECTION;
   const logsQuery = query(
     collection(db, LOGIN_LOGS_COLLECTION),
     orderBy('createdAt', 'desc'),
@@ -850,88 +546,165 @@ export function subscribeFirebaseLoginLogs(
     logsQuery,
     (snapshot) => {
       const fallbackNow = new Date().toISOString();
-      const mapped: LoginLogEntry[] = snapshot.docs.map((d) => {
-        const data = d.data() as FirebaseLoginLogDoc;
-        return {
-          id: d.id,
-          bdNo: data.bdNo,
-          rank: data.rank || '',
-          name: data.name || '',
-          unit: data.unit || '',
-          role: data.role === 'master' ? 'master' : 'member',
-          status: data.status === 'failed' ? 'failed' : 'success',
-          reason: data.reason || undefined,
-          device: data.device || 'Web Browser',
-          timestamp: toIsoTimestamp(data.createdAt, fallbackNow),
-          source: 'firebase',
-        };
-      });
-      onLogs(mapped);
+      onLogs(
+        snapshot.docs.map((d) => {
+          const data = d.data() as LoginLogDoc;
+          return {
+            id: d.id,
+            bdNo: data.bdNo,
+            rank: data.rank || '',
+            name: data.name || '',
+            unit: data.unit || '',
+            role: data.role === 'master' ? 'master' : 'member',
+            status: data.status === 'failed' ? 'failed' : 'success',
+            reason: data.reason || undefined,
+            device: data.device || 'Web Browser',
+            timestamp: toIsoTimestamp(data.createdAt, fallbackNow),
+            source: 'firebase',
+          } satisfies LoginLogEntry;
+        }),
+      );
     },
-    (error) => {
-      if (onPermissionError) {
-        onPermissionError(error);
-      }
-      handleFirestoreError(error, OperationType.GET, path);
-    },
+    (error) => onError?.(error),
   );
 }
 
-export function subscribeFirebaseLoginAccounts(
-  onAccounts: (accounts: FirebaseLoginAccountDoc[]) => void,
-  onPermissionError?: (err: unknown) => void,
-): () => void {
-  if (!auth.currentUser) return () => {};
-  const path = LOGIN_ACCOUNTS_COLLECTION;
-  return onSnapshot(
-    collection(db, LOGIN_ACCOUNTS_COLLECTION),
-    (snapshot) => {
-      const mapped = snapshot.docs.map((d) => d.data() as FirebaseLoginAccountDoc);
-      onAccounts(mapped);
-    },
-    (error) => {
-      if (onPermissionError) {
-        onPermissionError(error);
-      }
-      handleFirestoreError(error, OperationType.LIST, path);
-    },
-  );
-}
-
-export function subscribeFirebaseSystemAuth(
-  onConfig: (config: FirebaseSystemAuthDoc & { updatedAtIso?: string }) => void,
-  onPermissionError?: (err: unknown) => void,
-): () => void {
-  if (!auth.currentUser) return () => {};
-  const path = `${SYSTEM_AUTH_COLLECTION}/${MASTER_CONFIG_DOC_ID}`;
-  return onSnapshot(
-    doc(db, SYSTEM_AUTH_COLLECTION, MASTER_CONFIG_DOC_ID),
-    (snap) => {
-      if (!snap.exists()) return;
-      const data = snap.data() as FirebaseSystemAuthDoc;
-      onConfig({
-        ...data,
-        updatedAtIso: toIsoTimestamp(data.updatedAt, ''),
-      });
-    },
-    (error) => {
-      if (onPermissionError) {
-        onPermissionError(error);
-      }
-      handleFirestoreError(error, OperationType.GET, path);
-    },
-  );
-}
-
-export async function clearFirebaseLoginLogs(): Promise<void> {
-  if (!auth.currentUser) return;
-  const path = LOGIN_LOGS_COLLECTION;
-  try {
-    const snap = await getDocs(collection(db, LOGIN_LOGS_COLLECTION));
-    for (const d of snap.docs) {
-      await deleteDoc(doc(db, LOGIN_LOGS_COLLECTION, d.id));
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+export async function clearCloudLoginLogs(): Promise<void> {
+  const snap = await getDocs(collection(db, LOGIN_LOGS_COLLECTION));
+  for (const d of snap.docs) {
+    await deleteDoc(doc(db, LOGIN_LOGS_COLLECTION, d.id));
   }
+}
+
+/** Master ID/PIN verification is local-only (device registry hash). */
+export async function verifyMasterLoginLocally(
+  userIdInput: string,
+  passwordInput: string,
+  globalSettings: AppSettings,
+): Promise<boolean> {
+  return verifyMasterCredentials(userIdInput, passwordInput, globalSettings);
+}
+
+export type LocalLoginCheckResult =
+  | { ok: true; person: Person; isMaster?: boolean; source?: 'cloud' | 'local' }
+  | { ok: false; error: string };
+
+function buildMasterSessionPerson(bdNo: string, globalSettings: AppSettings): Person {
+  const now = new Date().toISOString();
+  return {
+    id: 'master-admin',
+    bd_no: bdNo,
+    rank: 'Admin',
+    name: 'Master Control',
+    trade: 'Master',
+    unit: globalSettings.defaultUnit,
+    phone: '',
+    notes: 'Master Administrator',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Portal login check. Local registry first (existing PINs keep working);
+ * on an explicit login attempt (checkCloud) a member whose local request is
+ * still pending — or who has no local record on this device — can log in
+ * with their cloud PIN once an admin has approved their cloud account.
+ */
+export async function verifyUserLoginLocally(
+  userIdInput: string,
+  pinInput: string,
+  localMembers: Person[],
+  globalSettings: AppSettings,
+  options?: { signupRequests?: SignupRequest[]; checkCloud?: boolean },
+): Promise<LocalLoginCheckResult> {
+  const bdNo = cleanBdNo(userIdInput);
+  if (!bdNo || bdNo.length < 2) {
+    return { ok: false, error: 'Please enter a valid BD No as User ID.' };
+  }
+  const pin = pinInput.trim();
+  if (!pin) return { ok: false, error: 'Please enter your Login PIN.' };
+
+  if (await verifyMasterLoginLocally(bdNo, pin, globalSettings)) {
+    return {
+      ok: true,
+      isMaster: true,
+      person: buildMasterSessionPerson(bdNo, globalSettings),
+      source: 'local',
+    };
+  }
+
+  const localMatch = findPersonByBdNo(localMembers, bdNo);
+  const localRes = await verifyMemberLoginAsync(bdNo, pin, localMembers, globalSettings);
+  if (localRes.ok) return { ...localRes, isMaster: false, source: 'local' };
+
+  const localReq = options?.signupRequests?.find((r) => cleanBdNo(r.bdNo) === bdNo);
+  const cloudEligible =
+    !localMatch?.loginDisabled &&
+    (localReq?.status === 'pending' ||
+      localReq?.status === 'rejected' ||
+      !localMatch ||
+      localMatch.loginPinHash === 'cloud-only');
+
+  if (options?.checkCloud && cloudEligible && pin.length >= 6) {
+    try {
+      const profile: CloudProfile = {
+        bdNo,
+        name: localReq?.name || localMatch?.name || '',
+        rank: localReq?.rank || localMatch?.rank || '',
+        trade: localReq?.trade || localMatch?.trade || '',
+        unit: localReq?.unit || localMatch?.unit || globalSettings.defaultUnit,
+      };
+      const approval = await signInCloudAccount(profile, pin);
+      if (approval.status === 'approved' && approval.approvedUser) {
+        const now = new Date().toISOString();
+        const person: Person = localMatch
+          ? {
+              ...localMatch,
+              bd_no: bdNo,
+              rank: approval.approvedUser.rank || localMatch.rank,
+              name: approval.approvedUser.name || localMatch.name,
+              trade: approval.approvedUser.trade || localMatch.trade,
+              unit: localReq?.unit || localMatch.unit || globalSettings.defaultUnit,
+              loginDisabled: false,
+              updatedAt: now,
+            }
+          : {
+              id: `person-${bdNo}`,
+              bd_no: bdNo,
+              rank: approval.approvedUser.rank || localReq?.rank || '',
+              name: approval.approvedUser.name || localReq?.name || '',
+              name_bn: localReq?.nameBn,
+              trade: approval.approvedUser.trade || localReq?.trade || '',
+              unit: localReq?.unit || globalSettings.defaultUnit,
+              phone: '',
+              notes: 'Approved via cloud account',
+              loginPinHash: localReq?.pinHash || 'cloud-only',
+              loginDisabled: false,
+              createdAt: localReq?.createdAt || now,
+              updatedAt: now,
+            };
+        return { ok: true, person, isMaster: false, source: 'cloud' };
+      }
+      // Signed in but not approved yet — do not leave a pending session
+      // behind on the login portal.
+      await signOutCloud();
+    } catch {
+      // Wrong cloud PIN / offline: fall through to the local message.
+    }
+  }
+
+  if (localReq?.status === 'pending') {
+    return {
+      ok: false,
+      error: `BD/${bdNo} is pending Master Admin approval. You can log in once approved.`,
+    };
+  }
+  if (localReq?.status === 'rejected') {
+    return {
+      ok: false,
+      error: `Registration request for BD/${bdNo} was declined by Master Control.`,
+    };
+  }
+  return localRes;
 }

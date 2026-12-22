@@ -14,7 +14,6 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAComponents';
 import { Sidebar } from './components/Sidebar';
 import { UserLoginPortal } from './components/UserLoginPortal';
 import { DEFAULT_SETTINGS } from './data/seedData';
-import { auth } from './firebase';
 import { BatchGeneratePage } from './pages/BatchGeneratePage';
 import { GenerateDocumentPage } from './pages/GenerateDocumentPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -31,23 +30,27 @@ import {
   subscribeCrossTabAuthSync,
 } from './services/authRegistry';
 import {
-  approveSignupRequestInFirebase,
-  clearLoginAuthCache,
-  completeAdminSignInWithLink,
-  deleteMemberAccountFromFirebase,
-  isAdminSignInLink,
-  pullFirebaseLoginAccounts,
-  pullFirebaseSignupRequests,
+  AccessRequest,
+  ApprovedUser,
+  CloudRole,
+  CloudStatus,
+  approveAccessRequest,
+  bdNoFromCloudEmail,
+  changeCloudPin,
+  checkApproval,
+  cleanBdNo,
+  deleteMemberProfile,
+  ensureCloudAccount,
+  getCurrentCloudUser,
+  isCloudApprovedCached,
   recordLoginLog,
-  rejectSignupRequestInFirebase,
-  submitSignupRequestViaFirebase,
-  subscribeFirebaseAdmin,
-  subscribeFirebaseSignupRequests,
-  syncAllAuthToFirebase,
-  syncMemberAccountToFirebase,
-  syncSystemAuthConfigToFirebase,
-  verifyMasterLoginViaFirebase,
-  verifyUserLoginViaFirebase,
+  refreshCloudApproval,
+  rejectAccessRequest,
+  signOutCloud,
+  subscribeCloudAuth,
+  syncMemberProfile,
+  verifyMasterLoginLocally,
+  verifyUserLoginLocally,
 } from './services/firebaseAuthService';
 import { OfficeMateBackupPayload, storage } from './services/storage';
 import {
@@ -72,24 +75,12 @@ import {
 } from './utils/userScopedStorage';
 import {
   fetchCloudDoc,
-  getCloudChoice,
   getCloudLastSync,
   pullCloud,
-  pushCloud,
-  setCloudChoice,
-  setSyncDb,
   syncIfChanged,
   syncOnLogin,
-  type CloudChoice,
 } from './services/cloudSync';
-import {
-  deleteUserLink,
-  fetchUserLink,
-  getUserDb,
-  type UserFirebaseLink,
-} from './services/userFirebase';
-import { CloudLinkSetup } from './components/CloudLinkSetup';
-import { FirebaseConnectWizard } from './components/FirebaseConnectWizard';
+import { CloudAuthGate } from './components/CloudAuthGate';
 
 const ROUTE_TITLES: Record<NavRoute, string> = {
   generate: 'Generate Official Document',
@@ -139,11 +130,12 @@ export default function App() {
 
   const [unlocked, setUnlocked] = useState(false);
   const [currentSession, setCurrentSession] = useState<LoggedInSession | null>(null);
-  const [cloudGate, setCloudGate] = useState<{ scope: string; label: string } | null>(null);
-  const [cloudBusy, setCloudBusy] = useState(false);
-  const [cloudChoiceState, setCloudChoiceState] = useState<CloudChoice | null>(null);
-  const [ownLinkState, setOwnLinkState] = useState<UserFirebaseLink | null>(null);
-  const [ownWizardOpen, setOwnWizardOpen] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>('none');
+  const [cloudRole, setCloudRole] = useState<CloudRole | null>(null);
+  const [cloudGateOpen, setCloudGateOpen] = useState(false);
+  // BD No of the signed-in approved cloud admin, if any (Master Control).
+  const [cloudAdminBd, setCloudAdminBd] = useState<string | null>(null);
+  const cloudSyncDoneRef = useRef<string | null>(null);
   const [masterAuthOpen, setMasterAuthOpen] = useState(false);
   const [masterControlOpen, setMasterControlOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -339,60 +331,36 @@ export default function App() {
     void loadInitialAuth();
   }, [loadInitialAuth]);
 
-  // Track the Firebase Admin (Google) sign-in. Firestore rules only let that
-  // account list /signupRequests, so the approval queue can only see cloud
-  // registration requests while it is connected.
-  const [firebaseAdminUser, setFirebaseAdminUser] = useState<unknown>(null);
-  useEffect(() => subscribeFirebaseAdmin(setFirebaseAdminUser), []);
-
-  // If the app was opened from the admin email sign-in link, complete the
-  // Firebase Admin sign-in and clean the one-time code out of the URL.
+  // Track the per-user cloud session. An approved admin session unlocks
+  // Master Control approvals/user management and member-profile sync; a
+  // member session matching the workspace updates its cloud status.
   useEffect(() => {
-    if (!isAdminSignInLink(window.location.href)) return;
-    void (async () => {
-      try {
-        const user = await completeAdminSignInWithLink(window.location.href);
-        notify(
-          'success',
-          `Firebase Admin connected (${user.email || 'admin'}). Signup requests are now visible in Master Control.`,
-        );
-      } catch (err) {
-        notify(
-          'error',
-          err instanceof Error
-            ? `Admin sign-in link failed: ${err.message}`
-            : 'Admin sign-in link failed. Please request a new link.',
-        );
-      } finally {
-        window.history.replaceState({}, '', window.location.pathname);
+    return subscribeCloudAuth((user) => {
+      if (!user) {
+        setCloudAdminBd(null);
+        return;
       }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Realtime signup-request queue for the Master: new registrations appear in
-  // the approval queue immediately, without a manual Sync.
-  const isMasterSession = currentSession?.role === 'master';
-  useEffect(() => {
-    if (!isMasterSession || !firebaseAdminUser) return;
-    return subscribeFirebaseSignupRequests(
-      (remoteRequests) => {
-        void (async () => {
-          const currentRequests = await authRegistry.getSignupRequests();
-          for (const remoteReq of remoteRequests) {
-            const localReq = currentRequests.find(
-              (r) => normalizeBdNo(r.bdNo) === normalizeBdNo(remoteReq.bdNo),
-            );
-            if (!localReq || localReq.status === 'pending') {
-              await authRegistry.saveSignupRequest(remoteReq);
-            }
+      void checkApproval(user)
+        .then((approvedUser) => {
+          setCloudAdminBd(
+            approvedUser?.role === 'admin' ? approvedUser.bdNo : null,
+          );
+          if (
+            approvedUser &&
+            currentSession &&
+            currentSession.role !== 'master' &&
+            cleanBdNo(currentSession.bd_no) === approvedUser.bdNo
+          ) {
+            setCloudStatus('approved');
+            setCloudRole(approvedUser.role);
           }
-          setSignupRequests(await authRegistry.getSignupRequests());
-        })();
-      },
-      () => {},
-    );
-  }, [isMasterSession, firebaseAdminUser]);
+        })
+        .catch(() => {
+          // Offline / rules not reachable yet — gate and panel re-check.
+        });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSession?.bd_no, currentSession?.role]);
 
   // Keep authMembers & globalSettings synchronized in real time across components & browser tabs
   useEffect(() => {
@@ -541,11 +509,11 @@ export default function App() {
     ]);
     setPersonnel(ppl);
     setAuthMembers(members);
-    if (auth.currentUser) {
+    if (cloudAdminBd) {
       try {
-        await syncMemberAccountToFirebase(person, globalSettings);
+        await syncMemberProfile(person);
       } catch {
-        // Ignore transient sync failures when saving from workspace
+        // Profile sync is admin-only and best-effort from the workspace.
       }
     }
   };
@@ -691,15 +659,15 @@ export default function App() {
     const updatedMembers = await authRegistry.getMembers();
     setAuthMembers(updatedMembers);
 
-    if (auth.currentUser) {
+    if (cloudAdminBd) {
       try {
-        await syncMemberAccountToFirebase(person, globalSettings);
+        await syncMemberProfile(person);
       } catch (err) {
         notify(
           'error',
           err instanceof Error
-            ? `Saved locally, but Firebase sync failed: ${err.message}`
-            : 'Saved locally, but Firebase sync failed.',
+            ? `Saved locally, but cloud profile sync failed: ${err.message}`
+            : 'Saved locally, but cloud profile sync failed.',
         );
       }
     }
@@ -710,15 +678,17 @@ export default function App() {
     const updatedMembers = await authRegistry.getMembers();
     setAuthMembers(updatedMembers);
 
-    if (auth.currentUser) {
+    if (cloudAdminBd) {
       try {
-        await syncAllAuthToFirebase(updatedMembers, globalSettings);
+        for (const member of updatedMembers) {
+          await syncMemberProfile(member);
+        }
       } catch (err) {
         notify(
           'error',
           err instanceof Error
-            ? `Imported locally, but Firebase sync failed: ${err.message}`
-            : 'Imported locally, but Firebase sync failed.',
+            ? `Imported locally, but cloud profile sync failed: ${err.message}`
+            : 'Imported locally, but cloud profile sync failed.',
         );
       }
     }
@@ -731,15 +701,15 @@ export default function App() {
       onConfirm: async () => {
         await authRegistry.deleteMember(person.id);
         setAuthMembers(await authRegistry.getMembers());
-        if (auth.currentUser) {
+        if (cloudAdminBd) {
           try {
-            await deleteMemberAccountFromFirebase(person.bd_no);
+            await deleteMemberProfile(person.bd_no);
           } catch (err) {
             notify(
               'error',
               err instanceof Error
-                ? `Removed locally, but Firebase delete failed: ${err.message}`
-                : 'Removed locally, but Firebase delete failed.',
+                ? `Removed locally, but cloud profile delete failed: ${err.message}`
+                : 'Removed locally, but cloud profile delete failed.',
             );
           }
         }
@@ -750,30 +720,14 @@ export default function App() {
   };
 
   const handleMasterSaveSettings = async (next: AppSettings) => {
-    const defaultPinChanged =
-      (next.defaultMemberPin ?? '').trim() !== (globalSettings.defaultMemberPin ?? '').trim();
+    // Master credentials/settings are local-only; nothing secret is synced.
     await authRegistry.saveGlobalSettings(next);
     setGlobalSettings(next);
-
-    if (auth.currentUser) {
-      try {
-        await syncSystemAuthConfigToFirebase(next);
-        if (defaultPinChanged) {
-          await syncAllAuthToFirebase(authMembers, next);
-        }
-      } catch (err) {
-        notify(
-          'error',
-          err instanceof Error
-            ? `Saved locally, but Firebase config sync failed: ${err.message}`
-            : 'Saved locally, but Firebase config sync failed.',
-        );
-      }
-    }
   };
 
   const handleSubmitSignupRequest = async (
     req: SignupRequest,
+    pin: string,
   ): Promise<{ ok: boolean; error?: string; warning?: string }> => {
     const cleanBd = normalizeBdNo(req.bdNo) || req.bdNo.trim();
     if (findPersonByBdNo(authMembers, cleanBd)) {
@@ -783,41 +737,26 @@ export default function App() {
       };
     }
 
-    const fbRes = await submitSignupRequestViaFirebase(req);
-    if (!fbRes.ok) {
-      return { ok: false, error: fbRes.error };
-    }
-
+    // Local request first — it survives even if the cloud step fails.
     await authRegistry.saveSignupRequest(req);
     setSignupRequests(await authRegistry.getSignupRequests());
-    if (!fbRes.syncedToFirebase) {
-      return {
-        ok: true,
-        warning:
-          'Your request could not reach the server (network problem), so the Master Admin cannot see it yet. Please check your internet connection and submit the registration again.',
-      };
-    }
-    return { ok: true };
-  };
 
-  const handleApproveSignupRequest = async (req: SignupRequest) => {
-    const now = new Date().toISOString();
-    const cleanBd = normalizeBdNo(req.bdNo) || req.bdNo.trim();
-    const existingMember = findPersonByBdNo(authMembers, cleanBd);
-    const memberRecord: Person = existingMember
-      ? {
-          ...existingMember,
-          bd_no: cleanBd,
-          rank: req.rank || existingMember.rank,
-          name: req.name || existingMember.name,
-          name_bn: req.nameBn || existingMember.name_bn,
-          trade: req.trade || existingMember.trade,
-          unit: req.unit || existingMember.unit,
-          loginPinHash: req.pinHash || existingMember.loginPinHash,
-          loginDisabled: false,
-          updatedAt: now,
-        }
-      : {
+    try {
+      const approval = await ensureCloudAccount(
+        {
+          bdNo: cleanBd,
+          name: req.name,
+          rank: req.rank,
+          trade: req.trade,
+          unit: req.unit,
+        },
+        pin,
+      );
+      if (approval.status === 'approved') {
+        // Cloud account was already approved (e.g. re-registering on a new
+        // device): complete the local side so portal login works at once.
+        const now = new Date().toISOString();
+        await authRegistry.saveMember({
           id: `person-${cleanBd}`,
           bd_no: cleanBd,
           rank: req.rank,
@@ -826,124 +765,118 @@ export default function App() {
           trade: req.trade,
           unit: req.unit,
           phone: '',
-          notes: 'Approved via User Sign Up',
+          notes: 'Approved via cloud account',
           loginPinHash: req.pinHash,
           loginDisabled: false,
-          createdAt: now,
+          createdAt: req.createdAt || now,
+          updatedAt: now,
+        });
+        await authRegistry.saveSignupRequest({ ...req, status: 'approved', updatedAt: now });
+        const [members, requests] = await Promise.all([
+          authRegistry.getMembers(),
+          authRegistry.getSignupRequests(),
+        ]);
+        setAuthMembers(members);
+        setSignupRequests(requests);
+        return {
+          ok: true,
+          warning:
+            'Your cloud account is already approved. Go back to the login page and sign in with your BD No and PIN.',
+        };
+      }
+      return { ok: true };
+    } catch {
+      return {
+        ok: true,
+        warning:
+          'Your request is saved on this device, but the cloud account could not be created (network problem or this BD No already has a cloud account with a different PIN). The Master Admin cannot see it yet — check your internet and register again, or contact Master Control.',
+      };
+    }
+  };
+
+  const handleApproveAccessRequest = async (request: AccessRequest, role: CloudRole) => {
+    const now = new Date().toISOString();
+    const cleanBd = normalizeBdNo(request.bdNo) || request.bdNo.trim();
+    const existingMember = findPersonByBdNo(authMembers, cleanBd);
+    const localReq = signupRequests.find(
+      (r) => (normalizeBdNo(r.bdNo) || r.bdNo.trim()) === cleanBd,
+    );
+    const memberRecord: Person = existingMember
+      ? {
+          ...existingMember,
+          bd_no: cleanBd,
+          rank: request.rank || existingMember.rank,
+          name: request.name || existingMember.name,
+          name_bn: localReq?.nameBn || existingMember.name_bn,
+          trade: request.trade || existingMember.trade,
+          unit: localReq?.unit || existingMember.unit,
+          loginPinHash: localReq?.pinHash || existingMember.loginPinHash || 'cloud-only',
+          loginDisabled: false,
+          updatedAt: now,
+        }
+      : {
+          id: `person-${cleanBd}`,
+          bd_no: cleanBd,
+          rank: request.rank,
+          name: request.name,
+          name_bn: localReq?.nameBn,
+          trade: request.trade,
+          unit: localReq?.unit || globalSettings.defaultUnit,
+          phone: '',
+          notes: 'Approved via cloud account',
+          loginPinHash: localReq?.pinHash || 'cloud-only',
+          loginDisabled: false,
+          createdAt: localReq?.createdAt || now,
           updatedAt: now,
         };
 
+    // Cloud approval first (approved_users + member profile, request
+    // deleted); only then mirror it into the local registry.
+    const approvedBy =
+      cloudAdminBd || bdNoFromCloudEmail(getCurrentCloudUser()?.email) || '474455';
+    await approveAccessRequest(request, role, approvedBy, memberRecord);
+
     await authRegistry.saveMember(memberRecord);
     await authRegistry.saveSignupRequest({
-      ...req,
+      id: localReq?.id || `signup-${cleanBd}`,
+      bdNo: cleanBd,
+      pinHash: localReq?.pinHash || 'cloud-only',
+      rank: memberRecord.rank,
+      name: memberRecord.name,
+      nameBn: memberRecord.name_bn,
+      trade: memberRecord.trade,
+      unit: memberRecord.unit,
       status: 'approved',
+      createdAt: localReq?.createdAt || now,
       updatedAt: now,
     });
-
     const [updatedMembers, updatedRequests] = await Promise.all([
       authRegistry.getMembers(),
       authRegistry.getSignupRequests(),
     ]);
     setAuthMembers(updatedMembers);
     setSignupRequests(updatedRequests);
-
-    if (auth.currentUser) {
-      try {
-        await approveSignupRequestInFirebase(req, memberRecord, globalSettings);
-      } catch (err) {
-        notify(
-          'error',
-          err instanceof Error
-            ? `Approved locally, but Firebase sync failed: ${err.message}`
-            : 'Approved locally, but Firebase sync failed.',
-        );
-        return;
-      }
-    }
-
     notify(
       'success',
-      `Approved BD/${cleanBd} (${memberRecord.rank} ${memberRecord.name}). Added to Member Database.`,
+      `Approved BD/${cleanBd} (${memberRecord.rank} ${memberRecord.name})${role === 'admin' ? ' as Admin' : ''}. Cloud sync is now open for them.`,
     );
   };
 
-  const handleRejectSignupRequest = async (req: SignupRequest) => {
-    const now = new Date().toISOString();
-    await authRegistry.saveSignupRequest({
-      ...req,
-      status: 'rejected',
-      updatedAt: now,
-    });
-    setSignupRequests(await authRegistry.getSignupRequests());
-
-    if (auth.currentUser) {
-      try {
-        await rejectSignupRequestInFirebase(req.bdNo);
-      } catch (err) {
-        notify(
-          'error',
-          err instanceof Error
-            ? `Rejected locally, but Firebase update failed: ${err.message}`
-            : 'Rejected locally, but Firebase update failed.',
-        );
-        return;
-      }
+  const handleRejectAccessRequest = async (request: AccessRequest) => {
+    await rejectAccessRequest(request);
+    const cleanBd = normalizeBdNo(request.bdNo) || request.bdNo.trim();
+    const localReq = signupRequests.find(
+      (r) => (normalizeBdNo(r.bdNo) || r.bdNo.trim()) === cleanBd,
+    );
+    if (localReq && localReq.status === 'pending') {
+      await authRegistry.saveSignupRequest({
+        ...localReq,
+        status: 'rejected',
+        updatedAt: new Date().toISOString(),
+      });
+      setSignupRequests(await authRegistry.getSignupRequests());
     }
-
-    notify('info', `Declined registration request for BD/${req.bdNo}.`);
-  };
-
-  const handleSyncFirebaseAuth = async (options?: { silent?: boolean }) => {
-    const [remoteAccounts, remoteSignups] = await Promise.all([
-      pullFirebaseLoginAccounts(),
-      pullFirebaseSignupRequests(),
-    ]);
-    const currentMembers = await authRegistry.getMembers();
-    const currentRequests = await authRegistry.getSignupRequests();
-    const now = new Date().toISOString();
-
-    for (const remote of remoteAccounts) {
-      const localExisting = findPersonByBdNo(currentMembers, remote.bdNo);
-      if (!localExisting) {
-        await authRegistry.saveMember({
-          id: `person-fb-${remote.bdNo}`,
-          bd_no: remote.bdNo,
-          rank: remote.rank || '',
-          name: remote.name,
-          trade: remote.trade || '',
-          unit: remote.unit || '',
-          phone: '',
-          notes: 'Synced from Firebase',
-          loginPinHash: remote.pinHash,
-          loginDisabled: Boolean(remote.disabled),
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-    }
-
-    for (const remoteReq of remoteSignups) {
-      const localReq = currentRequests.find(
-        (r) => normalizeBdNo(r.bdNo) === normalizeBdNo(remoteReq.bdNo),
-      );
-      if (!localReq || localReq.status === 'pending') {
-        await authRegistry.saveSignupRequest(remoteReq);
-      }
-    }
-
-    const [mergedMembers, mergedRequests] = await Promise.all([
-      authRegistry.getMembers(),
-      authRegistry.getSignupRequests(),
-    ]);
-    setAuthMembers(mergedMembers);
-    setSignupRequests(mergedRequests);
-    const { syncedMembers } = await syncAllAuthToFirebase(mergedMembers, globalSettings);
-    if (!options?.silent) {
-      notify(
-        'success',
-        `Synced ${syncedMembers} User ID(s) & ${mergedRequests.filter((r) => r.status === 'pending').length} pending request(s) with Firebase.`,
-      );
-    }
+    notify('info', `Declined cloud access request for BD/${cleanBd}.`);
   };
 
   const handleChangeLoginPin = async (input: {
@@ -958,14 +891,18 @@ export default function App() {
     if (!cleanCurrent) {
       return { ok: false, error: 'Please enter your current Login PIN.' };
     }
-    if (cleanNew.length < 4 || cleanNew.length > 32) {
-      return { ok: false, error: 'New Login PIN must be between 4 and 32 characters.' };
+    const minLength = currentSession.role === 'master' ? 4 : 6;
+    if (cleanNew.length < minLength || cleanNew.length > 32) {
+      return {
+        ok: false,
+        error: `New Login PIN must be between ${minLength} and 32 characters.`,
+      };
     }
 
     const now = new Date().toISOString();
 
     if (currentSession.role === 'master') {
-      const valid = await verifyMasterLoginViaFirebase(
+      const valid = await verifyMasterLoginLocally(
         currentSession.bd_no,
         cleanCurrent,
         globalSettings,
@@ -973,25 +910,13 @@ export default function App() {
       if (!valid) {
         return { ok: false, error: 'Current Master Login PIN is incorrect.' };
       }
-
-      const nextHash = await hashCredentialSecret(cleanNew);
       const nextGlobal: AppSettings = {
         ...globalSettings,
-        masterPasswordHash: nextHash,
+        masterPasswordHash: await hashCredentialSecret(cleanNew),
         masterPinUpdatedAt: now,
       };
       await authRegistry.saveGlobalSettings(nextGlobal);
       setGlobalSettings(nextGlobal);
-      clearLoginAuthCache();
-
-      if (auth.currentUser) {
-        try {
-          await syncSystemAuthConfigToFirebase(nextGlobal);
-        } catch (err) {
-          console.warn('Master PIN Firebase sync deferred:', err);
-        }
-      }
-
       void recordLoginLog({
         bdNo: currentSession.bd_no,
         rank: 'Admin',
@@ -1004,7 +929,7 @@ export default function App() {
       return { ok: true };
     }
 
-    const verifyRes = await verifyUserLoginViaFirebase(
+    const verifyRes = await verifyUserLoginLocally(
       currentSession.bd_no,
       cleanCurrent,
       authMembers,
@@ -1015,10 +940,29 @@ export default function App() {
       return { ok: false, error: 'Current Login PIN is incorrect.' };
     }
 
+    // Keep the cloud account password in step when this device holds an
+    // approved cloud session for the same BD No. If the cloud PIN differs
+    // from the local PIN, stop before changing anything locally.
+    const cloudUser = getCurrentCloudUser();
+    if (
+      cloudStatus === 'approved' &&
+      cloudUser &&
+      bdNoFromCloudEmail(cloudUser.email) === cleanBdNo(currentSession.bd_no)
+    ) {
+      try {
+        await changeCloudPin(cleanCurrent, cleanNew);
+      } catch {
+        return {
+          ok: false,
+          error:
+            'Cloud PIN could not be updated (current cloud PIN may differ from your local PIN, or you are offline). PIN was not changed.',
+        };
+      }
+    }
+
     const cleanBd = normalizeBdNo(currentSession.bd_no) || currentSession.bd_no.trim();
     const existingMember = findPersonByBdNo(authMembers, cleanBd) ?? verifyRes.person;
     const nextPinHash = await hashCredentialSecret(cleanNew);
-
     const updatedMember: Person = {
       ...existingMember,
       bd_no: cleanBd,
@@ -1027,10 +971,8 @@ export default function App() {
       pinUpdatedAt: now,
       updatedAt: now,
     };
-
     await authRegistry.saveMember(updatedMember);
-    const updatedMembers = await authRegistry.getMembers();
-    setAuthMembers(updatedMembers);
+    setAuthMembers(await authRegistry.getMembers());
 
     const wsMatch = findPersonByBdNo(personnel, cleanBd);
     if (wsMatch) {
@@ -1044,16 +986,6 @@ export default function App() {
       setPersonnel(await storage.getPeople());
     }
 
-    clearLoginAuthCache(cleanBd);
-
-    if (auth.currentUser) {
-      try {
-        await syncMemberAccountToFirebase(updatedMember, globalSettings);
-      } catch (err) {
-        console.warn('Member PIN Firebase sync deferred:', err);
-      }
-    }
-
     void recordLoginLog({
       bdNo: updatedMember.bd_no,
       rank: updatedMember.rank,
@@ -1063,167 +995,7 @@ export default function App() {
       status: 'success',
       reason: 'Login PIN updated via Settings',
     });
-
     return { ok: true };
-  };
-
-  const handleUserLoginSuccess = async (
-    session: LoggedInSession,
-    loggedInPerson: Person,
-  ) => {
-    const scopeKey = session.role === 'master' ? 'master' : session.bd_no;
-    await loadWorkspaceForScope(
-      scopeKey,
-      session.role === 'master' ? null : loggedInPerson,
-      globalSettings,
-      { resetToFirstSidebarOption: true },
-    );
-    setCurrentSession(session);
-    notify(
-      'success',
-      session.role === 'master'
-        ? `Signed in as Master Control (${session.bd_no}).`
-        : `Signed in as ${session.rank} ${session.name} (BD/${session.bd_no}).`,
-    );
-
-    // Per-user cloud choice: linked users reconcile with their private
-    // cloud copy; brand-new users first choose Link vs Local.
-    if (session.role !== 'master') {
-      const scope = normalizeUserScopeKey(session.bd_no);
-      // Resolve the member's own Firebase link FIRST: every sync call
-      // below then targets their own project when linked.
-      try {
-        const link = await fetchUserLink(scope);
-        if (link && link.status === 'linked') {
-          setSyncDb(getUserDb(link.config));
-          setOwnLinkState(link);
-        } else {
-          setSyncDb(null);
-          setOwnLinkState(null);
-        }
-      } catch {
-        setSyncDb(null);
-        setOwnLinkState(null);
-      }
-      const choice = getCloudChoice(scope);
-      setCloudChoiceState(choice);
-      if (choice === 'linked') {
-        try {
-          const result = await syncOnLogin(scope);
-          if (result === 'pulled') {
-            await loadWorkspaceForScope(scope, loggedInPerson, globalSettings);
-            notify('info', 'Your latest cloud work was loaded.');
-          }
-        } catch {
-          // Offline or cloud unreachable — the local workspace continues.
-        }
-      } else if (!choice) {
-        let hasCloud = false;
-        try {
-          hasCloud = (await fetchCloudDoc(scope)) !== null;
-        } catch {
-          hasCloud = false;
-        }
-        if (hasCloud) {
-          // They linked on another device before — adopt the link here.
-          setCloudChoice(scope, 'linked');
-          setCloudChoiceState('linked');
-          try {
-            if (await pullCloud(scope)) {
-              await loadWorkspaceForScope(scope, loggedInPerson, globalSettings);
-              notify('info', 'Your cloud work was loaded onto this device.');
-            }
-          } catch {
-            // Keep the local workspace if the pull fails.
-          }
-        } else {
-          setCloudGate({
-            scope,
-            label: `${session.rank} ${session.name} · BD/${session.bd_no}`,
-          });
-        }
-      }
-    }
-  };
-
-  const handleCloudChoose = async (choice: CloudChoice) => {
-    if (!cloudGate) return;
-    setCloudBusy(true);
-    const { scope } = cloudGate;
-    setCloudChoice(scope, choice);
-    setCloudChoiceState(choice);
-    if (choice === 'linked') {
-      try {
-        const result = await pushCloud(scope);
-        if (result.ok) {
-          notify(
-            'success',
-            'Firebase Cloud linked. Your work now syncs privately under your User ID.',
-          );
-        } else {
-          notify(
-            'error',
-            'Link saved, but the first sync failed (file too large or offline). It will retry automatically.',
-          );
-        }
-      } catch {
-        notify(
-          'error',
-          'Link saved, but the first sync failed. Check your internet — sync will retry automatically.',
-        );
-      }
-    } else {
-      notify('info', 'Local mode: your work stays on this device only.');
-    }
-    setCloudBusy(false);
-    setCloudGate(null);
-  };
-
-  /** A member just linked their own Firebase (gate or Settings). */
-  const handleOwnFirebaseLinked = async (link: UserFirebaseLink) => {
-    const scope = cloudScopeForSession();
-    if (!scope) return;
-    setOwnLinkState(link);
-    setSyncDb(getUserDb(link.config));
-    if (getCloudChoice(scope) !== 'linked') {
-      setCloudChoice(scope, 'linked');
-      setCloudChoiceState('linked');
-    }
-    try {
-      const result = await pushCloud(scope);
-      notify(
-        result.ok ? 'success' : 'error',
-        result.ok
-          ? 'Your own Firebase is connected — your work now syncs to your project.'
-          : 'Connected, but the first sync failed. Tap Sync Now in Settings.',
-      );
-    } catch {
-      notify('error', 'Connected, but the first sync failed. Tap Sync Now in Settings.');
-    }
-    setOwnWizardOpen(false);
-    setCloudGate(null);
-  };
-
-  /** A member unlinks their own Firebase — fall back to the shared cloud. */
-  const handleOwnFirebaseDisconnected = async () => {
-    const scope = cloudScopeForSession();
-    if (!scope) return;
-    try {
-      await deleteUserLink(scope);
-    } catch {
-      notify('error', 'Could not remove the link. Check your internet and try again.');
-      return;
-    }
-    setOwnLinkState(null);
-    setSyncDb(null);
-    setCloudChoice(scope, 'linked');
-    setCloudChoiceState('linked');
-    try {
-      await pushCloud(scope);
-    } catch {
-      // Retry happens on the next automatic sync.
-    }
-    notify('success', 'Your own Firebase is disconnected. Your work now syncs to the shared OfficeMate cloud.');
   };
 
   const cloudScopeForSession = (): string | null =>
@@ -1231,35 +1003,123 @@ export default function App() {
       ? normalizeUserScopeKey(currentSession.bd_no)
       : null;
 
-  const handleCloudLink = async () => {
-    const scope = cloudScopeForSession();
-    if (!scope) return;
-    setCloudChoice(scope, 'linked');
-    setCloudChoiceState('linked');
+  const cloudAuthMatchesScope = (scope: string): boolean =>
+    bdNoFromCloudEmail(getCurrentCloudUser()?.email) === cleanBdNo(scope);
+
+  /** First approved sync of a session: pull newer cloud work or push local. */
+  const runApprovedLoginSync = async (scope: string) => {
+    if (cloudSyncDoneRef.current === scope) return;
+    cloudSyncDoneRef.current = scope;
     try {
-      const result = await pushCloud(scope);
-      notify(
-        result.ok ? 'success' : 'error',
-        result.ok
-          ? 'Firebase Cloud linked — your work now syncs under your User ID.'
-          : 'Link saved, but sync failed. Check internet and tap Sync Now.',
-      );
+      const result = await syncOnLogin(scope);
+      if (result === 'pulled') {
+        await loadWorkspaceForScope(scope, null, globalSettings);
+        notify('info', 'Your latest cloud work was loaded.');
+      }
     } catch {
-      notify('error', 'Link saved, but sync failed. Check your internet connection.');
+      // Offline or cloud unreachable — the local workspace continues and
+      // the periodic sync retries while approved.
+      cloudSyncDoneRef.current = null;
     }
   };
 
-  const handleCloudUnlink = () => {
+  const handleCloudApproved = (approvedUser: ApprovedUser) => {
+    setCloudStatus('approved');
+    setCloudRole(approvedUser.role);
+    setCloudGateOpen(false);
     const scope = cloudScopeForSession();
-    if (!scope) return;
-    setCloudChoice(scope, 'local');
-    setCloudChoiceState('local');
-    notify('info', 'Cloud link removed. Your work now stays on this device only.');
+    if (scope) void runApprovedLoginSync(scope);
+  };
+
+  const handleCloudLocalOnly = (status: 'pending' | 'local') => {
+    setCloudStatus(status);
+    setCloudRole(null);
+    setCloudGateOpen(false);
+    notify(
+      'info',
+      status === 'pending'
+        ? 'Cloud approval pending — working local-only until admin approves.'
+        : 'Local mode: your work stays on this device only.',
+    );
+  };
+
+  const handleUserLoginSuccess = async (
+    session: LoggedInSession,
+    loggedInPerson: Person,
+  ) => {
+    const scopeKey = session.role === 'master' ? 'master' : session.bd_no;
+    // Cloud-approved member on a device with no local record yet: keep the
+    // local registry consistent so later logins work locally too.
+    if (
+      session.role !== 'master' &&
+      !findPersonByBdNo(authMembers, session.bd_no)
+    ) {
+      await authRegistry.saveMember(loggedInPerson);
+      setAuthMembers(await authRegistry.getMembers());
+    }
+    await loadWorkspaceForScope(
+      scopeKey,
+      session.role === 'master' ? null : loggedInPerson,
+      globalSettings,
+      { resetToFirstSidebarOption: true },
+    );
+    setCurrentSession(session);
+    cloudSyncDoneRef.current = null;
+    notify(
+      'success',
+      session.role === 'master'
+        ? `Signed in as Master Control (${session.bd_no}).`
+        : `Signed in as ${session.rank} ${session.name} (BD/${session.bd_no}).`,
+    );
+
+    if (session.role === 'master') {
+      setCloudStatus('none');
+      setCloudRole(null);
+      setCloudGateOpen(false);
+      return;
+    }
+
+    const scope = normalizeUserScopeKey(session.bd_no);
+    const profile = {
+      bdNo: session.bd_no,
+      name: session.name,
+      rank: session.rank,
+      trade: session.trade,
+      unit: session.unit,
+    };
+    if (isCloudApprovedCached(session.bd_no)) {
+      // Approved on this device before: open the workspace immediately and
+      // re-verify silently; sync starts once approval is confirmed.
+      setCloudStatus('approved');
+      setCloudGateOpen(false);
+      void refreshCloudApproval(profile)
+        .then((approval) => {
+          if (approval.status === 'approved' && approval.approvedUser) {
+            setCloudRole(approval.approvedUser.role);
+            void runApprovedLoginSync(scope);
+          } else {
+            setCloudStatus(approval.status === 'pending' ? 'pending' : 'none');
+            setCloudRole(null);
+            setCloudGateOpen(true);
+          }
+        })
+        .catch(() => {
+          // Offline: keep the cached approved state; sync retries later.
+        });
+    } else {
+      setCloudStatus('checking');
+      setCloudRole(null);
+      setCloudGateOpen(true);
+    }
   };
 
   const handleCloudSyncNow = async () => {
     const scope = cloudScopeForSession();
     if (!scope || !currentSession) return;
+    if (cloudStatus !== 'approved' || !cloudAuthMatchesScope(scope)) {
+      setCloudGateOpen(true);
+      return;
+    }
     try {
       const cloud = await fetchCloudDoc(scope);
       const lastSync = getCloudLastSync(scope);
@@ -1279,24 +1139,28 @@ export default function App() {
     }
   };
 
-  // While signed in with a linked account, quietly push workspace changes
-  // to the user's private cloud copy every couple of minutes.
+  // While cloud-approved, quietly push workspace changes to the user's
+  // private cloud copy every couple of minutes.
   useEffect(() => {
     if (!currentSession || currentSession.role === 'master') return;
-    if (cloudChoiceState !== 'linked') return;
+    if (cloudStatus !== 'approved') return;
     const scope = normalizeUserScopeKey(currentSession.bd_no);
     const timer = window.setInterval(() => {
-      void syncIfChanged(scope).catch(() => {});
+      if (cloudAuthMatchesScope(scope)) {
+        void syncIfChanged(scope).catch(() => {});
+      }
     }, 120000);
     return () => window.clearInterval(timer);
-  }, [currentSession, cloudChoiceState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSession, cloudStatus]);
 
   const handleLogoutToPortal = async () => {
     // Final cloud push so the next device picks up the latest work.
     if (
       currentSession &&
       currentSession.role !== 'master' &&
-      getCloudChoice(normalizeUserScopeKey(currentSession.bd_no)) === 'linked'
+      cloudStatus === 'approved' &&
+      cloudAuthMatchesScope(normalizeUserScopeKey(currentSession.bd_no))
     ) {
       try {
         await syncIfChanged(normalizeUserScopeKey(currentSession.bd_no));
@@ -1304,10 +1168,12 @@ export default function App() {
         // Logout must never be blocked by a failed sync.
       }
     }
-    setCloudChoiceState(null);
-    setOwnLinkState(null);
-    setSyncDb(null);
-    setOwnWizardOpen(false);
+    await signOutCloud();
+    setCloudStatus('none');
+    setCloudRole(null);
+    setCloudGateOpen(false);
+    setCloudAdminBd(null);
+    cloudSyncDoneRef.current = null;
     setMasterControlOpen(false);
     setCurrentSession(null);
     setActiveUserScope('default');
@@ -1372,10 +1238,9 @@ export default function App() {
           onSavePerson={handleMasterSaveMember}
           onBulkImport={handleMasterBulkImport}
           onDeletePerson={handleMasterDeleteMember}
-          onApproveSignupRequest={handleApproveSignupRequest}
-          onRejectSignupRequest={handleRejectSignupRequest}
+          onApproveAccessRequest={handleApproveAccessRequest}
+          onRejectAccessRequest={handleRejectAccessRequest}
           onSaveSettings={handleMasterSaveSettings}
-          onSyncFirebaseAuth={handleSyncFirebaseAuth}
           onBackupDownload={handleBackupDownload}
           onRestoreBackup={handleRestoreBackup}
           onEnterWorkspace={() => {
@@ -1419,49 +1284,20 @@ export default function App() {
     );
   }
 
-  if (cloudGate && currentSession) {
+  if (cloudGateOpen && currentSession && currentSession.role !== 'master') {
     return (
       <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
-        {ownWizardOpen ? (
-          <div
-            className="min-h-dvh flex p-4 sm:p-6 relative overflow-y-auto overflow-x-hidden"
-            style={{
-              backgroundColor: '#060D12',
-              backgroundImage:
-                'radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.12), rgba(6, 13, 18, 0.96) 62%)',
-            }}
-          >
-            <div className="m-auto w-full max-w-[430px] bg-[#101827]/95 border border-slate-800/90 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.65)] px-6 py-8 sm:px-8">
-              <h1
-                className="text-[22px] font-bold tracking-tight text-white text-center"
-                style={{ fontFamily: "'Times New Roman', Times, serif" }}
-              >
-                Connect Your Own Firebase
-              </h1>
-              <p
-                className="mt-1 text-xs text-slate-400 text-center"
-                style={{ fontFamily: "'Times New Roman', Times, serif" }}
-              >
-                {cloudGate.label}
-              </p>
-              <div className="mt-6">
-                <FirebaseConnectWizard
-                  scope={cloudGate.scope}
-                  userLabel={cloudGate.label}
-                  onLinked={(link) => void handleOwnFirebaseLinked(link)}
-                  onCancel={() => setOwnWizardOpen(false)}
-                />
-              </div>
-            </div>
-          </div>
-        ) : (
-          <CloudLinkSetup
-            userLabel={cloudGate.label}
-            busy={cloudBusy}
-            onChoose={handleCloudChoose}
-            onConnectOwn={() => setOwnWizardOpen(true)}
-          />
-        )}
+        <CloudAuthGate
+          profile={{
+            bdNo: currentSession.bd_no,
+            name: currentSession.name,
+            rank: currentSession.rank,
+            trade: currentSession.trade,
+            unit: currentSession.unit,
+          }}
+          onApproved={handleCloudApproved}
+          onLocalOnly={handleCloudLocalOnly}
+        />
         {sharedOverlays}
       </MotionConfig>
     );
@@ -1809,18 +1645,15 @@ export default function App() {
               onChangeLoginPin={handleChangeLoginPin}
               onBackupDownload={handleBackupDownload}
               onRestoreBackup={handleRestoreBackup}
-              cloudChoice={cloudChoiceState}
+              cloudStatus={cloudStatus}
+              cloudRole={cloudRole}
               cloudLastSync={
                 currentSession && currentSession.role !== 'master'
                   ? getCloudLastSync(normalizeUserScopeKey(currentSession.bd_no))
                   : null
               }
-              onCloudLink={handleCloudLink}
-              onCloudUnlink={handleCloudUnlink}
               onCloudSyncNow={handleCloudSyncNow}
-              ownLink={ownLinkState}
-              onOwnFirebaseLinked={handleOwnFirebaseLinked}
-              onOwnFirebaseDisconnected={handleOwnFirebaseDisconnected}
+              onOpenCloudGate={() => setCloudGateOpen(true)}
               onNotify={notify}
             />
           ) : null}

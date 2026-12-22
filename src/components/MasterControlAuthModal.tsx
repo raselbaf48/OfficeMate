@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Loader2, LogIn, ShieldCheck, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { recordLoginLog, verifyMasterLoginViaFirebase } from '../services/firebaseAuthService';
+import { recordLoginLog, verifyMasterLoginLocally } from '../services/firebaseAuthService';
 import { AppSettings } from '../types/models';
 import { getEffectiveMasterUserId } from '../utils/auth';
 import { filterNumericOnlyInput } from '../utils/bengaliPhonetic';
@@ -68,12 +68,7 @@ export const MasterControlAuthModal: React.FC<MasterControlAuthModalProps> = ({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void (async () => {
-        const valid = await verifyMasterLoginViaFirebase(
-          trimmedId,
-          trimmedPass,
-          settings,
-          { useCache: true },
-        );
+        const valid = await verifyMasterLoginLocally(trimmedId, trimmedPass, settings);
         if (cancelled || authCompletedRef.current) return;
         if (
           latestValuesRef.current.userId.trim() !== trimmedId ||
@@ -109,7 +104,7 @@ export const MasterControlAuthModal: React.FC<MasterControlAuthModalProps> = ({
     setError('');
     setSubmitting(true);
     try {
-      const valid = await verifyMasterLoginViaFirebase(userId, password, settings);
+      const valid = await verifyMasterLoginLocally(userId, password, settings);
       if (valid) {
         authCompletedRef.current = true;
         void recordLoginLog({
