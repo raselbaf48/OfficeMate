@@ -324,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={handleBrandLogoClick}
                 className={`w-9 h-9 rounded-lg p-0.5 flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
-                  isLight ? 'bg-emerald-50 border border-emerald-200' : 'bg-white shadow-sm'
+                  isLight ? 'bg-emerald-50 border border-emerald-200' : ''
                 }`}
                 title="OfficeMate"
               >

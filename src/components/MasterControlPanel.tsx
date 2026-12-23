@@ -922,7 +922,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
       {/* Sidebar Header matching app inside */}
       <div className="shrink-0 py-3.5 px-4 flex items-center justify-between gap-2 border-b border-emerald-900/60">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-white p-0.5 shadow-sm flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg p-0.5 flex items-center justify-center shrink-0">
             <img
               src="/logo.png"
               alt="OfficeMate"
