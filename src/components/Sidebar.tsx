@@ -329,7 +329,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 title="OfficeMate"
               >
                 <img
-                  src="/logo.png"
+                  src="/logo.png?v=3"
                   alt="OfficeMate"
                   className="w-full h-full object-contain rounded-md"
                 />

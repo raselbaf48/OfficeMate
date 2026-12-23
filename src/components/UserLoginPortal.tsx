@@ -634,10 +634,10 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             type="button"
             onClick={handleLogoClick}
             title="OfficeMate"
-            className="w-20 h-20 mb-4 rounded-2xl p-1 border border-emerald-500/35 shadow-lg shadow-emerald-950/40 flex items-center justify-center transition-transform active:scale-95 cursor-pointer select-none"
+            className="w-20 h-20 mb-4 p-1 flex items-center justify-center transition-transform active:scale-95 cursor-pointer select-none"
           >
             <img
-              src="/logo.png"
+              src="/logo.png?v=3"
               alt="OfficeMate"
               className="w-full h-full object-contain rounded-xl pointer-events-none"
             />

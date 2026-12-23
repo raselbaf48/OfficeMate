@@ -172,9 +172,9 @@ export const MasterControlAuthModal: React.FC<MasterControlAuthModalProps> = ({
 
             {/* Top App Logo & Master Control Header (matching User Login Portal) */}
             <div className="flex flex-col items-center text-center">
-              <div className="w-20 h-20 mb-4 rounded-2xl p-1 border border-emerald-500/35 shadow-lg shadow-emerald-950/40 flex items-center justify-center select-none">
+              <div className="w-20 h-20 mb-4 p-1 flex items-center justify-center select-none">
                 <img
-                  src="/logo.png"
+                  src="/logo.png?v=3"
                   alt="OfficeMate"
                   className="w-full h-full object-contain rounded-xl pointer-events-none"
                 />
