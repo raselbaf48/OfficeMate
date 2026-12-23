@@ -174,7 +174,7 @@ export const MasterControlAuthModal: React.FC<MasterControlAuthModalProps> = ({
             <div className="flex flex-col items-center text-center">
               <div className="w-20 h-20 mb-4 p-1 flex items-center justify-center select-none">
                 <img
-                  src="/logo.png?v=3"
+                  src="/logo.png?v=4"
                   alt="OfficeMate"
                   className="w-full h-full object-contain rounded-xl pointer-events-none"
                 />
