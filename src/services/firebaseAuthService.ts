@@ -40,13 +40,16 @@ import {
 } from '../utils/auth';
 
 /**
- * OfficeMate per-user cloud auth (Sudharam model).
+ * OfficeMate per-user cloud auth.
  *
  * Every member has a personal Firebase Auth account
- * u<bdNo>@officemate-baf.app whose password is their own PIN (>= 6 chars).
- * There is no shared credential in the bundle and no PIN/hash is ever
- * written to Firestore. Cloud data additionally requires an admin-approved
- * approved_users/{uid} document, enforced by Firestore rules.
+ * u<bdNo>@officemate-baf.app. There is NO separate cloud PIN screen: when
+ * the portal User ID + PIN matches an Active User in User
+ * Management/Member Database, the cloud session is established silently
+ * with a deterministic password derived from BD No + PIN (see
+ * deriveCloudPassword). No PIN/hash is ever written to Firestore. Cloud
+ * data additionally requires an approved_users/{uid} document (Member-DB
+ * members self-approve via rules), enforced by Firestore rules.
  */
 
 const APPROVED_USERS_COLLECTION = 'approved_users';
@@ -89,6 +92,12 @@ export interface AccessRequest {
 
 export interface CloudApproval {
   status: 'approved' | 'pending' | 'none';
+  user: User | null;
+  approvedUser: ApprovedUser | null;
+}
+
+export interface SilentCloudSession {
+  status: 'approved' | 'pending' | 'local';
   user: User | null;
   approvedUser: ApprovedUser | null;
 }
@@ -249,6 +258,34 @@ async function approvalFor(user: User, profile?: CloudProfile): Promise<CloudApp
   return { status: 'pending', user, approvedUser: null };
 }
 
+/**
+ * Deterministic cloud password from BD No + portal PIN, so a matching
+ * User ID + PIN login can establish the cloud session with no separate
+ * screen. SHA-256 hex of `officemate-cloud-v1:${bdNo}:${pin}`, first 40
+ * chars. The PIN and the derived value are never stored or logged.
+ */
+export async function deriveCloudPassword(bdNo: string, pin: string): Promise<string> {
+  const input = `officemate-cloud-v1:${cleanBdNo(bdNo)}:${pin.trim()}`;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 40);
+}
+
+function authErrorCode(err: unknown): string {
+  return String((err as { code?: string })?.code || '');
+}
+
+function isCredentialError(err: unknown): boolean {
+  const code = authErrorCode(err);
+  return (
+    code.includes('invalid-credential') ||
+    code.includes('wrong-password') ||
+    code.includes('user-not-found')
+  );
+}
+
 export async function registerCloudAccount(
   profile: CloudProfile,
   pin: string,
@@ -256,7 +293,7 @@ export async function registerCloudAccount(
   const cred = await createUserWithEmailAndPassword(
     auth,
     cloudEmailForBd(profile.bdNo),
-    pin.trim(),
+    await deriveCloudPassword(profile.bdNo, pin),
   );
   return approvalFor(cred.user, profile);
 }
@@ -265,12 +302,23 @@ export async function signInCloudAccount(
   profile: CloudProfile,
   pin: string,
 ): Promise<CloudApproval> {
-  const cred = await signInWithEmailAndPassword(
-    auth,
-    cloudEmailForBd(profile.bdNo),
-    pin.trim(),
-  );
-  return approvalFor(cred.user, profile);
+  const email = cloudEmailForBd(profile.bdNo);
+  try {
+    const cred = await signInWithEmailAndPassword(
+      auth,
+      email,
+      await deriveCloudPassword(profile.bdNo, pin),
+    );
+    return approvalFor(cred.user, profile);
+  } catch (err) {
+    // Legacy account created via the old cloud PIN screen used the raw PIN
+    // as its password; fall back to it when the derived sign-in fails.
+    if (isCredentialError(err) && pin.trim().length >= 6) {
+      const cred = await signInWithEmailAndPassword(auth, email, pin.trim());
+      return approvalFor(cred.user, profile);
+    }
+    throw err;
+  }
 }
 
 /** Register, or sign in if the cloud account already exists. */
@@ -282,12 +330,90 @@ export async function ensureCloudAccount(
     const result = await registerCloudAccount(profile, pin);
     return { ...result, created: true };
   } catch (err) {
-    const code = String((err as { code?: string })?.code || '');
-    if (code.includes('email-already-in-use')) {
+    if (authErrorCode(err).includes('email-already-in-use')) {
       const result = await signInCloudAccount(profile, pin);
       return { ...result, created: false };
     }
     throw err;
+  }
+}
+
+/**
+ * Silent cloud session after a successful portal login (User ID + PIN
+ * matched an Active User). Never throws and never needs UI:
+ * - an existing session for the same BD No is kept as-is (in particular
+ *   the persisted admin 48456 session is never disturbed);
+ * - otherwise sign in with the derived password, creating the account on
+ *   first use, with a raw-PIN fallback for legacy gate accounts;
+ * - Member-DB members auto-approve via approvalFor(); unknown BD Nos
+ *   land in the access-request queue as pending;
+ * - any failure (offline, legacy password mismatch) returns 'local' and
+ *   the app simply continues local-only.
+ */
+export async function ensureSilentCloudSession(
+  profile: CloudProfile,
+  pin: string,
+): Promise<SilentCloudSession> {
+  const bdNo = cleanBdNo(profile.bdNo);
+  const cleanPin = pin.trim();
+  if (!bdNo || !cleanPin) return { status: 'local', user: null, approvedUser: null };
+  try {
+    const current = auth.currentUser;
+    if (current && bdNoFromCloudEmail(current.email) === bdNo) {
+      const approval = await approvalFor(current, profile);
+      return {
+        status: approval.status === 'approved' ? 'approved' : 'pending',
+        user: approval.user,
+        approvedUser: approval.approvedUser,
+      };
+    }
+
+    // An existing approved admin session (e.g. Master 48456 persisted on
+    // this device) is never replaced by a member silent login; that member
+    // simply continues local-only until the admin session is signed out.
+    const existing = auth.currentUser;
+    if (existing && bdNoFromCloudEmail(existing.email) !== bdNo) {
+      try {
+        const existingApproval = await checkApproval(existing);
+        if (existingApproval?.role === 'admin') {
+          return { status: 'local', user: existing, approvedUser: null };
+        }
+      } catch {
+        // Unverifiable existing session — proceed with sign-in below.
+      }
+    }
+
+    const email = cloudEmailForBd(bdNo);
+    const derived = await deriveCloudPassword(bdNo, cleanPin);
+    let user: User;
+    try {
+      user = (await signInWithEmailAndPassword(auth, email, derived)).user;
+    } catch (signInErr) {
+      if (!isCredentialError(signInErr)) throw signInErr;
+      try {
+        user = (await createUserWithEmailAndPassword(auth, email, derived)).user;
+      } catch (createErr) {
+        // Account already exists with a different password — a legacy
+        // account from the old cloud PIN screen (raw PIN), or the admin
+        // account whose cloud PIN was chosen separately. Try the raw PIN.
+        if (
+          authErrorCode(createErr).includes('email-already-in-use') &&
+          cleanPin.length >= 6
+        ) {
+          user = (await signInWithEmailAndPassword(auth, email, cleanPin)).user;
+        } else {
+          throw createErr;
+        }
+      }
+    }
+    const approval = await approvalFor(user, profile);
+    return {
+      status: approval.status === 'approved' ? 'approved' : 'pending',
+      user: approval.user,
+      approvedUser: approval.approvedUser,
+    };
+  } catch {
+    return { status: 'local', user: auth.currentUser, approvedUser: null };
   }
 }
 
@@ -318,9 +444,25 @@ export async function signOutCloud(): Promise<void> {
 export async function changeCloudPin(currentPin: string, newPin: string): Promise<void> {
   const current = auth.currentUser;
   if (!current?.email) throw new Error('Cloud account is not signed in.');
-  const credential = EmailAuthProvider.credential(current.email, currentPin.trim());
-  await reauthenticateWithCredential(current, credential);
-  await updatePassword(current, newPin.trim());
+  const bdNo = bdNoFromCloudEmail(current.email);
+  // Reauthenticate with the derived password; legacy gate accounts used
+  // the raw PIN, so fall back to that. The new password is always the
+  // derived value for the new PIN, keeping silent login in step.
+  try {
+    const credential = EmailAuthProvider.credential(
+      current.email,
+      await deriveCloudPassword(bdNo, currentPin),
+    );
+    await reauthenticateWithCredential(current, credential);
+  } catch (err) {
+    if (isCredentialError(err) && currentPin.trim().length >= 6) {
+      const credential = EmailAuthProvider.credential(current.email, currentPin.trim());
+      await reauthenticateWithCredential(current, credential);
+    } else {
+      throw err;
+    }
+  }
+  await updatePassword(current, await deriveCloudPassword(bdNo, newPin));
 }
 
 export function cloudAuthErrorMessage(err: unknown): string {
@@ -676,7 +818,7 @@ export async function verifyUserLoginLocally(
       !localMatch ||
       localMatch.loginPinHash === 'cloud-only');
 
-  if (options?.checkCloud && cloudEligible && pin.length >= 6) {
+  if (options?.checkCloud && cloudEligible && pin.length >= 4) {
     try {
       const profile: CloudProfile = {
         bdNo,

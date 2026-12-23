@@ -31,7 +31,6 @@ import {
 } from './services/authRegistry';
 import {
   AccessRequest,
-  ApprovedUser,
   CloudRole,
   CloudStatus,
   approveAccessRequest,
@@ -41,10 +40,9 @@ import {
   cleanBdNo,
   deleteMemberProfile,
   ensureCloudAccount,
+  ensureSilentCloudSession,
   getCurrentCloudUser,
-  isCloudApprovedCached,
   recordLoginLog,
-  refreshCloudApproval,
   rejectAccessRequest,
   signOutCloud,
   subscribeCloudAuth,
@@ -80,7 +78,6 @@ import {
   syncIfChanged,
   syncOnLogin,
 } from './services/cloudSync';
-import { CloudAuthGate } from './components/CloudAuthGate';
 
 const ROUTE_TITLES: Record<NavRoute, string> = {
   generate: 'Generate Official Document',
@@ -132,7 +129,9 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState<LoggedInSession | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>('none');
   const [cloudRole, setCloudRole] = useState<CloudRole | null>(null);
-  const [cloudGateOpen, setCloudGateOpen] = useState(false);
+  // Portal PIN for this session only (memory, never persisted) so Sync
+  // Now can retry the silent cloud session without any PIN screen.
+  const sessionPinRef = useRef<string>('');
   // BD No of the signed-in approved cloud admin, if any (Master Control).
   const [cloudAdminBd, setCloudAdminBd] = useState<string | null>(null);
   const cloudSyncDoneRef = useRef<string | null>(null);
@@ -364,7 +363,7 @@ export default function App() {
 
   // While an approved admin session is active, mirror the whole Member
   // Database to cloud member profiles. Members the Master already added
-  // there then self-approve on first cloud PIN setup (rules-enforced) —
+  // there then self-approve on first silent cloud login (rules-enforced) —
   // no separate approval step for known members.
   const memberSyncKeyRef = useRef('');
   useEffect(() => {
@@ -966,8 +965,9 @@ export default function App() {
     }
 
     // Keep the cloud account password in step when this device holds an
-    // approved cloud session for the same BD No. If the cloud PIN differs
-    // from the local PIN, stop before changing anything locally.
+    // approved cloud session for the same BD No, so silent cloud login
+    // keeps matching the new PIN. Stop before changing anything locally
+    // if the cloud update fails.
     const cloudUser = getCurrentCloudUser();
     if (
       cloudStatus === 'approved' &&
@@ -980,7 +980,7 @@ export default function App() {
         return {
           ok: false,
           error:
-            'Cloud PIN could not be updated (current cloud PIN may differ from your local PIN, or you are offline). PIN was not changed.',
+            'Cloud account could not be updated (you may be offline). PIN was not changed.',
         };
       }
     }
@@ -1048,29 +1048,55 @@ export default function App() {
     }
   };
 
-  const handleCloudApproved = (approvedUser: ApprovedUser) => {
-    setCloudStatus('approved');
-    setCloudRole(approvedUser.role);
-    setCloudGateOpen(false);
-    const scope = cloudScopeForSession();
-    if (scope) void runApprovedLoginSync(scope);
-  };
-
-  const handleCloudLocalOnly = (status: 'pending' | 'local') => {
-    setCloudStatus(status);
-    setCloudRole(null);
-    setCloudGateOpen(false);
-    notify(
-      'info',
-      status === 'pending'
-        ? 'Cloud approval pending — working local-only until admin approves.'
-        : 'Local mode: your work stays on this device only.',
-    );
+  /**
+   * Silent cloud session after portal login: User ID + PIN matched an
+   * Active User, so cloud login + sync happen automatically — no cloud
+   * PIN screen ever. Pending/local outcomes only toast; the workspace
+   * is already open and fully usable local-only.
+   */
+  const startSilentCloudSession = (
+    session: LoggedInSession,
+    pin: string,
+  ) => {
+    const profile = {
+      bdNo: session.bd_no,
+      name: session.name,
+      rank: session.rank,
+      trade: session.trade,
+      unit: session.unit,
+    };
+    setCloudStatus('checking');
+    void ensureSilentCloudSession(profile, pin).then((result) => {
+      if (result.status === 'approved' && result.approvedUser) {
+        setCloudStatus('approved');
+        setCloudRole(result.approvedUser.role);
+        if (session.role !== 'master') {
+          void runApprovedLoginSync(normalizeUserScopeKey(session.bd_no));
+        }
+      } else if (result.status === 'pending') {
+        setCloudStatus('pending');
+        setCloudRole(null);
+        notify(
+          'info',
+          'Cloud approval pending — working local-only until admin approves.',
+        );
+      } else {
+        setCloudStatus('local');
+        setCloudRole(null);
+        notify(
+          'info',
+          session.role === 'master'
+            ? 'Cloud Admin not connected — approvals need the approved admin session. Working local-only.'
+            : 'Cloud sync unavailable right now — working local-only. It retries on next login.',
+        );
+      }
+    });
   };
 
   const handleUserLoginSuccess = async (
     session: LoggedInSession,
     loggedInPerson: Person,
+    pin?: string,
   ) => {
     const scopeKey = session.role === 'master' ? 'master' : session.bd_no;
     // Cloud-approved member on a device with no local record yet: keep the
@@ -1090,51 +1116,18 @@ export default function App() {
     );
     setCurrentSession(session);
     cloudSyncDoneRef.current = null;
+    sessionPinRef.current = pin?.trim() || '';
     notify(
       'success',
       session.role === 'master'
         ? `Signed in as Master Control (${session.bd_no}).`
         : `Signed in as ${session.rank} ${session.name} (BD/${session.bd_no}).`,
     );
-
-    if (session.role === 'master') {
-      setCloudStatus('none');
-      setCloudRole(null);
-      setCloudGateOpen(false);
-      return;
-    }
-
-    const scope = normalizeUserScopeKey(session.bd_no);
-    const profile = {
-      bdNo: session.bd_no,
-      name: session.name,
-      rank: session.rank,
-      trade: session.trade,
-      unit: session.unit,
-    };
-    if (isCloudApprovedCached(session.bd_no)) {
-      // Approved on this device before: open the workspace immediately and
-      // re-verify silently; sync starts once approval is confirmed.
-      setCloudStatus('approved');
-      setCloudGateOpen(false);
-      void refreshCloudApproval(profile)
-        .then((approval) => {
-          if (approval.status === 'approved' && approval.approvedUser) {
-            setCloudRole(approval.approvedUser.role);
-            void runApprovedLoginSync(scope);
-          } else {
-            setCloudStatus(approval.status === 'pending' ? 'pending' : 'none');
-            setCloudRole(null);
-            setCloudGateOpen(true);
-          }
-        })
-        .catch(() => {
-          // Offline: keep the cached approved state; sync retries later.
-        });
+    setCloudRole(null);
+    if (sessionPinRef.current) {
+      startSilentCloudSession(session, sessionPinRef.current);
     } else {
-      setCloudStatus('checking');
-      setCloudRole(null);
-      setCloudGateOpen(true);
+      setCloudStatus('local');
     }
   };
 
@@ -1142,7 +1135,13 @@ export default function App() {
     const scope = cloudScopeForSession();
     if (!scope || !currentSession) return;
     if (cloudStatus !== 'approved' || !cloudAuthMatchesScope(scope)) {
-      setCloudGateOpen(true);
+      // No PIN screen: retry the silent session with this session's PIN.
+      if (sessionPinRef.current) {
+        startSilentCloudSession(currentSession, sessionPinRef.current);
+        notify('info', 'Cloud connection retry হচ্ছে…');
+      } else {
+        notify('info', 'Cloud sync is not connected. Log in again to reconnect automatically.');
+      }
       return;
     }
     try {
@@ -1196,7 +1195,7 @@ export default function App() {
     await signOutCloud();
     setCloudStatus('none');
     setCloudRole(null);
-    setCloudGateOpen(false);
+    sessionPinRef.current = '';
     setCloudAdminBd(null);
     cloudSyncDoneRef.current = null;
     setMasterControlOpen(false);
@@ -1223,9 +1222,25 @@ export default function App() {
       <MasterControlAuthModal
         open={masterAuthOpen}
         settings={globalSettings}
-        onSuccess={() => {
+        onSuccess={(pin) => {
           setMasterAuthOpen(false);
           setMasterControlOpen(true);
+          // Silent Cloud Admin session from the Master ID + PIN just
+          // entered — no separate cloud PIN form in the panel.
+          if (pin) {
+            sessionPinRef.current = pin;
+            startSilentCloudSession(
+              {
+                bd_no: getEffectiveMasterUserId(globalSettings),
+                rank: 'Admin',
+                name: 'Master Control',
+                trade: 'Master',
+                unit: globalSettings.defaultUnit,
+                role: 'master',
+              },
+              pin,
+            );
+          }
           notify('success', 'Master Control Panel unlocked.');
         }}
         onClose={() => setMasterAuthOpen(false)}
@@ -1303,25 +1318,6 @@ export default function App() {
           onLoginSuccess={handleUserLoginSuccess}
           onSubmitSignupRequest={handleSubmitSignupRequest}
           onRequestMasterControl={() => setMasterAuthOpen(true)}
-        />
-        {sharedOverlays}
-      </MotionConfig>
-    );
-  }
-
-  if (cloudGateOpen && currentSession && currentSession.role !== 'master') {
-    return (
-      <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
-        <CloudAuthGate
-          profile={{
-            bdNo: currentSession.bd_no,
-            name: currentSession.name,
-            rank: currentSession.rank,
-            trade: currentSession.trade,
-            unit: currentSession.unit,
-          }}
-          onApproved={handleCloudApproved}
-          onLocalOnly={handleCloudLocalOnly}
         />
         {sharedOverlays}
       </MotionConfig>
@@ -1678,7 +1674,6 @@ export default function App() {
                   : null
               }
               onCloudSyncNow={handleCloudSyncNow}
-              onOpenCloudGate={() => setCloudGateOpen(true)}
               onNotify={notify}
             />
           ) : null}

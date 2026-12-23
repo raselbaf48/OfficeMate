@@ -10,7 +10,7 @@ import { BACKDROP_TRANSITION, modalPanelVariants } from '../utils/motionConfig';
 interface MasterControlAuthModalProps {
   open: boolean;
   settings: AppSettings;
-  onSuccess: () => void;
+  onSuccess: (pin?: string) => void;
   onClose: () => void;
 }
 
@@ -87,7 +87,7 @@ export const MasterControlAuthModal: React.FC<MasterControlAuthModalProps> = ({
             status: 'success',
             reason: 'Master Control Panel unlocked',
           });
-          onSuccess();
+          onSuccess(trimmedPass);
         }
       })();
     }, 110);
@@ -116,7 +116,7 @@ export const MasterControlAuthModal: React.FC<MasterControlAuthModalProps> = ({
           status: 'success',
           reason: 'Master Control Panel unlocked',
         });
-        onSuccess();
+        onSuccess(password.trim());
       } else {
         void recordLoginLog({
           bdNo: userId.trim() || 'unknown',

@@ -38,7 +38,11 @@ interface UserLoginPortalProps {
   personnel: Person[];
   signupRequests: SignupRequest[];
   settings: AppSettings;
-  onLoginSuccess: (session: LoggedInSession, loggedInPerson: Person) => Promise<void> | void;
+  onLoginSuccess: (
+    session: LoggedInSession,
+    loggedInPerson: Person,
+    pin?: string,
+  ) => Promise<void> | void;
   onSubmitSignupRequest: (
     req: SignupRequest,
     pin: string,
@@ -353,6 +357,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             role: isMaster ? 'master' : 'member',
           },
           person,
+          latestValuesRef.current.pin.trim(),
         );
       } catch (err) {
         loginCompletedRef.current = false;
@@ -1307,7 +1312,10 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                   pending approval by the Master Admin
                 </span>
                 . Once your request is approved, you will be able to log in using
-                your BD No and the PIN you have chosen. No further action is
+                your BD No and the PIN you have chosen — cloud sync then starts
+                automatically, with no separate cloud PIN. Members already in
+                the Member Database do not need to register or wait for
+                approval; they can log in directly. No further action is
                 required from your side at this moment — please do not submit
                 another registration while this request is under review.
               </p>

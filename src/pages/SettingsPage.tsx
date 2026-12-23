@@ -44,7 +44,6 @@ interface SettingsPageProps {
   cloudRole?: CloudRole | null;
   cloudLastSync?: string | null;
   onCloudSyncNow?: () => Promise<void>;
-  onOpenCloudGate?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -122,7 +121,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   cloudRole,
   cloudLastSync,
   onCloudSyncNow,
-  onOpenCloudGate,
   onNotify,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
@@ -299,12 +297,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         : `Reminder every ${settings.backupReminderDays}d`,
       icon: HardDriveDownload,
     },
-    ...(currentSession && currentSession.role !== 'master' && onOpenCloudGate
+    ...(currentSession && currentSession.role !== 'master'
       ? [
           {
             id: 'cloud' as SettingsSectionId,
             title: 'Cloud Sync',
-            description: 'Your private work syncs under your User ID after admin approval, or stays on this device only.',
+            description: 'Your private work syncs automatically under your User ID when you log in — no separate cloud PIN.',
             statusText:
               cloudStatus === 'approved'
                 ? cloudLastSync
@@ -659,7 +657,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400/90">
                             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>Cloud PIN updates too when cloud-approved</span>
+                            <span>Cloud sync follows the new PIN automatically</span>
                           </span>
                           <button
                             type="submit"
@@ -771,34 +769,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           <>
                             Cloud sync is{' '}
                             <span className="text-amber-300 font-semibold">off</span>{' '}
-                            — your work is kept on this device only. Set up
-                            your cloud account with your PIN; after admin
-                            approval it syncs under your User ID.
+                            right now — your work is kept on this device only.
+                            It connects automatically when you log in with your
+                            User ID and PIN; tap Sync Now to retry.
                           </>
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {cloudStatus === 'approved' ? (
-                          <button
-                            type="button"
-                            onClick={() => void onCloudSyncNow?.()}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            Sync Now
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onOpenCloudGate?.()}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
-                          >
-                            <CloudUpload className="w-3.5 h-3.5" />
-                            {cloudStatus === 'pending'
-                              ? 'Check Cloud Approval'
-                              : 'Set Up Cloud Account'}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => void onCloudSyncNow?.()}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold tracking-wide transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Sync Now
+                        </button>
                       </div>
                       <p className="text-[11px] text-slate-500 leading-relaxed">
                         While approved, changes sync automatically every

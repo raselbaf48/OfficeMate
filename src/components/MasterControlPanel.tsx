@@ -45,13 +45,10 @@ import {
   checkApproval,
   cleanBdNo,
   clearCloudLoginLogs,
-  cloudAuthErrorMessage,
   ensureAccessRequest,
   refreshCloudApproval,
-  registerCloudAccount,
   removeApprovedUser,
   setApprovedUserRole,
-  signInCloudAccount,
   signOutCloud,
   subscribeAccessRequests,
   subscribeApprovedUsers,
@@ -154,10 +151,6 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   const [cloudApprovedUser, setCloudApprovedUser] = useState<ApprovedUser | null>(null);
   const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
   const [approvedUsers, setApprovedUsers] = useState<ApprovedUser[]>([]);
-  const [cloudBd, setCloudBd] = useState('474455');
-  const [cloudPin, setCloudPin] = useState('');
-  const [cloudPin2, setCloudPin2] = useState('');
-  const [cloudMode, setCloudMode] = useState<'register' | 'login'>('login');
   const [cloudErr, setCloudErr] = useState('');
   const [cloudBusy, setCloudBusy] = useState(false);
   const [confirmingRemoveUid, setConfirmingRemoveUid] = useState<string | null>(null);
@@ -300,54 +293,11 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
     );
   };
 
-  const handleCloudAdminSubmit = async () => {
-    setCloudErr('');
-    const bdNo = cleanBdNo(cloudBd);
-    if (!bdNo || bdNo.length < 2) {
-      setCloudErr('সঠিক BD No দাও।');
-      return;
-    }
-    if (cloudPin.trim().length < 6) {
-      setCloudErr('PIN কমপক্ষে ৬ অক্ষরের হতে হবে।');
-      return;
-    }
-    if (cloudMode === 'register' && cloudPin.trim() !== cloudPin2.trim()) {
-      setCloudErr('দুই PIN মিলছে না।');
-      return;
-    }
-    setCloudBusy(true);
-    try {
-      const profile = cloudProfileFor(bdNo);
-      const approval =
-        cloudMode === 'register'
-          ? await registerCloudAccount(profile, cloudPin)
-          : await signInCloudAccount(profile, cloudPin);
-      setCloudUser(approval.user);
-      applyCloudApproval(approval.status, approval.approvedUser);
-      setCloudPin('');
-      setCloudPin2('');
-      if (approval.status === 'approved') {
-        onNotify(
-          'success',
-          approval.approvedUser?.role === 'admin'
-            ? `Cloud Admin connected (BD/${bdNo}).`
-            : `Cloud account approved (BD/${bdNo}), but it is not an admin account.`,
-        );
-      }
-    } catch (err) {
-      const code = String((err as { code?: string })?.code || '');
-      if (code.includes('email-already-in-use')) setCloudMode('login');
-      setCloudErr(cloudAuthErrorMessage(err));
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
   const handleCloudRecheck = async () => {
     setCloudBusy(true);
     setCloudErr('');
     try {
-      const bdNo = bdNoFromCloudEmail(cloudUser?.email) || cleanBdNo(cloudBd);
+      const bdNo = bdNoFromCloudEmail(cloudUser?.email) || getEffectiveMasterUserId(settings);
       const approval = await refreshCloudApproval(cloudProfileFor(bdNo));
       setCloudUser(approval.user);
       applyCloudApproval(approval.status, approval.approvedUser);
@@ -855,14 +805,18 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   };
 
 
+  // Status only — no cloud PIN form. The admin cloud session is
+  // established automatically at Master login (User ID + PIN); approvals
+  // and Cloud Users unlock by themselves when that session is approved.
   const renderCloudAdminSection = () => (
     <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm sm:text-base font-bold text-white">Cloud Admin</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            নিজের BD No + PIN দিয়ে sign in করো। Approval ও user management শুধু
-            approved admin account দিয়েই হবে।
+            Master login-এর সঙ্গেই cloud admin session auto-connect হয় — আলাদা
+            cloud PIN screen নেই। Approval ও user management শুধু approved
+            admin session-এই খুলবে।
           </p>
         </div>
         {isCloudAdmin ? (
@@ -901,117 +855,39 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
               <div className="text-[11px] break-all bg-slate-900/60 border border-amber-500/25 rounded-lg p-2 font-mono">
                 UID: {cloudUser.uid}
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={cloudBusy}
-                  onClick={() => void handleCloudRecheck()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
-                  আবার check করো
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCloudSignOut()}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#111C31] border border-slate-700 rounded-lg hover:bg-slate-800"
-                >
-                  অন্য BD No দিয়ে sign in
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={cloudBusy}
+                onClick={() => void handleCloudRecheck()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
+                আবার check করো
+              </button>
             </div>
-          ) : null}
-          {cloudAdminState === 'user' && cloudApprovedUser ? (
+          ) : cloudAdminState === 'user' && cloudApprovedUser ? (
             <div className="border border-amber-500/40 bg-amber-500/[0.07] rounded-xl px-4 py-3 text-xs text-amber-200">
               <span className="font-bold">
                 BD/{cloudApprovedUser.bdNo} approved, কিন্তু admin নয়।
               </span>{' '}
-              Approvals-এর জন্য admin account দিয়ে sign in করো।
+              Approvals-এর জন্য Master ID দিয়ে login করো।
+              {cloudUser ? (
+                <div className="text-[11px] break-all mt-1 font-mono">UID: {cloudUser.uid}</div>
+              ) : null}
             </div>
-          ) : null}
-
-          <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3 text-xs">
-            <div>
-              <label className="block font-medium text-slate-300 mb-1.5">BD No</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={cloudBd}
-                onChange={(e) => setCloudBd(filterNumericOnlyInput(e.target.value, 'en'))}
-                placeholder="474455"
-                className="w-full px-3 py-2.5 bg-[#111C31] text-white border border-slate-700 rounded-lg font-mono focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-300 mb-1.5">Mode</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCloudMode('login')}
-                  className={`py-2.5 rounded-lg font-bold ${
-                    cloudMode === 'login'
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-[#111C31] border border-slate-700 text-slate-200'
-                  }`}
-                >
-                  আগে PIN বসানো আছে
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCloudMode('register')}
-                  className={`py-2.5 rounded-lg font-bold ${
-                    cloudMode === 'register'
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-[#111C31] border border-slate-700 text-slate-200'
-                  }`}
-                >
-                  প্রথমবার / নতুন PIN
-                </button>
-              </div>
-            </div>
-            <div>
-              <label className="block font-medium text-slate-300 mb-1.5">
-                PIN (কমপক্ষে ৬ অক্ষর)
-              </label>
-              <input
-                type="password"
-                value={cloudPin}
-                onChange={(e) => setCloudPin(e.target.value)}
-                placeholder="Cloud PIN"
-                autoComplete={cloudMode === 'register' ? 'new-password' : 'current-password'}
-                className="w-full px-3 py-2.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-            {cloudMode === 'register' ? (
+          ) : (
+            <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-3 text-xs text-slate-400 space-y-1">
               <div>
-                <label className="block font-medium text-slate-300 mb-1.5">
-                  নতুন PIN আবার লিখো
-                </label>
-                <input
-                  type="password"
-                  value={cloudPin2}
-                  onChange={(e) => setCloudPin2(e.target.value)}
-                  placeholder="Confirm PIN"
-                  autoComplete="new-password"
-                  className="w-full px-3 py-2.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:border-emerald-500"
-                />
+                <span className="font-bold text-slate-200">Cloud Admin not connected.</span>{' '}
+                Logout করে Master User ID + PIN দিয়ে আবার login করলেই auto-connect
+                হবে। তবু না হলে এই screen-এর screenshot পাঠাও।
               </div>
-            ) : null}
-          </div>
+              {cloudUser ? (
+                <div className="text-[11px] break-all font-mono">UID: {cloudUser.uid}</div>
+              ) : null}
+            </div>
+          )}
           {cloudErr ? <p className="text-xs text-red-300">{cloudErr}</p> : null}
-          <button
-            type="button"
-            disabled={cloudBusy}
-            onClick={() => void handleCloudAdminSubmit()}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 rounded-lg disabled:opacity-60"
-          >
-            <Cloud className="w-4 h-4" />
-            {cloudBusy
-              ? 'Wait…'
-              : cloudMode === 'register'
-                ? 'নতুন PIN বসিয়ে account তৈরি করো'
-                : 'Cloud Admin Login'}
-          </button>
         </div>
       )}
     </div>
@@ -1318,8 +1194,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                             : 'Cloud Admin (Not Connected)'}
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      Approvals and cloud user management need an approved admin
-                      cloud session (own BD No + PIN). No PIN is stored in the cloud.
+                      Approvals and cloud user management unlock automatically with
+                      the approved admin session from Master login. No PIN is stored in the cloud.
                     </div>
                   </div>
                 </div>
@@ -1349,7 +1225,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
                     >
                       <Cloud className="w-3.5 h-3.5" />
-                      <span>Cloud Admin Sign-In</span>
+                      <span>Cloud Admin Status</span>
                     </button>
                   )}
                 </div>
@@ -1992,8 +1868,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
 
                 {!isCloudAdmin ? (
                   <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-10 text-center text-xs text-slate-400">
-                    Approvals দেখতে উপরে approved admin account দিয়ে Cloud Admin
-                    sign in করো।
+                    Approvals দেখতে approved admin session লাগবে — Master login-এর
+                    সঙ্গেই auto-connect হয়। উপরে status দেখো।
                   </div>
                 ) : accessRequests.length === 0 ? (
                   <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-12 text-center text-xs text-slate-400">
@@ -2179,7 +2055,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400"
                     >
                       <Cloud className="w-3.5 h-3.5" />
-                      <span>Cloud Admin Sign-In</span>
+                      <span>Cloud Admin Status</span>
                     </button>
                   ) : null}
                   {mergedLoginLogs.length > 0 ? (
@@ -2674,8 +2550,8 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
 
                 {!isCloudAdmin ? (
                   <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-10 text-center text-xs text-slate-400">
-                    Cloud users দেখতে উপরে approved admin account দিয়ে Cloud
-                    Admin sign in করো।
+                    Cloud users দেখতে approved admin session লাগবে — Master login-এর
+                    সঙ্গেই auto-connect হয়। উপরে status দেখো।
                   </div>
                 ) : approvedUsers.length === 0 ? (
                   <div className="border border-slate-800 rounded-xl bg-[#091220] px-4 py-12 text-center text-xs text-slate-400">
