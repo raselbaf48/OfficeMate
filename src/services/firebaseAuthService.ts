@@ -581,6 +581,7 @@ export async function syncMemberProfile(person: Person): Promise<boolean> {
     trade: (person.trade || '').trim().slice(0, 80),
     unit: (person.unit || '').trim().slice(0, 120),
     disabled: Boolean(person.loginDisabled),
+    deleted: false,
     updatedAt: new Date().toISOString(),
   };
   if (person.name_bn?.trim()) payload.nameBn = person.name_bn.trim().slice(0, 120);
@@ -596,10 +597,67 @@ export async function syncMemberProfile(person: Person): Promise<boolean> {
   return true;
 }
 
+export interface CloudMemberProfile {
+  bdNo: string;
+  name: string;
+  rank: string;
+  trade: string;
+  unit: string;
+  nameBn?: string;
+  phone?: string;
+  livingStatus?: string;
+  permanentDistrict?: string;
+  permanentDistrictBn?: string;
+  disabled: boolean;
+  deleted: boolean;
+  updatedAt: string;
+}
+
+/** All cloud member profiles (admin merge source). No secrets exist there. */
+export async function fetchCloudMembers(): Promise<CloudMemberProfile[]> {
+  const snap = await getDocs(collection(db, MEMBERS_COLLECTION));
+  const out: CloudMemberProfile[] = [];
+  snap.forEach((d) => {
+    const v = d.data() as Record<string, unknown>;
+    const bdNo = cleanBdNo(String(v.bdNo || d.id));
+    if (!bdNo) return;
+    out.push({
+      bdNo,
+      name: String(v.name || ''),
+      rank: String(v.rank || ''),
+      trade: String(v.trade || ''),
+      unit: String(v.unit || ''),
+      nameBn: v.nameBn ? String(v.nameBn) : undefined,
+      phone: v.phone ? String(v.phone) : undefined,
+      livingStatus: v.livingStatus ? String(v.livingStatus) : undefined,
+      permanentDistrict: v.permanentDistrict ? String(v.permanentDistrict) : undefined,
+      permanentDistrictBn: v.permanentDistrictBn ? String(v.permanentDistrictBn) : undefined,
+      disabled: v.disabled === true,
+      deleted: v.deleted === true,
+      updatedAt: String(v.updatedAt || ''),
+    });
+  });
+  return out;
+}
+
+/**
+ * Tombstone instead of hard delete, so another Master device's stale
+ * mirror cannot resurrect a deleted member. Rules also block
+ * self-approval for deleted/disabled profiles.
+ */
 export async function deleteMemberProfile(bdNo: string): Promise<void> {
   const clean = cleanBdNo(bdNo);
   if (!clean) return;
-  await deleteDoc(doc(db, MEMBERS_COLLECTION, clean));
+  await setDoc(doc(db, MEMBERS_COLLECTION, clean), {
+    bdNo: clean,
+    name: '',
+    rank: '',
+    trade: '',
+    unit: '',
+    disabled: true,
+    deleted: true,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
 function getCompactDeviceLabel(): string {

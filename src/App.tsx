@@ -41,6 +41,7 @@ import {
   deleteMemberProfile,
   ensureCloudAccount,
   ensureSilentCloudSession,
+  fetchCloudMembers,
   getCurrentCloudUser,
   recordLoginLog,
   rejectAccessRequest,
@@ -134,6 +135,7 @@ export default function App() {
   const sessionPinRef = useRef<string>('');
   // BD No of the signed-in approved cloud admin, if any (Master Control).
   const [cloudAdminBd, setCloudAdminBd] = useState<string | null>(null);
+  const [memberDbSync, setMemberDbSync] = useState<{ at: string; cloudCount: number } | null>(null);
   const cloudSyncDoneRef = useRef<string | null>(null);
   const [masterAuthOpen, setMasterAuthOpen] = useState(false);
   const [masterControlOpen, setMasterControlOpen] = useState(false);
@@ -361,30 +363,96 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSession?.bd_no, currentSession?.role]);
 
-  // While an approved admin session is active, mirror the whole Member
-  // Database to cloud member profiles. Members the Master already added
-  // there then self-approve on first silent cloud login (rules-enforced) —
-  // no separate approval step for known members.
-  const memberSyncKeyRef = useRef('');
+  // Member Database cloud sync across Master devices: with an approved
+  // admin session, pull cloud member profiles and merge into the local
+  // Member DB (add missing, refresh profile fields, apply tombstones),
+  // then push the merged union back. Local PIN/hash/disabled are never
+  // overwritten and local-only members are never deleted. Single-flight.
+  const memberSyncFlightRef = useRef<Promise<void> | null>(null);
+  const memberSyncDoneForRef = useRef('');
   useEffect(() => {
-    if (!cloudAdminBd || authMembers.length === 0) return;
-    const key = authMembers
-      .map((m) => cleanBdNo(m.bd_no))
-      .filter(Boolean)
-      .sort()
-      .join(',');
-    if (!key || memberSyncKeyRef.current === key) return;
-    memberSyncKeyRef.current = key;
-    void (async () => {
-      for (const member of authMembers) {
-        try {
-          await syncMemberProfile(member);
-        } catch {
-          // Best-effort; next admin session retries.
+    if (!cloudAdminBd) return;
+    const runKey = `${cloudAdminBd}:${masterControlOpen ? 'panel' : 'session'}`;
+    if (memberSyncDoneForRef.current === runKey || memberSyncFlightRef.current) return;
+    memberSyncDoneForRef.current = runKey;
+    const flight = (async () => {
+      try {
+        const cloud = await fetchCloudMembers();
+        const local = await authRegistry.getMembers();
+        const byBd = new Map(local.map((m) => [cleanBdNo(m.bd_no), m]));
+        let changed = false;
+        for (const c of cloud) {
+          const existing = byBd.get(c.bdNo);
+          if (c.deleted) {
+            if (existing) {
+              await authRegistry.deleteMember(existing.id);
+              byBd.delete(c.bdNo);
+              changed = true;
+            }
+            continue;
+          }
+          if (!c.name.trim()) continue;
+          if (!existing) {
+            const now = new Date().toISOString();
+            const person: Person = {
+              id: `person-${c.bdNo}`,
+              bd_no: c.bdNo,
+              rank: c.rank,
+              name: c.name,
+              name_bn: c.nameBn,
+              unit: c.unit,
+              trade: c.trade,
+              phone: c.phone,
+              living_status: c.livingStatus,
+              permanent_district: c.permanentDistrict,
+              permanent_district_bn: c.permanentDistrictBn,
+              loginDisabled: c.disabled || undefined,
+              createdAt: c.updatedAt || now,
+              updatedAt: c.updatedAt || now,
+            };
+            await authRegistry.saveMember(person);
+            byBd.set(c.bdNo, person);
+            changed = true;
+          } else if (!existing.updatedAt || c.updatedAt > existing.updatedAt) {
+            const merged: Person = {
+              ...existing,
+              name: c.name || existing.name,
+              rank: c.rank || existing.rank,
+              trade: c.trade || existing.trade,
+              unit: c.unit || existing.unit,
+              name_bn: c.nameBn || existing.name_bn,
+              phone: c.phone || existing.phone,
+              living_status: c.livingStatus || existing.living_status,
+              permanent_district: c.permanentDistrict || existing.permanent_district,
+              permanent_district_bn: c.permanentDistrictBn || existing.permanent_district_bn,
+            };
+            await authRegistry.saveMember(merged);
+            byBd.set(c.bdNo, merged);
+            changed = true;
+          }
         }
+        const mergedLocal = await authRegistry.getMembers();
+        if (changed) setAuthMembers(mergedLocal);
+        for (const member of mergedLocal) {
+          try {
+            await syncMemberProfile(member);
+          } catch {
+            // Best-effort; next admin session retries.
+          }
+        }
+        setMemberDbSync({
+          at: new Date().toISOString(),
+          cloudCount: cloud.filter((c) => !c.deleted).length,
+        });
+      } catch {
+        memberSyncDoneForRef.current = '';
       }
     })();
-  }, [cloudAdminBd, authMembers]);
+    memberSyncFlightRef.current = flight;
+    void flight.finally(() => {
+      if (memberSyncFlightRef.current === flight) memberSyncFlightRef.current = null;
+    });
+  }, [cloudAdminBd, masterControlOpen]);
 
   // Keep authMembers & globalSettings synchronized in real time across components & browser tabs
   useEffect(() => {
@@ -1270,6 +1338,7 @@ export default function App() {
       <MotionConfig reducedMotion={globalSettings.animationPace === 'minimal' ? 'always' : 'user'}>
         <MasterControlPanel
           personnel={authMembers}
+          memberDbSync={memberDbSync}
           signupRequests={signupRequests}
           templates={templates}
           signers={signers}

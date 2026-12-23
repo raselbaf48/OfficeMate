@@ -118,6 +118,7 @@ interface MasterControlPanelProps {
   onEnterWorkspace: () => void;
   onExitToLogin: () => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
+  memberDbSync?: { at: string; cloudCount: number } | null;
 }
 
 export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
@@ -138,6 +139,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
   onEnterWorkspace,
   onExitToLogin,
   onNotify,
+  memberDbSync,
 }) => {
   const [activeTab, setActiveTab] = useState<MasterTab>('members');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -924,7 +926,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg p-0.5 flex items-center justify-center shrink-0">
             <img
-              src="/logo.png?v=5"
+              src="/logo.png?v=6"
               alt="OfficeMate"
               className="w-full h-full object-contain rounded-md"
             />
@@ -1128,6 +1130,11 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
                   </div>
                   <div className="text-xl font-bold text-white tabular-nums mt-0.5">
                     {personnel.length} Members
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    {memberDbSync
+                      ? `Cloud sync ${new Date(memberDbSync.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · cloud-এ ${memberDbSync.cloudCount} জন`
+                      : 'Cloud sync হয়নি এখনো'}
                   </div>
                 </div>
                 <div className="bg-[#0C1526] border border-slate-800 rounded-xl px-4 py-3">

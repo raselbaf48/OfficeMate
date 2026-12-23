@@ -42,7 +42,8 @@ service cloud.firestore {
           request.auth.token.email ==
             'u' + request.resource.data.bdNo.lower() + '@officemate-baf.app' &&
           exists(/databases/$(database)/documents/members/$(request.resource.data.bdNo)) &&
-          get(/databases/$(database)/documents/members/$(request.resource.data.bdNo)).data.get('disabled', false) != true));
+          get(/databases/$(database)/documents/members/$(request.resource.data.bdNo)).data.get('disabled', false) != true &&
+          get(/databases/$(database)/documents/members/$(request.resource.data.bdNo)).data.get('deleted', false) != true));
       allow update, delete: if isAdmin() && noSecrets() &&
         (request.method == 'delete' || request.resource.data.uid == uid);
     }
