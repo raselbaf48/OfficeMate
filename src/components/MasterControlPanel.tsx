@@ -924,7 +924,7 @@ export const MasterControlPanel: React.FC<MasterControlPanelProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-lg p-0.5 flex items-center justify-center shrink-0">
             <img
-              src="/logo.png?v=4"
+              src="/logo.png?v=5"
               alt="OfficeMate"
               className="w-full h-full object-contain rounded-md"
             />

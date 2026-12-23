@@ -637,7 +637,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             className="w-20 h-20 mb-4 p-1 flex items-center justify-center transition-transform active:scale-95 cursor-pointer select-none"
           >
             <img
-              src="/logo.png?v=4"
+              src="/logo.png?v=5"
               alt="OfficeMate"
               className="w-full h-full object-contain rounded-xl pointer-events-none"
             />
