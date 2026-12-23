@@ -634,7 +634,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
             type="button"
             onClick={handleLogoClick}
             title="OfficeMate"
-            className="w-20 h-20 mb-4 rounded-2xl bg-white/95 p-2 border border-emerald-500/35 shadow-lg shadow-emerald-950/40 flex items-center justify-center transition-transform active:scale-95 cursor-pointer select-none"
+            className="w-20 h-20 mb-4 rounded-2xl p-1 border border-emerald-500/35 shadow-lg shadow-emerald-950/40 flex items-center justify-center transition-transform active:scale-95 cursor-pointer select-none"
           >
             <img
               src="/logo.png"
@@ -721,7 +721,7 @@ export const UserLoginPortal: React.FC<UserLoginPortalProps> = ({
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.16 }}
                     style={TIMES_FONT}
-                    className="absolute left-0 right-0 mt-1.5 z-30 rounded-xl bg-[#0B1322] border border-emerald-500/35 shadow-2xl overflow-hidden"
+                    className="relative mt-1.5 rounded-xl bg-[#0B1322] border border-emerald-500/35 shadow-2xl overflow-hidden"
                   >
                     <div className="px-3 py-1.5 border-b border-slate-800/80 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400/90 bg-[#080F1B]">
                       <Clock className="w-3 h-3" />
