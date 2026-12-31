@@ -23,6 +23,7 @@ import { DownloadsPage } from './pages/DownloadsPage';
 import { TemplateBuilderPage } from './pages/TemplateBuilderPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { UploadTemplatePage } from './pages/UploadTemplatePage';
+import { TdyFormsPage, TdyView } from './pages/TdyFormsPage';
 import {
   GLOBAL_SETTINGS_UPDATED_EVENT,
   MEMBERS_UPDATED_EVENT,
@@ -90,6 +91,10 @@ const ROUTE_TITLES: Record<NavRoute, string> = {
   history: 'Document History',
   downloads: 'Downloads',
   settings: 'System Settings',
+  'tdy-register': 'TDY Register',
+  'tdy-offr': 'Movement Form - Offr',
+  'tdy-airmen': 'Movement Form - Airmen/MODC',
+  'tdy-prottoyon': 'প্রত্যয়ন পত্র (TDY)',
 };
 
 const ROUTE_BREADCRUMBS: Record<NavRoute, string> = {
@@ -102,6 +107,10 @@ const ROUTE_BREADCRUMBS: Record<NavRoute, string> = {
   history: 'ARCHIVES',
   downloads: 'DOWNLOADS',
   settings: 'SETTINGS',
+  'tdy-register': 'TDY',
+  'tdy-offr': 'TDY',
+  'tdy-airmen': 'TDY',
+  'tdy-prottoyon': 'TDY',
 };
 
 export default function App() {
@@ -1721,6 +1730,16 @@ export default function App() {
             <DownloadsPage
               key={`dl-${workspaceUserKey}`}
               resolvedTheme={resolvedTheme}
+              onNotify={notify}
+            />
+          ) : null}
+
+          {route.startsWith('tdy-') ? (
+            <TdyFormsPage
+              key={`tdy-${workspaceUserKey}-${route}`}
+              view={route.replace('tdy-', '') as TdyView}
+              personnel={activeDatabasePersonnel}
+              settings={settings}
               onNotify={notify}
             />
           ) : null}

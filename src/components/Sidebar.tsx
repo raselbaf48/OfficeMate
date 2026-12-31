@@ -19,6 +19,7 @@ import {
   Lock,
   LogOut,
   PackageCheck,
+  Plane,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -131,6 +132,13 @@ const RATION_SUB_ITEMS = [
   },
 ];
 
+const TDY_SUB_ITEMS: { route: NavRoute; label: string; icon: typeof Plane }[] = [
+  { route: 'tdy-register', label: 'TDY Register', icon: ClipboardList },
+  { route: 'tdy-offr', label: 'Movement Form - Offr', icon: Plane },
+  { route: 'tdy-airmen', label: 'Movement Form - Airmen/MODC', icon: Plane },
+  { route: 'tdy-prottoyon', label: 'প্রত্যয়ন পত্র', icon: FileBadge },
+];
+
 const RATION_SUB_IDS = new Set([
   ...RATION_SUB_ITEMS.map((item) => item.id),
   ...RATION_CERT_IDS,
@@ -190,6 +198,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [generalAppOpen, setGeneralAppOpen] = useState<boolean>(true);
   const [livingOutOpen, setLivingOutOpen] = useState<boolean>(true);
   const [marriageOpen, setMarriageOpen] = useState<boolean>(true);
+
+  const isTdyChildActive = TDY_SUB_ITEMS.some((item) => item.route === activeRoute);
+  const [tdyOpen, setTdyOpen] = useState<boolean>(true);
+  useEffect(() => {
+    if (isTdyChildActive) setTdyOpen(true);
+  }, [isTdyChildActive]);
 
   const isLeaveChildActive =
     activeRoute === 'generate' && Boolean(activeTemplateId && LEAVE_SUB_IDS.has(activeTemplateId));
@@ -484,6 +498,68 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           );
         })}
+
+        {/* Expandable TDY -> Register / Movement Forms / Prottoyon */}
+        <div className="pt-0.5 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (isCollapsed) {
+                onToggleCollapse();
+                setTdyOpen(true);
+              } else {
+                setTdyOpen((prev) => !prev);
+              }
+            }}
+            aria-expanded={tdyOpen}
+            title="TDY"
+            className={`w-full flex items-center rounded-lg text-[13px] font-medium transition-colors ${
+              isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'
+            } ${isTdyChildActive ? activeGroupClass : idleLeafClass}`}
+          >
+            <span className={`flex items-center ${isCollapsed ? '' : 'gap-2.5 min-w-0'}`}>
+              <Plane className={`w-4 h-4 shrink-0 ${isTdyChildActive ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : idleIconClass}`} />
+              {!isCollapsed ? <span className="truncate">TDY</span> : null}
+            </span>
+            {!isCollapsed ? (
+              <motion.span animate={{ rotate: tdyOpen ? 90 : 0 }} transition={ACCORDION_TRANSITION} className="shrink-0 flex items-center">
+                <ChevronRight className={`w-4 h-4 ${chevronClass}`} />
+              </motion.span>
+            ) : null}
+          </button>
+          <AnimatePresence initial={false}>
+            {!isCollapsed && tdyOpen ? (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={ACCORDION_TRANSITION}
+                className="overflow-hidden"
+              >
+                <div className={`ml-3.5 pl-2.5 border-l ${railBorderClass} space-y-1 pt-0.5`}>
+                  {TDY_SUB_ITEMS.map((sub) => {
+                    const SubIcon = sub.icon;
+                    const isActive = activeRoute === sub.route;
+                    return (
+                      <button
+                        key={sub.route}
+                        type="button"
+                        onClick={() => handleSelect(sub.route)}
+                        title={sub.label}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors ${
+                          isActive ? activeLeafClass : idleLeafClass
+                        }`}
+                      >
+                        <SubIcon className={`w-3.5 h-3.5 shrink-0 ${isActive ? activeIconClass : idleIconClass}`} />
+                        <span className="truncate">{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
 
         {/* Expandable General Application -> Living Out & Marriage Group */}
         <div className="pt-0.5 space-y-1">
