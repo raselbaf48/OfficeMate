@@ -20,8 +20,9 @@ interface Props {
 const bn = (v: string | number) => String(v).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
 const esc = (v: string) =>
   v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const b = (v: string) => (v ? `<strong>${esc(v)}</strong>` : '');
 const dots = (v: string, min = 18) =>
-  `<span style="border-bottom:1px dotted #000;padding:0 4px;display:inline-block;min-width:${min}mm;text-align:center">${esc(v) || '&nbsp;'}</span>`;
+  `<span style="border-bottom:1px dotted #000;padding:0 4px;display:inline-block;min-width:${min}mm;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span>`;
 
 function fmtDate(iso: string): string {
   if (!iso) return '';
@@ -59,7 +60,7 @@ const AIRMEN_DEFAULTS: Fields = {
   departure: '', arrival: '', destination: '', mode: 'By Road',
 };
 const PROTTOYON_DEFAULTS: Fields = {
-  bdNo: '', rank: '', name: '', trade: '', wingUnit: '', base: 'বি বা ঘাঁটি জহুরুল হক',
+  bdNo: '', rank: '', name: '', trade: '', wingType: 'ইউনিট', wingUnit: '', base: 'বি বা ঘাঁটি জহুরুল হক',
   from: '', to: '', rationId: '', signerName: '', signerRank: '',
 };
 
@@ -85,7 +86,7 @@ function useDraft(view: string, defaults: Fields) {
 
 function strikeOptions(options: string[], selected: string): string {
   return options
-    .map((o) => (o === selected ? esc(o) : `<span style="text-decoration:line-through">${esc(o)}</span>`))
+    .map((o) => (o === selected ? `<strong>${esc(o)}</strong>` : `<span style="text-decoration:line-through">${esc(o)}</span>`))
     .join('/');
 }
 
@@ -94,10 +95,10 @@ function offrHtml(f: Fields): string {
     `<tr><td style="width:8mm;vertical-align:top;padding:2.2mm 0">${n}.</td>` +
     `<td style="width:62mm;vertical-align:top;padding:2.2mm 0">${label}</td>` +
     `<td style="width:6mm;vertical-align:top;padding:2.2mm 0">:</td>` +
-    `<td style="vertical-align:top;padding:2.2mm 0">${esc(value)}</td></tr>`;
+    `<td style="vertical-align:top;padding:2.2mm 0">${b(value)}</td></tr>`;
   const moveLabel = `Will back from ${strikeOptions(['Posting', 'att', 'tdy'], f.moveType)} to`;
   const sig = (label: string, v: string) =>
-    `<div style="display:flex;align-items:flex-end;margin-top:3mm"><span style="width:28mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center">${esc(v) || '&nbsp;'}</span></div>`;
+    `<div style="display:flex;align-items:flex-end;margin-top:3mm"><span style="width:28mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
   return `
   <div style="font-family:Arial,sans-serif;font-size:12pt;color:#000">
     <div style="text-align:center">CONFIDENTIAL</div>
@@ -118,7 +119,7 @@ function offrHtml(f: Fields): string {
       ${sig('Signature', '')}${sig('Name', f.signerName)}${sig('Rank', f.signerRank)}${sig('Appointment', f.signerAppt)}
     </div>
     <div style="margin-top:10mm;line-height:2">
-      Unit: ${esc(f.unit)}<br/>Base: ${esc(f.base)}<br/>Act: ${esc(f.act)}<br/>
+      Unit: ${b(f.unit)}<br/>Base: ${esc(f.base)}<br/>Act: ${b(f.act)}<br/>
       Air Secy's Br<br/>${esc(f.base)}<br/>File Copy
     </div>
     <div style="text-align:center;margin-top:22mm">CONFIDENTIAL</div>
@@ -134,7 +135,7 @@ function airmenHtml(f: Fields, rows: AirmenRow[]): string {
   const bodyRows = rows
     .map(
       (r) =>
-        `<tr><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
+        `<tr style="font-weight:bold"><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.rank)}</td>` +
         `<td style="${cell}">${esc(r.name)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.trade)}</td>` +
@@ -160,8 +161,8 @@ function airmenHtml(f: Fields, rows: AirmenRow[]): string {
       <div>তারিখ${dots(fmtDate(f.formDate), 28)}</div>
       <div style="text-align:left;line-height:1.7;width:72mm">
         <div style="display:flex;align-items:flex-end">স্বাক্ষর<span style="flex:1;border-bottom:1px dotted #000">&nbsp;</span></div>
-        ${esc(f.signerName)}<br/>${esc(f.signerRank)}<br/>${esc(f.signerAppt)}<br/>
-        <div style="display:flex;align-items:flex-end"><span style="flex:1;border-bottom:1px dotted #000;text-align:center">${esc(f.signerUnit) || '&nbsp;'}</span>ঘাঁটি/ইউনিট</div>
+        ${b(f.signerName)}<br/>${b(f.signerRank)}<br/>${b(f.signerAppt)}<br/>
+        <div style="display:flex;align-items:flex-end"><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(f.signerUnit) || '&nbsp;'}</span>ঘাঁটি/ইউনিট</div>
       </div>
     </div>
     <div style="position:relative;margin-top:6mm">
@@ -196,7 +197,7 @@ function prottoyonHtml(f: Fields): string {
   const days = dayCount(f.from, f.to);
   const para = 'text-align:justify;line-height:2.05';
   const sigLine = (label: string, v: string) =>
-    `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center">${esc(v) || '&nbsp;'}</span></div>`;
+    `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
   const sigBlock = (name: string, rank: string) => `
     <div style="margin-left:55%;line-height:2;margin-top:6mm">
       ${sigLine('স্বাক্ষরঃ', '')}${sigLine('নামঃ', name)}${sigLine('পদবীঃ', rank)}
@@ -208,7 +209,7 @@ function prottoyonHtml(f: Fields): string {
   <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:12.5pt;color:#000">
     <div style="text-align:center;font-size:16pt;font-weight:bold">প্রত্যয়ন পত্র</div>
     <div style="text-align:center;margin-bottom:8mm">(অস্থায়ী কর্তব্যের জন্য)</div>
-    <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/${dots(bn(f.bdNo), 26)}পদবীঃ${dots(f.rank, 26)}নামঃ${dots(f.name, 38)}ট্রেডঃ${dots(f.trade, 32)}উইং/ইউনিট/ঘাঁটি/ফ্লাইট${dots(f.wingUnit, 32)}${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত${dots(fmtDateBn(f.from), 34)}হইতে${dots(fmtDateBn(f.to), 34)}পর্যন্ত${dots(days ? `${bn(days)} দিন` : '', 22)}অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
+    <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/${dots(bn(f.bdNo), 26)}পদবীঃ${dots(f.rank, 26)}নামঃ${dots(f.name, 38)}ট্রেডঃ${dots(f.trade, 32)}${strikeOptions(['উইং', 'ফ্লাইট', 'ইউনিট'], f.wingType || 'ইউনিট')}${dots(f.wingUnit, 32)}${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত${dots(fmtDateBn(f.from), 34)}হইতে${dots(fmtDateBn(f.to), 34)}পর্যন্ত${dots(days ? `${bn(days)} দিন` : '', 22)}অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
     ${sigBlock(f.signerName || f.name, f.signerRank || f.rank)}
     <p style="${para};margin-top:10mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
     ${sigBlock('', '')}
@@ -496,7 +497,15 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
         <Field label="পদবী" value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
         <Field label="নাম" value={prottoyon.fields.name} onChange={(v) => prottoyon.set('name', v)} />
         <Field label="ট্রেড" value={prottoyon.fields.trade} onChange={(v) => prottoyon.set('trade', v)} />
-        <Field label="উইং/ইউনিট/ঘাঁটি/ফ্লাইট" value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
+        <label className="block">
+          <span className={labelCls}>উইং / ফ্লাইট / ইউনিট (tick)</span>
+          <select className={inputCls} value={prottoyon.fields.wingType || 'ইউনিট'} onChange={(e) => prottoyon.set('wingType', e.target.value)}>
+            <option value="উইং">উইং</option>
+            <option value="ফ্লাইট">ফ্লাইট</option>
+            <option value="ইউনিট">ইউনিট</option>
+          </select>
+        </label>
+        <Field label="উইং/ফ্লাইট/ইউনিট" value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
         <Field label="ঘাঁটি" value={prottoyon.fields.base} onChange={(v) => prottoyon.set('base', v)} />
       </>
     );
