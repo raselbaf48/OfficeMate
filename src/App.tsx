@@ -91,7 +91,6 @@ const ROUTE_TITLES: Record<NavRoute, string> = {
   history: 'Document History',
   downloads: 'Downloads',
   settings: 'System Settings',
-  'tdy-register': 'TDY Register',
   'tdy-offr': 'Movement Form - Offr',
   'tdy-airmen': 'Movement Form - Airmen/MODC',
   'tdy-prottoyon': 'প্রত্যয়ন পত্র (TDY)',
@@ -107,10 +106,9 @@ const ROUTE_BREADCRUMBS: Record<NavRoute, string> = {
   history: 'ARCHIVES',
   downloads: 'DOWNLOADS',
   settings: 'SETTINGS',
-  'tdy-register': 'TDY',
-  'tdy-offr': 'TDY',
-  'tdy-airmen': 'TDY',
-  'tdy-prottoyon': 'TDY',
+  'tdy-offr': 'GENERATE',
+  'tdy-airmen': 'GENERATE',
+  'tdy-prottoyon': 'GENERATE',
 };
 
 export default function App() {
@@ -160,6 +158,7 @@ export default function App() {
 
   // Header Export dropdown state for Generate page
   const exportTriggerRef = useRef<((kind: 'pdf' | 'docx') => void) | null>(null);
+  const tdyExportTriggerRef = useRef<((kind: 'pdf' | 'print') => void) | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingKind, setExportingKind] = useState<'pdf' | 'docx' | null>(null);
@@ -1522,7 +1521,7 @@ export default function App() {
               </button>
             ) : null}
 
-            {route === 'generate' ? (
+            {route === 'generate' || route.startsWith('tdy-') ? (
               <div className="relative" ref={exportMenuRef}>
                 <button
                   type="button"
@@ -1558,7 +1557,8 @@ export default function App() {
                         role="menuitem"
                         onClick={() => {
                           setExportMenuOpen(false);
-                          exportTriggerRef.current?.('pdf');
+                          if (route.startsWith('tdy-')) tdyExportTriggerRef.current?.('pdf');
+                          else exportTriggerRef.current?.('pdf');
                         }}
                         className="w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 text-xs font-medium text-slate-100 hover:bg-emerald-500/15 hover:text-emerald-300 transition-colors"
                       >
@@ -1574,14 +1574,15 @@ export default function App() {
                         role="menuitem"
                         onClick={() => {
                           setExportMenuOpen(false);
-                          exportTriggerRef.current?.('docx');
+                          if (route.startsWith('tdy-')) tdyExportTriggerRef.current?.('print');
+                          else exportTriggerRef.current?.('docx');
                         }}
                         className="w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 text-xs font-medium text-slate-100 hover:bg-emerald-500/15 hover:text-emerald-300 transition-colors"
                       >
                         <FileSpreadsheet className="w-4 h-4 text-sky-400 shrink-0" />
                         <div>
-                          <div className="font-semibold">DOCX</div>
-                          <div className="text-[10px] text-slate-400">Export editable Word file</div>
+                          <div className="font-semibold">{route.startsWith('tdy-') ? 'Print' : 'DOCX'}</div>
+                          <div className="text-[10px] text-slate-400">{route.startsWith('tdy-') ? 'Print A4 form' : 'Export editable Word file'}</div>
                         </div>
                       </button>
                     </motion.div>
@@ -1595,7 +1596,7 @@ export default function App() {
         {/* Main Content Viewport */}
         <main
           className={`flex-1 min-w-0 max-w-[1440px] w-full mx-auto ${
-            route === 'generate' ? 'p-1.5 sm:p-3 lg:p-4' : 'p-4 sm:p-6 lg:p-7'
+            route === 'generate' || route.startsWith('tdy-') ? 'p-1.5 sm:p-3 lg:p-4' : 'p-4 sm:p-6 lg:p-7'
           }`}
         >
           <AnimatePresence
@@ -1741,6 +1742,8 @@ export default function App() {
               personnel={activeDatabasePersonnel}
               settings={settings}
               onNotify={notify}
+              registerExportTrigger={(fn) => { tdyExportTriggerRef.current = fn; }}
+              onExportingChange={setExportingKind}
             />
           ) : null}
 

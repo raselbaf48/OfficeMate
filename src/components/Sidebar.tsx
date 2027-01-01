@@ -133,7 +133,6 @@ const RATION_SUB_ITEMS = [
 ];
 
 const TDY_SUB_ITEMS: { route: NavRoute; label: string; icon: typeof Plane }[] = [
-  { route: 'tdy-register', label: 'TDY Register', icon: ClipboardList },
   { route: 'tdy-offr', label: 'Movement Form - Offr', icon: Plane },
   { route: 'tdy-airmen', label: 'Movement Form - Airmen/MODC', icon: Plane },
   { route: 'tdy-prottoyon', label: 'প্রত্যয়ন পত্র', icon: FileBadge },

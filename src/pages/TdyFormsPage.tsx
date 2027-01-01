@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, FileBadge, Plane, Printer, Save, Trash2, UserPlus } from 'lucide-react';
+import { Building2, CalendarDays, FileBadge, Plane, RotateCcw, Save, SlidersHorizontal, Trash2, UserRound, Users } from 'lucide-react';
 import type { AppSettings, Person, Template } from '../types/models';
 import { exportHtmlItemsToPdf } from '../utils/exporters';
 
-export type TdyView = 'register' | 'offr' | 'airmen' | 'prottoyon';
+export type TdyView = 'offr' | 'airmen' | 'prottoyon';
 
 interface Props {
   view: TdyView;
   personnel: Person[];
   settings: AppSettings;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
+  registerExportTrigger?: (fn: ((kind: 'pdf' | 'print') => void) | null) => void;
+  onExportingChange?: (kind: 'pdf' | null) => void;
 }
 
 const bn = (v: string | number) => String(v).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
@@ -39,25 +41,6 @@ function dayCount(from: string, to: string): number {
   return Math.round((b - a) / 86400000) + 1;
 }
 
-interface RegisterEntry {
-  id: string;
-  kind: string;
-  person: string;
-  bdNo: string;
-  destination: string;
-  from: string;
-  to: string;
-  createdAt: string;
-}
-
-const REGISTER_KEY = 'officemate-tdy-register-v1';
-function loadRegister(): RegisterEntry[] {
-  try {
-    return JSON.parse(localStorage.getItem(REGISTER_KEY) || '[]') as RegisterEntry[];
-  } catch {
-    return [];
-  }
-}
 
 type Fields = Record<string, string>;
 
@@ -247,7 +230,24 @@ function Field(props: {
   );
 }
 
-export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNotify }) => {
+const TABS: Record<TdyView, { id: string; title: string; icon: React.ReactNode }[]> = {
+  offr: [
+    { id: 'applicant', title: 'Applicant Info', icon: <UserRound className="w-4 h-4" /> },
+    { id: 'movement', title: 'Movement & Auth', icon: <Plane className="w-4 h-4" /> },
+    { id: 'signatory', title: 'Unit & Signatory', icon: <Building2 className="w-4 h-4" /> },
+  ],
+  airmen: [
+    { id: 'personnel', title: 'Personnel', icon: <Users className="w-4 h-4" /> },
+    { id: 'authority', title: 'Authority & Signatory', icon: <FileBadge className="w-4 h-4" /> },
+    { id: 'journey', title: 'Journey', icon: <Plane className="w-4 h-4" /> },
+  ],
+  prottoyon: [
+    { id: 'applicant', title: 'Applicant Info', icon: <UserRound className="w-4 h-4" /> },
+    { id: 'duty', title: 'Duty Period', icon: <CalendarDays className="w-4 h-4" /> },
+  ],
+};
+
+export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNotify, registerExportTrigger, onExportingChange }) => {
   const offr = useDraft('offr', OFFR_DEFAULTS);
   const airmen = useDraft('airmen', AIRMEN_DEFAULTS);
   const prottoyon = useDraft('prottoyon', PROTTOYON_DEFAULTS);
@@ -258,17 +258,32 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       return [];
     }
   });
-  const [register, setRegister] = useState<RegisterEntry[]>(loadRegister);
-  const [exporting, setExporting] = useState(false);
-  const previewRef = useRef<HTMLDivElement>(null);
+  const [activeTab, setActiveTab] = useState(TABS[view][0].id);
+  const [formExpanded, setFormExpanded] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [clearConfirm, setClearConfirm] = useState(false);
+  const [marginMm, setMarginMm] = useState<number>(() => {
+    const v = Number(localStorage.getItem('officemate-tdy-margin-mm'));
+    return [10, 15, 20].includes(v) ? v : 15;
+  });
+  const previewWrapRef = useRef<HTMLDivElement>(null);
+  const [previewScale, setPreviewScale] = useState(1);
 
   useEffect(() => {
     try {
       localStorage.setItem('officemate-tdy-draft-airmen-rows-v1', JSON.stringify(rows));
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
   }, [rows]);
+
+  useEffect(() => {
+    const el = previewWrapRef.current;
+    if (!el) return;
+    const update = () => setPreviewScale(Math.min(1, (el.clientWidth - 16) / 794));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const sortedPersonnel = useMemo(
     () => [...personnel].sort((a, b) => a.bd_no.localeCompare(b.bd_no)),
@@ -276,68 +291,42 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
   );
 
   const html =
-    view === 'offr'
-      ? offrHtml(offr.fields)
-      : view === 'airmen'
-        ? airmenHtml(airmen.fields, rows)
-        : view === 'prottoyon'
-          ? prottoyonHtml(prottoyon.fields)
-          : '';
+    view === 'offr' ? offrHtml(offr.fields)
+    : view === 'airmen' ? airmenHtml(airmen.fields, rows)
+    : prottoyonHtml(prottoyon.fields);
 
   const title =
-    view === 'offr'
-      ? 'Movement Form - Offr'
-      : view === 'airmen'
-        ? 'Movement Form - Airmen/MODC'
-        : view === 'prottoyon'
-          ? 'প্রত্যয়ন পত্র'
-          : 'TDY Register';
+    view === 'offr' ? 'Movement Form - Offr'
+    : view === 'airmen' ? 'Movement Form - Airmen/MODC'
+    : 'প্রত্যয়ন পত্র';
 
-  const addToRegister = (entry: Omit<RegisterEntry, 'id' | 'createdAt'>) => {
-    setRegister((prev) => {
-      const next = [
-        {
-          ...entry,
-          id: `tdy_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ];
-      try {
-        localStorage.setItem(REGISTER_KEY, JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-  };
+  const blankCount = useMemo(() => {
+    const count = (f: Fields, keys: string[]) => keys.filter((k) => !f[k]?.trim()).length;
+    if (view === 'offr')
+      return count(offr.fields, ['personLine','backTo','reportTo','departure','auth','warrant','conveyance','reception','remarks','unit','base','act','signerName','signerRank','signerAppt']);
+    if (view === 'airmen')
+      return count(airmen.fields, ['authority','authDate','formDate','signerName','signerRank','signerAppt','signerUnit','departure','arrival','destination','mode']) + (rows.length === 0 ? 1 : 0);
+    return count(prottoyon.fields, ['bdNo','rank','name','trade','wingUnit','base','from','to','rationId']);
+  }, [view, offr.fields, airmen.fields, prottoyon.fields, rows]);
 
   const handlePdf = async () => {
-    setExporting(true);
+    onExportingChange?.('pdf');
     try {
       const template = {
         pageSettings: {
-          size: 'A4', margins: { top: 15, right: 15, bottom: 15, left: 15 },
+          size: 'A4',
+          margins: { top: marginMm, right: marginMm, bottom: marginMm, left: marginMm },
           fontFamily: 'Arial', fontSize: 12, lineHeight: 1.4,
           headerText: '', footerText: '', showSignatureBlock: false, showCountersigned: false,
         },
       } as unknown as Template;
       const stamp = new Date().toISOString().slice(0, 10);
       await exportHtmlItemsToPdf(template, [html], `${title.replace(/\s+/g, '-')}-${stamp}.pdf`);
-      if (view === 'offr') {
-        addToRegister({ kind: title, person: offr.fields.personLine, bdNo: '', destination: offr.fields.backTo, from: offr.fields.departure, to: '' });
-      } else if (view === 'airmen') {
-        rows.forEach((r) =>
-          addToRegister({ kind: title, person: r.name, bdNo: r.bdNo, destination: airmen.fields.destination, from: airmen.fields.departure, to: airmen.fields.arrival }),
-        );
-      } else if (view === 'prottoyon') {
-        addToRegister({ kind: title, person: prottoyon.fields.name, bdNo: prottoyon.fields.bdNo, destination: prottoyon.fields.wingUnit, from: prottoyon.fields.from, to: prottoyon.fields.to });
-      }
       onNotify('success', `${title} PDF Downloads-এ save হয়েছে।`);
     } catch {
       onNotify('error', 'PDF তৈরি করা যায়নি, আবার চেষ্টা করো।');
     } finally {
-      setExporting(false);
+      onExportingChange?.(null);
     }
   };
 
@@ -348,11 +337,27 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       return;
     }
     w.document.write(
-      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:A4;margin:15mm}body{margin:0}</style></head><body>${html}</body></html>`,
+      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:A4;margin:${marginMm}mm}body{margin:0}</style></head><body>${html}</body></html>`,
     );
     w.document.close();
     w.focus();
     w.print();
+  };
+
+  useEffect(() => {
+    registerExportTrigger?.((kind) => {
+      if (kind === 'pdf') void handlePdf();
+      else handlePrint();
+    });
+    return () => registerExportTrigger?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [html, marginMm, title]);
+
+  const handleClear = () => {
+    if (view === 'offr') offr.setFields(OFFR_DEFAULTS);
+    else if (view === 'airmen') { airmen.setFields(AIRMEN_DEFAULTS); setRows([]); }
+    else prottoyon.setFields(PROTTOYON_DEFAULTS);
+    setClearConfirm(false);
   };
 
   const personSelect = (onPick: (p: Person) => void) => (
@@ -377,211 +382,276 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     </label>
   );
 
-  if (view === 'register') {
-    return (
-      <div className="space-y-4">
-        <h2 className="text-lg font-bold text-white flex items-center gap-2">
-          <Plane className="w-5 h-5 text-emerald-400" /> TDY Register
-        </h2>
-        {register.length === 0 ? (
-          <p className="text-sm text-slate-400">
-            এখনো কোনো TDY entry নেই। Movement Form / প্রত্যয়ন পত্র PDF export করলেই এখানে entry যোগ হবে।
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-800">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-slate-900 text-slate-300 text-left">
-                  <th className="px-3 py-2">Form</th><th className="px-3 py-2">BD No</th>
-                  <th className="px-3 py-2">Name</th><th className="px-3 py-2">Destination</th>
-                  <th className="px-3 py-2">From</th><th className="px-3 py-2">To</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {register.map((r) => (
-                  <tr key={r.id} className="border-t border-slate-800 text-slate-200">
-                    <td className="px-3 py-2">{r.kind}</td>
-                    <td className="px-3 py-2">{r.bdNo}</td>
-                    <td className="px-3 py-2">{r.person}</td>
-                    <td className="px-3 py-2">{r.destination}</td>
-                    <td className="px-3 py-2">{fmtDate(r.from)}</td>
-                    <td className="px-3 py-2">{fmtDate(r.to)}</td>
-                    <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        aria-label="Delete entry"
-                        className="text-slate-400 hover:text-red-400"
-                        onClick={() => {
-                          const next = register.filter((x) => x.id !== r.id);
-                          setRegister(next);
-                          localStorage.setItem(REGISTER_KEY, JSON.stringify(next));
-                        }}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+  const tabContent = () => {
+    if (view === 'offr') {
+      if (activeTab === 'applicant') return (
+        <>
+          {personSelect((p) => offr.set('personLine', `${p.rank} ${p.name} (BD/${p.bd_no}), ${p.trade}`))}
+          <Field label="1. Rank, Name, Svc No & Br" value={offr.fields.personLine} onChange={(v) => offr.set('personLine', v)} />
+          <label className="block">
+            <span className={labelCls}>2. Will back from</span>
+            <select className={inputCls} value={offr.fields.moveType} onChange={(e) => offr.set('moveType', e.target.value)}>
+              <option value="Posting">Posting</option><option value="att">att</option><option value="tdy">tdy</option>
+            </select>
+          </label>
+          <Field label="Back to" value={offr.fields.backTo} onChange={(v) => offr.set('backTo', v)} />
+          <Field label="3. Will Report to" value={offr.fields.reportTo} onChange={(v) => offr.set('reportTo', v)} />
+        </>
+      );
+      if (activeTab === 'movement') return (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="4. Departure Date" type="date" value={offr.fields.departure} onChange={(v) => offr.set('departure', v)} />
+            <Field label="Time" value={offr.fields.departureTime} onChange={(v) => offr.set('departureTime', v)} />
           </div>
+          <Field label="5. Auth for Movement" value={offr.fields.auth} onChange={(v) => offr.set('auth', v)} />
+          <Field label="6. Railway Warrant" value={offr.fields.warrant} onChange={(v) => offr.set('warrant', v)} />
+          <Field label="7. Mode of Conveyance" value={offr.fields.conveyance} onChange={(v) => offr.set('conveyance', v)} />
+          <Field label="8. Reception" value={offr.fields.reception} onChange={(v) => offr.set('reception', v)} />
+          <Field label="9. Remarks" value={offr.fields.remarks} onChange={(v) => offr.set('remarks', v)} />
+        </>
+      );
+      return (
+        <>
+          <Field label="Unit" value={offr.fields.unit} onChange={(v) => offr.set('unit', v)} />
+          <Field label="Base" value={offr.fields.base} onChange={(v) => offr.set('base', v)} />
+          <Field label="Act" value={offr.fields.act} onChange={(v) => offr.set('act', v)} />
+          <Field label="Signer Name" value={offr.fields.signerName} onChange={(v) => offr.set('signerName', v)} />
+          <Field label="Signer Rank" value={offr.fields.signerRank} onChange={(v) => offr.set('signerRank', v)} />
+          <Field label="Signer Appointment" value={offr.fields.signerAppt} onChange={(v) => offr.set('signerAppt', v)} />
+        </>
+      );
+    }
+    if (view === 'airmen') {
+      if (activeTab === 'personnel') return (
+        <>
+          {personSelect((p) => setRows((r) => [...r, { bdNo: p.bd_no, rank: p.rank, name: p.name, trade: p.trade, remarks: '' }]))}
+          {rows.map((r, i) => (
+            <div key={i} className="flex items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
+              <span className="flex-1 truncate">{r.bdNo} · {r.rank} {r.name}</span>
+              <input
+                className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs"
+                placeholder="মন্তব্য"
+                value={r.remarks}
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, remarks: e.target.value } : x)))}
+              />
+              <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400"
+                onClick={() => setRows((all) => all.filter((_, j) => j !== i))}>
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+          <label className="block">
+            <span className={labelCls}>কারা যাবে</span>
+            <select className={inputCls} value={airmen.fields.category} onChange={(e) => airmen.set('category', e.target.value)}>
+              <option>বিমানসেনাকে</option><option>সেনাদেরকে</option><option>এমওডিসি (এয়ার)</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className={labelCls}>কাজের ধরন</span>
+            <select className={inputCls} value={airmen.fields.purpose} onChange={(e) => airmen.set('purpose', e.target.value)}>
+              <option>অস্থায়ী কর্তব্য</option><option>ডিটাচমেন্ট</option><option>পোস্টিং</option>
+            </select>
+          </label>
+        </>
+      );
+      if (activeTab === 'authority') return (
+        <>
+          <Field label="অধিকার পত্র" value={airmen.fields.authority} onChange={(v) => airmen.set('authority', v)} />
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="অধিকার পত্রের তারিখ" type="date" value={airmen.fields.authDate} onChange={(v) => airmen.set('authDate', v)} />
+            <Field label="তারিখ" type="date" value={airmen.fields.formDate} onChange={(v) => airmen.set('formDate', v)} />
+          </div>
+          <Field label="স্বাক্ষরকারী নাম" value={airmen.fields.signerName} onChange={(v) => airmen.set('signerName', v)} />
+          <Field label="স্বাক্ষরকারী পদবী" value={airmen.fields.signerRank} onChange={(v) => airmen.set('signerRank', v)} />
+          <Field label="স্বাক্ষরকারী Appointment" value={airmen.fields.signerAppt} onChange={(v) => airmen.set('signerAppt', v)} />
+          <Field label="ঘাঁটি/ইউনিট" value={airmen.fields.signerUnit} onChange={(v) => airmen.set('signerUnit', v)} />
+        </>
+      );
+      return (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="রওয়ানা হইবার তারিখ" type="date" value={airmen.fields.departure} onChange={(v) => airmen.set('departure', v)} />
+            <Field label="পৌছিবার তারিখ" type="date" value={airmen.fields.arrival} onChange={(v) => airmen.set('arrival', v)} />
+          </div>
+          <Field label="গন্তব্যস্থান (ঘাঁটি/ইউনিট)" value={airmen.fields.destination} onChange={(v) => airmen.set('destination', v)} />
+          <Field label="ভ্রমণ পদ্ধতি/মাধ্যম" value={airmen.fields.mode} onChange={(v) => airmen.set('mode', v)} />
+        </>
+      );
+    }
+    if (activeTab === 'applicant') return (
+      <>
+        {personSelect((p) =>
+          prottoyon.setFields((f) => ({
+            ...f, bdNo: p.bd_no, rank: p.rank, name: p.name_bn || p.name,
+            trade: p.trade, wingUnit: p.unit, signerName: p.name_bn || p.name, signerRank: p.rank,
+          })),
         )}
-      </div>
+        <Field label="বিডি নং" value={prottoyon.fields.bdNo} onChange={(v) => prottoyon.set('bdNo', v)} />
+        <Field label="পদবী" value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
+        <Field label="নাম" value={prottoyon.fields.name} onChange={(v) => prottoyon.set('name', v)} />
+        <Field label="ট্রেড" value={prottoyon.fields.trade} onChange={(v) => prottoyon.set('trade', v)} />
+        <Field label="উইং/ইউনিট/ঘাঁটি/ফ্লাইট" value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
+        <Field label="ঘাঁটি" value={prottoyon.fields.base} onChange={(v) => prottoyon.set('base', v)} />
+      </>
     );
-  }
+    return (
+      <>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="হইতে" type="date" value={prottoyon.fields.from} onChange={(v) => prottoyon.set('from', v)} />
+          <Field label="পর্যন্ত" type="date" value={prottoyon.fields.to} onChange={(v) => prottoyon.set('to', v)} />
+        </div>
+        <p className="text-sm text-emerald-300">মোট: {bn(dayCount(prottoyon.fields.from, prottoyon.fields.to))} দিন</p>
+        <Field label="শুকনা রেশন আইডি নং" value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
+      </>
+    );
+  };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(320px,420px)_1fr]">
-      <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-        <h2 className="text-base font-bold text-white flex items-center gap-2">
-          {view === 'prottoyon' ? <FileBadge className="w-5 h-5 text-emerald-400" /> : <Plane className="w-5 h-5 text-emerald-400" />}
-          {title}
-        </h2>
-        <p className="text-[11px] text-slate-400 flex items-center gap-1">
-          <Save className="w-3 h-3" /> Draft auto-save হয় ({settings.defaultUnit})
-        </p>
-
-        {view === 'offr' ? (
-          <>
-            {personSelect((p) =>
-              offr.set('personLine', `${p.rank} ${p.name} (BD/${p.bd_no}), ${p.trade}`),
-            )}
-            <Field label="1. Rank, Name, Svc No & Br" value={offr.fields.personLine} onChange={(v) => offr.set('personLine', v)} />
-            <label className="block">
-              <span className={labelCls}>2. Will back from</span>
-              <select className={inputCls} value={offr.fields.moveType} onChange={(e) => offr.set('moveType', e.target.value)}>
-                <option value="Posting">Posting</option>
-                <option value="att">att</option>
-                <option value="tdy">tdy</option>
-              </select>
-            </label>
-            <Field label="Back to" value={offr.fields.backTo} onChange={(v) => offr.set('backTo', v)} />
-            <Field label="3. Will Report to" value={offr.fields.reportTo} onChange={(v) => offr.set('reportTo', v)} />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="4. Departure Date" type="date" value={offr.fields.departure} onChange={(v) => offr.set('departure', v)} />
-              <Field label="Time" value={offr.fields.departureTime} onChange={(v) => offr.set('departureTime', v)} />
+    <div className="no-print space-y-1.5 sm:space-y-2">
+      {clearConfirm ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#0b1424] border border-rose-800/60 w-full max-w-sm rounded-xl shadow-2xl p-5 text-slate-200">
+            <h3 className="font-bold text-sm text-rose-300 mb-1.5">Are you sure?</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">Clear all form inputs for blank template printing. This cannot be undone.</p>
+            <div className="flex items-center justify-end gap-2 pt-4">
+              <button type="button" onClick={() => setClearConfirm(false)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800/60 border border-slate-700 rounded-md hover:bg-slate-800">Cancel</button>
+              <button type="button" onClick={handleClear}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-500">Yes, Clear</button>
             </div>
-            <Field label="5. Auth for Movement" value={offr.fields.auth} onChange={(v) => offr.set('auth', v)} />
-            <Field label="6. Railway Warrant" value={offr.fields.warrant} onChange={(v) => offr.set('warrant', v)} />
-            <Field label="7. Mode of Conveyance" value={offr.fields.conveyance} onChange={(v) => offr.set('conveyance', v)} />
-            <Field label="8. Reception" value={offr.fields.reception} onChange={(v) => offr.set('reception', v)} />
-            <Field label="9. Remarks" value={offr.fields.remarks} onChange={(v) => offr.set('remarks', v)} />
-            <Field label="Unit" value={offr.fields.unit} onChange={(v) => offr.set('unit', v)} />
-            <Field label="Base" value={offr.fields.base} onChange={(v) => offr.set('base', v)} />
-            <Field label="Act" value={offr.fields.act} onChange={(v) => offr.set('act', v)} />
-            <Field label="Signer Name" value={offr.fields.signerName} onChange={(v) => offr.set('signerName', v)} />
-            <Field label="Signer Rank" value={offr.fields.signerRank} onChange={(v) => offr.set('signerRank', v)} />
-            <Field label="Signer Appointment" value={offr.fields.signerAppt} onChange={(v) => offr.set('signerAppt', v)} />
-          </>
-        ) : null}
+          </div>
+        </div>
+      ) : null}
 
-        {view === 'airmen' ? (
-          <>
-            {personSelect((p) =>
-              setRows((r) => [...r, { bdNo: p.bd_no, rank: p.rank, name: p.name, trade: p.trade, remarks: '' }]),
-            )}
-            {rows.map((r, i) => (
-              <div key={i} className="flex items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
-                <span className="flex-1 truncate">{r.bdNo} · {r.rank} {r.name}</span>
-                <input
-                  className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs"
-                  placeholder="মন্তব্য"
-                  value={r.remarks}
-                  onChange={(e) =>
-                    setRows((all) => all.map((x, j) => (j === i ? { ...x, remarks: e.target.value } : x)))
-                  }
-                />
-                <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400"
-                  onClick={() => setRows((all) => all.filter((_, j) => j !== i))}>
-                  <Trash2 className="w-4 h-4" />
+      {/* Section tab chips + collapsible form drawer (Generate page format) */}
+      <div className="bg-[#0C1526] border border-slate-800 rounded-xl p-1.5 space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <div className={`flex lg:grid ${TABS[view].length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} items-center gap-1 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
+            {TABS[view].map((tab) => {
+              const isActive = formExpanded && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-expanded={isActive}
+                  onClick={() => {
+                    if (formExpanded && activeTab === tab.id) setFormExpanded(false);
+                    else { setActiveTab(tab.id); setFormExpanded(true); }
+                  }}
+                  className={`px-3 py-2.5 rounded-lg border text-left transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 lg:min-w-0 ${
+                    isActive
+                      ? 'bg-emerald-500/15 border-emerald-500/60 text-white'
+                      : 'bg-[#111C31] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                  }`}
+                >
+                  <span className={isActive ? 'text-emerald-400' : 'text-emerald-400/80'}>{tab.icon}</span>
+                  <span className="text-xs sm:text-sm font-semibold truncate">{tab.title}</span>
                 </button>
-              </div>
-            ))}
-            <label className="block">
-              <span className={labelCls}>কারা যাবে</span>
-              <select className={inputCls} value={airmen.fields.category} onChange={(e) => airmen.set('category', e.target.value)}>
-                <option>বিমানসেনাকে</option><option>সেনাদেরকে</option><option>এমওডিসি (এয়ার)</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className={labelCls}>কাজের ধরন</span>
-              <select className={inputCls} value={airmen.fields.purpose} onChange={(e) => airmen.set('purpose', e.target.value)}>
-                <option>অস্থায়ী কর্তব্য</option><option>ডিটাচমেন্ট</option><option>পোস্টিং</option>
-              </select>
-            </label>
-            <Field label="অধিকার পত্র" value={airmen.fields.authority} onChange={(v) => airmen.set('authority', v)} />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="অধিকার পত্রের তারিখ" type="date" value={airmen.fields.authDate} onChange={(v) => airmen.set('authDate', v)} />
-              <Field label="তারিখ" type="date" value={airmen.fields.formDate} onChange={(v) => airmen.set('formDate', v)} />
-            </div>
-            <Field label="স্বাক্ষরকারী নাম" value={airmen.fields.signerName} onChange={(v) => airmen.set('signerName', v)} />
-            <Field label="স্বাক্ষরকারী পদবী" value={airmen.fields.signerRank} onChange={(v) => airmen.set('signerRank', v)} />
-            <Field label="স্বাক্ষরকারী Appointment" value={airmen.fields.signerAppt} onChange={(v) => airmen.set('signerAppt', v)} />
-            <Field label="ঘাঁটি/ইউনিট" value={airmen.fields.signerUnit} onChange={(v) => airmen.set('signerUnit', v)} />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="রওয়ানা হইবার তারিখ" type="date" value={airmen.fields.departure} onChange={(v) => airmen.set('departure', v)} />
-              <Field label="পৌছিবার তারিখ" type="date" value={airmen.fields.arrival} onChange={(v) => airmen.set('arrival', v)} />
-            </div>
-            <Field label="গন্তব্যস্থান (ঘাঁটি/ইউনিট)" value={airmen.fields.destination} onChange={(v) => airmen.set('destination', v)} />
-            <Field label="ভ্রমণ পদ্ধতি/মাধ্যম" value={airmen.fields.mode} onChange={(v) => airmen.set('mode', v)} />
-          </>
-        ) : null}
-
-        {view === 'prottoyon' ? (
-          <>
-            {personSelect((p) =>
-              prottoyon.setFields((f) => ({
-                ...f, bdNo: p.bd_no, rank: p.rank, name: p.name_bn || p.name,
-                trade: p.trade, wingUnit: p.unit, signerName: p.name_bn || p.name, signerRank: p.rank,
-              })),
-            )}
-            <Field label="বিডি নং" value={prottoyon.fields.bdNo} onChange={(v) => prottoyon.set('bdNo', v)} />
-            <Field label="পদবী" value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
-            <Field label="নাম" value={prottoyon.fields.name} onChange={(v) => prottoyon.set('name', v)} />
-            <Field label="ট্রেড" value={prottoyon.fields.trade} onChange={(v) => prottoyon.set('trade', v)} />
-            <Field label="উইং/ইউনিট/ঘাঁটি/ফ্লাইট" value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
-            <Field label="ঘাঁটি" value={prottoyon.fields.base} onChange={(v) => prottoyon.set('base', v)} />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="হইতে" type="date" value={prottoyon.fields.from} onChange={(v) => prottoyon.set('from', v)} />
-              <Field label="পর্যন্ত" type="date" value={prottoyon.fields.to} onChange={(v) => prottoyon.set('to', v)} />
-            </div>
-            <p className="text-sm text-emerald-300">
-              মোট: {bn(dayCount(prottoyon.fields.from, prottoyon.fields.to))} দিন
-            </p>
-            <Field label="শুকনা রেশন আইডি নং" value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
-          </>
-        ) : null}
-
-        <div className="flex gap-2 pt-2">
+              );
+            })}
+          </div>
           <button
             type="button"
-            disabled={exporting}
-            onClick={() => void handlePdf()}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 text-slate-950 text-sm font-semibold hover:bg-emerald-400 disabled:opacity-60"
+            onClick={() => setClearConfirm(true)}
+            className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white hover:bg-slate-800 shrink-0 whitespace-nowrap"
           >
-            <Download className="w-4 h-4" /> {exporting ? 'PDF হচ্ছে…' : 'PDF / Downloads'}
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-700 text-sm font-semibold text-slate-100 hover:bg-slate-800"
-          >
-            <Printer className="w-4 h-4" /> Print
+            <RotateCcw className="w-3.5 h-3.5" /><span>Clear All Fields</span>
           </button>
         </div>
-        <p className="text-[11px] text-slate-500 flex items-center gap-1">
-          <UserPlus className="w-3 h-3" /> PDF export হলেই TDY Register-এ entry যোগ হবে।
-        </p>
+
+        {formExpanded ? (
+          <div className="bg-[#09101E]/75 border border-slate-800/90 rounded-lg p-2.5 sm:p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-emerald-400 truncate">
+                {TABS[view].find((t) => t.id === activeTab)?.title}
+              </span>
+              <span className="text-[11px] text-slate-500 flex items-center gap-1 shrink-0">
+                <Save className="w-3 h-3" /> Draft auto-save ({settings.defaultUnit})
+              </span>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">{tabContent()}</div>
+          </div>
+        ) : null}
       </div>
 
-      <div className="overflow-auto rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-        <div
-          ref={previewRef}
-          className="mx-auto bg-white text-black shadow-xl"
-          style={{ width: '210mm', minHeight: '297mm', padding: '15mm', transformOrigin: 'top center' }}
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
+      {/* A4 Preview */}
+      <div className="bg-[#080E1B] border border-slate-800 rounded-xl overflow-hidden flex flex-col">
+        <div className="bg-[#0C1526] px-2.5 sm:px-3.5 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0 text-[11px] sm:text-xs">
+            <span className="font-semibold text-white whitespace-nowrap">A4 Preview</span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            {blankCount > 0 ? (
+              <span className="text-slate-400 truncate tabular-nums">
+                <span className="sm:hidden">{blankCount} blank</span>
+                <span className="hidden sm:inline">{blankCount} blank field(s) shown as dotted lines</span>
+              </span>
+            ) : (
+              <span className="text-emerald-400 font-medium whitespace-nowrap">
+                <span className="sm:hidden">Ready</span>
+                <span className="hidden sm:inline">All fields filled</span>
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setClearConfirm(true)}
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-md hover:text-white hover:border-slate-600 transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /><span>Clear</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSetupOpen((v) => !v)}
+              aria-expanded={setupOpen}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                setupOpen
+                  ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
+                  : 'bg-[#111C31] border-slate-700 text-slate-300 hover:text-white hover:border-slate-600'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span className="sm:hidden">Setup</span>
+              <span className="hidden sm:inline">Page Setup</span>
+            </button>
+          </div>
+        </div>
+
+        {setupOpen ? (
+          <div className="border-b border-slate-800 bg-[#0F1A2E] px-3 sm:px-4 py-2.5 flex items-end gap-3 text-xs">
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Margin (mm)</label>
+              <select
+                value={marginMm}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setMarginMm(v);
+                  localStorage.setItem('officemate-tdy-margin-mm', String(v));
+                }}
+                className="px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              >
+                <option value={10}>10</option><option value={15}>15</option><option value={20}>20</option>
+              </select>
+            </div>
+            <p className="text-[11px] text-slate-500 pb-1.5">A4 · PDF export উপরের Export button থেকে</p>
+          </div>
+        ) : null}
+
+        <div ref={previewWrapRef} className="w-full overflow-auto p-1 sm:p-2.5">
+          <div className="w-full flex flex-col items-center">
+            <div style={{ width: `${794 * previewScale}px`, height: `${1123 * previewScale}px`, overflow: 'hidden' }}>
+              <div
+                className="bg-white text-black shadow-xl"
+                style={{
+                  width: '210mm', minHeight: '297mm', padding: `${marginMm}mm`,
+                  transform: `scale(${previewScale})`, transformOrigin: 'top left',
+                }}
+                dangerouslySetInnerHTML={{ __html: html }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

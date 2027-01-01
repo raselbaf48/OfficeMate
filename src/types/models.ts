@@ -237,7 +237,6 @@ export type NavRoute =
   | 'history'
   | 'downloads'
   | 'settings'
-  | 'tdy-register'
   | 'tdy-offr'
   | 'tdy-airmen'
   | 'tdy-prottoyon';
