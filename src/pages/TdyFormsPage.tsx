@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, CalendarDays, FileBadge, Plane, RotateCcw, Save, SlidersHorizontal, Trash2, UserRound, Users } from 'lucide-react';
 import type { AppSettings, Person, Template } from '../types/models';
 import { exportHtmlItemsToPdf } from '../utils/exporters';
+import { findPersonByBdNo, toBanglaRank, toBanglaTrade, toEnglishRank, toEnglishTrade } from '../utils/airmenDatabase';
+import { BANGLA_MONTHS_SHORT } from '../utils/placeholderEngine';
+import { transliterateToBangla } from '../utils/bengaliPhonetic';
 
 export type TdyView = 'offr' | 'airmen' | 'prottoyon';
 
@@ -30,8 +33,9 @@ function fmtDateBn(iso: string): string {
   if (!iso) return '';
   const d = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return bn(iso);
-  const months = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
-  return `${bn(d.getDate())} ${months[d.getMonth()]} ${bn(d.getFullYear())}`;
+  const dd = bn(String(d.getDate()).padStart(2, '0'));
+  const yy = bn(String(d.getFullYear()).slice(-2));
+  return `${dd} ${BANGLA_MONTHS_SHORT[d.getMonth()]} ${yy}`;
 }
 function dayCount(from: string, to: string): number {
   if (!from || !to) return 0;
@@ -45,7 +49,7 @@ function dayCount(from: string, to: string): number {
 type Fields = Record<string, string>;
 
 const OFFR_DEFAULTS: Fields = {
-  personLine: '', moveType: 'tdy', backTo: '', reportTo: '', departure: '', departureTime: '',
+  bdNo: '', personLine: '', moveType: 'tdy', backTo: '', reportTo: '', departure: '', departureTime: '',
   auth: 'Awaiting', warrant: 'N/A', conveyance: 'As per PR(P)', reception: '', remarks: 'RTU from Tdy',
   unit: '', base: '', act: '', signerName: '', signerRank: '', signerAppt: '',
 };
@@ -93,7 +97,7 @@ function offrHtml(f: Fields): string {
     `<td style="vertical-align:top;padding:2.2mm 0">${esc(value)}</td></tr>`;
   const moveLabel = `Will back from ${strikeOptions(['Posting', 'att', 'tdy'], f.moveType)} to`;
   const sig = (label: string, v: string) =>
-    `<div style="margin-top:3mm">${label}${dots(v, 45)}</div>`;
+    `<div style="display:flex;align-items:flex-end;margin-top:3mm"><span style="width:28mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center">${esc(v) || '&nbsp;'}</span></div>`;
   return `
   <div style="font-family:Arial,sans-serif;font-size:12pt;color:#000">
     <div style="text-align:center">CONFIDENTIAL</div>
@@ -110,7 +114,7 @@ function offrHtml(f: Fields): string {
       ${row(8, 'Reception', f.reception)}
       ${row(9, 'Remarks', f.remarks)}
     </table>
-    <div style="margin-left:55%;margin-top:14mm">
+    <div style="margin-left:52%;margin-top:14mm">
       ${sig('Signature', '')}${sig('Name', f.signerName)}${sig('Rank', f.signerRank)}${sig('Appointment', f.signerAppt)}
     </div>
     <div style="margin-top:10mm;line-height:2">
@@ -154,8 +158,10 @@ function airmenHtml(f: Fields, rows: AirmenRow[]): string {
     <p style="${para};margin:2mm 0">অধিকার পত্র${dots(f.authority, 30)}তারিখ${dots(fmtDate(f.authDate), 30)}এই ভ্রমণ কম খরচে ত্বরান্বিত করার নিমিত্তে প্রয়োজনীয় তথ্যাবলি ও অন্যান্য সুযোগ-সুবিধা প্রদানের জন্য অনুরোধ করা যাইতেছে।</p>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8mm">
       <div>তারিখ${dots(fmtDate(f.formDate), 28)}</div>
-      <div style="text-align:left;line-height:1.7">
-        স্বাক্ষর${dots('', 38)}<br/>${esc(f.signerName)}<br/>${esc(f.signerRank)}<br/>${esc(f.signerAppt)}<br/>${dots(f.signerUnit, 38)}ঘাঁটি/ইউনিট
+      <div style="text-align:left;line-height:1.7;width:72mm">
+        <div style="display:flex;align-items:flex-end">স্বাক্ষর<span style="flex:1;border-bottom:1px dotted #000">&nbsp;</span></div>
+        ${esc(f.signerName)}<br/>${esc(f.signerRank)}<br/>${esc(f.signerAppt)}<br/>
+        <div style="display:flex;align-items:flex-end"><span style="flex:1;border-bottom:1px dotted #000;text-align:center">${esc(f.signerUnit) || '&nbsp;'}</span>ঘাঁটি/ইউনিট</div>
       </div>
     </div>
     <div style="position:relative;margin-top:6mm">
@@ -189,22 +195,27 @@ function airmenHtml(f: Fields, rows: AirmenRow[]): string {
 function prottoyonHtml(f: Fields): string {
   const days = dayCount(f.from, f.to);
   const para = 'text-align:justify;line-height:2.05';
+  const sigLine = (label: string, v: string) =>
+    `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center">${esc(v) || '&nbsp;'}</span></div>`;
   const sigBlock = (name: string, rank: string) => `
-    <div style="margin-left:58%;line-height:2;margin-top:6mm">
-      স্বাক্ষরঃ${dots('', 42)}<br/>নামঃ${dots(name, 42)}<br/>পদবীঃ${dots(rank, 42)}
+    <div style="margin-left:55%;line-height:2;margin-top:6mm">
+      ${sigLine('স্বাক্ষরঃ', '')}${sigLine('নামঃ', name)}${sigLine('পদবীঃ', rank)}
     </div>`;
+  const rationClause = f.rationId.trim()
+    ? ` আমি অস্থায়ী কর্তব্যে নিয়োজিত সময়কালের জন্য স্বল্পমূল্যে শুকনা রেশন উত্তোলন করেছি যাহার আইভি নং${dots(f.rationId, 40)}।`
+    : '';
   return `
   <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:12.5pt;color:#000">
     <div style="text-align:center;font-size:16pt;font-weight:bold">প্রত্যয়ন পত্র</div>
     <div style="text-align:center;margin-bottom:8mm">(অস্থায়ী কর্তব্যের জন্য)</div>
-    <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/${dots(bn(f.bdNo), 26)}পদবীঃ${dots(f.rank, 26)}নামঃ${dots(f.name, 38)}ট্রেডঃ${dots(f.trade, 32)}উইং/ইউনিট/ঘাঁটি/ফ্লাইট${dots(f.wingUnit, 32)}${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত${dots(fmtDateBn(f.from), 34)}হইতে${dots(fmtDateBn(f.to), 34)}পর্যন্ত${dots(days ? `${bn(days)} দিন` : '', 22)}অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি। আমি অস্থায়ী কর্তব্যে নিয়োজিত সময়কালের জন্য স্বল্পমূল্যে শুকনা রেশন উত্তোলন করেছি যাহার আইডি নং${dots(f.rationId, 40)}। উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
+    <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/${dots(bn(f.bdNo), 26)}পদবীঃ${dots(f.rank, 26)}নামঃ${dots(f.name, 38)}ট্রেডঃ${dots(f.trade, 32)}উইং/ইউনিট/ঘাঁটি/ফ্লাইট${dots(f.wingUnit, 32)}${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত${dots(fmtDateBn(f.from), 34)}হইতে${dots(fmtDateBn(f.to), 34)}পর্যন্ত${dots(days ? `${bn(days)} দিন` : '', 22)}অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
     ${sigBlock(f.signerName || f.name, f.signerRank || f.rank)}
-    <p style="${para};margin-top:10mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্য/ঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
+    <p style="${para};margin-top:10mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
     ${sigBlock('', '')}
-    <p style="${para};margin-top:10mm">৩।&nbsp;&nbsp;অধিনায়ক/ভারপ্রাপ্ত কর্মকর্তা স্কোয়াড্রন/ফ্লাইট এর মন্তব্য ঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উপস্থাপিত তথ্যাদি সঠিক বলে প্রতীয়মান।</p>
+    <p style="${para};margin-top:10mm">৩।&nbsp;&nbsp;অধিনায়ক/ভারপ্রাপ্ত কর্মকর্তা স্কোয়াড্রন/ফ্লাইট এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উপস্থাপিত তথ্যাদি সঠিক বলে প্রতীয়মান।</p>
     ${sigBlock('', '')}
     <div style="border-top:1px dotted #000;margin-top:12mm;padding-top:4mm">
-      হিসাব রক্ষণ বহর কর্তৃক পূরণীয় ঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উল্লেখিত সময়কালের MLR কর্তন করা হয়েছে।
+      হিসাব রক্ষণ বহর কর্তৃক পূরণীয়ঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উল্লেখিত সময়কালের MLR কর্তন করা হয়েছে।
     </div>
     ${sigBlock('', '')}
   </div>`;
@@ -285,10 +296,6 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     return () => ro.disconnect();
   }, []);
 
-  const sortedPersonnel = useMemo(
-    () => [...personnel].sort((a, b) => a.bd_no.localeCompare(b.bd_no)),
-    [personnel],
-  );
 
   const html =
     view === 'offr' ? offrHtml(offr.fields)
@@ -306,7 +313,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       return count(offr.fields, ['personLine','backTo','reportTo','departure','auth','warrant','conveyance','reception','remarks','unit','base','act','signerName','signerRank','signerAppt']);
     if (view === 'airmen')
       return count(airmen.fields, ['authority','authDate','formDate','signerName','signerRank','signerAppt','signerUnit','departure','arrival','destination','mode']) + (rows.length === 0 ? 1 : 0);
-    return count(prottoyon.fields, ['bdNo','rank','name','trade','wingUnit','base','from','to','rationId']);
+    return count(prottoyon.fields, ['bdNo','rank','name','trade','wingUnit','base','from','to']);
   }, [view, offr.fields, airmen.fields, prottoyon.fields, rows]);
 
   const handlePdf = async () => {
@@ -360,33 +367,18 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     setClearConfirm(false);
   };
 
-  const personSelect = (onPick: (p: Person) => void) => (
-    <label className="block">
-      <span className={labelCls}>Member Database থেকে select</span>
-      <select
-        className={inputCls}
-        defaultValue=""
-        onChange={(e) => {
-          const p = sortedPersonnel.find((x) => x.id === e.target.value);
-          if (p) onPick(p);
-          e.target.value = '';
-        }}
-      >
-        <option value="">— Person select করো —</option>
-        {sortedPersonnel.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.bd_no} · {p.rank} {p.name} · {p.trade}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  const matchPerson = (bd: string) => findPersonByBdNo(personnel, bd);
+  const bnName = (p: Person) => (p.name_bn ?? '').trim() || transliterateToBangla(p.name);
+  const bnUnit = (p: Person) => (/[\u0980-\u09FF]/.test(p.unit) ? p.unit : transliterateToBangla(p.unit));
 
   const tabContent = () => {
     if (view === 'offr') {
       if (activeTab === 'applicant') return (
         <>
-          {personSelect((p) => offr.set('personLine', `${p.rank} ${p.name} (BD/${p.bd_no}), ${p.trade}`))}
+          <Field label="BD No" value={offr.fields.bdNo} onChange={(v) => {
+            const p = matchPerson(v);
+            offr.setFields((f) => ({ ...f, bdNo: v, ...(p ? { personLine: `${toEnglishRank(p.rank, settings.ranks, settings.ranksBn)} ${p.name} (BD/${p.bd_no}), ${toEnglishTrade(p.trade, settings.trades, settings.tradesBn)}` } : {}) }));
+          }} />
           <Field label="1. Rank, Name, Svc No & Br" value={offr.fields.personLine} onChange={(v) => offr.set('personLine', v)} />
           <label className="block">
             <span className={labelCls}>2. Will back from</span>
@@ -425,10 +417,19 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     if (view === 'airmen') {
       if (activeTab === 'personnel') return (
         <>
-          {personSelect((p) => setRows((r) => [...r, { bdNo: p.bd_no, rank: p.rank, name: p.name, trade: p.trade, remarks: '' }]))}
+          <button type="button" className="px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-300 text-sm font-semibold"
+            onClick={() => setRows((r) => [...r, { bdNo: '', rank: '', name: '', trade: '', remarks: '' }])}>
+            + Airman/MODC যোগ করো
+          </button>
           {rows.map((r, i) => (
             <div key={i} className="flex items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
-              <span className="flex-1 truncate">{r.bdNo} · {r.rank} {r.name}</span>
+              <input className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="BD No"
+                value={r.bdNo}
+                onChange={(e) => {
+                  const v = e.target.value; const p = matchPerson(v);
+                  setRows((all) => all.map((x, j) => j === i ? { ...x, bdNo: v, ...(p ? { rank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn), name: p.name, trade: toEnglishTrade(p.trade, settings.trades, settings.tradesBn) } : {}) } : x));
+                }} />
+              <span className="flex-1 truncate">{r.rank} {r.name}{r.trade ? ` · ${r.trade}` : ''}</span>
               <input
                 className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs"
                 placeholder="মন্তব্য"
@@ -481,13 +482,17 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     }
     if (activeTab === 'applicant') return (
       <>
-        {personSelect((p) =>
-          prottoyon.setFields((f) => ({
-            ...f, bdNo: p.bd_no, rank: p.rank, name: p.name_bn || p.name,
-            trade: p.trade, wingUnit: p.unit, signerName: p.name_bn || p.name, signerRank: p.rank,
-          })),
-        )}
-        <Field label="বিডি নং" value={prottoyon.fields.bdNo} onChange={(v) => prottoyon.set('bdNo', v)} />
+        <Field label="বিডি নং" value={prottoyon.fields.bdNo} onChange={(v) => {
+          const p = matchPerson(v);
+          prottoyon.setFields((f) => ({ ...f, bdNo: v, ...(p ? {
+            rank: toBanglaRank(p.rank, settings.ranks, settings.ranksBn),
+            name: bnName(p),
+            trade: toBanglaTrade(p.trade, settings.trades, settings.tradesBn),
+            wingUnit: bnUnit(p),
+            signerName: bnName(p),
+            signerRank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn),
+          } : {}) }));
+        }} />
         <Field label="পদবী" value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
         <Field label="নাম" value={prottoyon.fields.name} onChange={(v) => prottoyon.set('name', v)} />
         <Field label="ট্রেড" value={prottoyon.fields.trade} onChange={(v) => prottoyon.set('trade', v)} />
@@ -502,7 +507,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
           <Field label="পর্যন্ত" type="date" value={prottoyon.fields.to} onChange={(v) => prottoyon.set('to', v)} />
         </div>
         <p className="text-sm text-emerald-300">মোট: {bn(dayCount(prottoyon.fields.from, prottoyon.fields.to))} দিন</p>
-        <Field label="শুকনা রেশন আইডি নং" value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
+        <Field label="শুকনা রেশন আইভি নং" value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
       </>
     );
   };
