@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, CalendarDays, ChevronUp, Eye, EyeOff, FileBadge, Plane, RotateCcw, SlidersHorizontal, Trash2, UserRound, Users } from 'lucide-react';
 import { DatePickerField } from '../components/DatePickerModal';
+import { SetupNumberInput } from '../components/SetupNumberInput';
 import type { AppSettings, Person, Template } from '../types/models';
 import { exportHtmlItemsToPdf } from '../utils/exporters';
 import { findPersonByBdNo, toBanglaRank, toBanglaTrade, toEnglishRank, toEnglishTrade } from '../utils/airmenDatabase';
@@ -92,7 +93,12 @@ function strikeOptions(options: string[], selected: string): string {
     .join('/');
 }
 
-interface FormSetup { fontSize: number; lineHeight: number }
+interface FormSetup {
+  fontSize: number;
+  lineHeight: number;
+  size?: 'A4' | 'Legal';
+  margins?: { top: number; bottom: number; left: number; right: number };
+}
 
 function offrHtml(f: Fields, setup: FormSetup): string {
   const row = (n: number, label: string, value: string) =>
@@ -174,9 +180,28 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[], setup: FormSetup): string {
     (rows.length === 0 && i === 0 ? remarksCell : '') +
     `</tr>`,
   ).join('');
+  // True Z: top horizontal at the middle of the first empty row, a 45°
+  // diagonal down to the middle of the last row, then the bottom
+  // horizontal. Geometry in mm against the real content width so the
+  // angle stays exactly 45° in preview, PDF and print.
+  const contentW =
+    (setup.size === 'Legal' ? 215.9 : 210) - (setup.margins?.left ?? 12) - (setup.margins?.right ?? 12);
+  const tableH = headerH + totalRows * rowH;
+  const zYTop = headerH + zStartRow * rowH + rowH / 2;
+  const zYBot = headerH + (totalRows - 1) * rowH + rowH / 2;
+  const zDrop = Math.max(0, zYBot - zYTop);
+  const zRun = zDrop; // 45°: horizontal run equals vertical drop
+  const zBar = Math.max(zRun, 36);
+  const zCx = contentW / 2;
+  const zTopRight = zCx + zRun / 2;
+  const zBotLeft = zCx - zRun / 2;
+  const zPoints =
+    zRows === 1
+      ? `${(zCx - zBar / 2).toFixed(2)},${zYTop.toFixed(2)} ${(zCx + zBar / 2).toFixed(2)},${zYTop.toFixed(2)}`
+      : `${(zTopRight - zBar).toFixed(2)},${zYTop.toFixed(2)} ${zTopRight.toFixed(2)},${zYTop.toFixed(2)} ${zBotLeft.toFixed(2)},${zYBot.toFixed(2)} ${(zBotLeft + zBar).toFixed(2)},${zYBot.toFixed(2)}`;
   const zLine =
     zRows > 0
-      ? `<svg style="position:absolute;left:33%;top:${headerH + zStartRow * rowH}mm;width:50%;height:${zRows * rowH}mm;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="4,0.8 52,0.8 52,99.2 96,99.2" fill="none" stroke="#000" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>`
+      ? `<svg style="position:absolute;left:0;top:0;width:100%;height:${tableH}mm;pointer-events:none" viewBox="0 0 ${contentW} ${tableH}" preserveAspectRatio="none"><polyline points="${zPoints}" fill="none" stroke="#000" stroke-width="0.55"/></svg>`
       : '';
   const para = `text-align:justify;line-height:${(setup.lineHeight * 1.15).toFixed(2)}`;
   const line = (v: string, w: string) =>
@@ -527,23 +552,32 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
         <>
           <button type="button" className="col-span-2 lg:col-span-4 px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-300 text-sm font-semibold"
             onClick={() => setRows((r) => [...r, { bdNo: '', rank: '', name: '', trade: '', remarks: '' }])}>
-            + Airman/MODC যোগ করো
+            + Add Airmen/MODC
           </button>
+          {rows.length > 0 ? (
+            <div className="col-span-2 lg:col-span-4 grid grid-cols-[19%_16%_1fr_20%_1.25rem] gap-1.5 px-2 text-[11px] font-semibold text-slate-400">
+              <span>BD NO</span>
+              <span>Rank</span>
+              <span>Name</span>
+              <span>Trade</span>
+              <span />
+            </div>
+          ) : null}
           {rows.map((r, i) => (
-            <div key={i} className="col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
-              <input className="w-24 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="BD No" aria-label="BD No"
+            <div key={i} className="col-span-2 lg:col-span-4 grid grid-cols-[19%_16%_1fr_20%_1.25rem] items-center gap-1.5 text-sm text-slate-200 rounded-lg border border-slate-800 px-2 py-2">
+              <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="BD No" aria-label="BD No"
                 value={r.bdNo}
                 onChange={(e) => {
                   const v = e.target.value; const p = matchPerson(v);
                   setRows((all) => all.map((x, j) => j === i ? { ...x, bdNo: v, ...(p ? { rank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn), name: p.name, trade: toEnglishTrade(p.trade, settings.trades, settings.tradesBn) } : {}) } : x));
                 }} />
-              <input className="w-20 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="Rank" aria-label="Rank"
+              <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="Rank" aria-label="Rank"
                 value={r.rank}
                 onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, rank: e.target.value } : x)))} />
-              <input className="flex-1 min-w-[150px] px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="Name" aria-label="Name"
+              <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="Name" aria-label="Name"
                 value={r.name}
                 onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-              <input className="w-24 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="Trade" aria-label="Trade"
+              <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="Trade" aria-label="Trade"
                 value={r.trade}
                 onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, trade: e.target.value } : x)))} />
               <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400 shrink-0"
@@ -800,9 +834,9 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             </div>
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">Font (pt)</label>
-              <input
-                type="number" min={9} max={18} value={pageSetup.fontSize}
-                onChange={(e) => setPageSetup((v) => ({ ...v, fontSize: Math.min(18, Math.max(9, Number(e.target.value) || 12)) }))}
+              <SetupNumberInput
+                min={9} max={18} value={pageSetup.fontSize}
+                onCommit={(fontSize) => setPageSetup((v) => ({ ...v, fontSize }))}
                 className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
               />
             </div>
@@ -824,13 +858,10 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             {(['top', 'bottom', 'left', 'right'] as const).map((side) => (
               <div key={side}>
                 <label className="block text-[11px] text-slate-400 capitalize mb-1">{side} (mm)</label>
-                <input
-                  type="number" step={0.5} min={5} max={45} value={pageSetup.margins[side]}
-                  onChange={(e) =>
-                    setPageSetup((v) => ({
-                      ...v,
-                      margins: { ...v.margins, [side]: Math.min(45, Math.max(5, Number(e.target.value) || 10)) },
-                    }))
+                <SetupNumberInput
+                  step={0.5} min={5} max={45} value={pageSetup.margins[side]}
+                  onCommit={(margin) =>
+                    setPageSetup((v) => ({ ...v, margins: { ...v.margins, [side]: margin } }))
                   }
                   className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />

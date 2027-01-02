@@ -18,6 +18,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
 import { ConfirmModal } from '../components/CommonModals';
 import { DatePickerField } from '../components/DatePickerModal';
+import { SetupNumberInput } from '../components/SetupNumberInput';
 import { PorCombinedEditor } from '../components/PorCombinedEditor';
 import {
   DEFAULT_BAF_RANKS_BN,
@@ -2934,16 +2935,11 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
 
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">Font (pt)</label>
-                    <input
-                      type="number"
+                    <SetupNumberInput
                       min={9}
                       max={18}
                       value={effectivePageSettings.fontSize}
-                      onChange={(e) =>
-                        updateActivePageOverride({
-                          fontSize: Math.min(18, Math.max(9, Number(e.target.value) || 12)),
-                        })
-                      }
+                      onCommit={(fontSize) => updateActivePageOverride({ fontSize })}
                       className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
@@ -2971,18 +2967,14 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
                       <label className="block text-[11px] text-slate-400 capitalize mb-1">
                         {side} (mm)
                       </label>
-                      <input
-                        type="number"
+                      <SetupNumberInput
                         step={0.5}
                         min={5}
                         max={45}
                         value={effectivePageSettings.margins[side]}
-                        onChange={(e) =>
+                        onCommit={(margin) =>
                           updateActivePageOverride({
-                            margins: {
-                              ...effectivePageSettings.margins,
-                              [side]: Math.min(45, Math.max(5, Number(e.target.value) || 10)),
-                            },
+                            margins: { ...effectivePageSettings.margins, [side]: margin },
                           })
                         }
                         className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"

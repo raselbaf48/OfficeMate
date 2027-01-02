@@ -25,6 +25,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { A4DocumentPreview } from '../components/A4DocumentPreview';
+import { SetupNumberInput } from '../components/SetupNumberInput';
 import {
   AppSettings,
   AutoFormulaType,
@@ -1119,18 +1120,14 @@ export const TemplateBuilderPage: React.FC<TemplateBuilderPageProps> = ({
                   <label className="block font-medium text-slate-300 mb-1">
                     Font Size (pt)
                   </label>
-                  <input
-                    type="number"
+                  <SetupNumberInput
                     min={9}
                     max={18}
                     value={template.pageSettings.fontSize}
-                    onChange={(e) =>
+                    onCommit={(fontSize) =>
                       setTemplate((p) => ({
                         ...p,
-                        pageSettings: {
-                          ...p.pageSettings,
-                          fontSize: Number(e.target.value) || 12,
-                        },
+                        pageSettings: { ...p.pageSettings, fontSize },
                       }))
                     }
                     className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg"
@@ -1171,21 +1168,17 @@ export const TemplateBuilderPage: React.FC<TemplateBuilderPageProps> = ({
                       <label className="block text-[11px] text-slate-400 capitalize mb-0.5">
                         {side}
                       </label>
-                      <input
-                        type="number"
+                      <SetupNumberInput
                         step={0.1}
                         min={5}
                         max={45}
                         value={template.pageSettings.margins[side]}
-                        onChange={(e) =>
+                        onCommit={(margin) =>
                           setTemplate((p) => ({
                             ...p,
                             pageSettings: {
                               ...p.pageSettings,
-                              margins: {
-                                ...p.pageSettings.margins,
-                                [side]: Number(e.target.value) || 25.4,
-                              },
+                              margins: { ...p.pageSettings.margins, [side]: margin },
                             },
                           }))
                         }
