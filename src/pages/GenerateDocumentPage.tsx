@@ -3005,7 +3005,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             ) : null}
           </AnimatePresence>
 
-          <div ref={previewContainerRef} className="w-full overflow-x-auto overflow-y-hidden p-1 sm:p-2.5 [touch-action:none] cursor-grab active:cursor-grabbing">
+          <div ref={previewContainerRef} className="w-full overflow-x-auto overflow-y-hidden p-1 sm:p-2.5 [touch-action:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden cursor-grab active:cursor-grabbing">
             <div className={`w-full flex flex-col ${previewZoom > 1 ? 'items-start' : 'items-center'}`}>
               <div
                 style={{

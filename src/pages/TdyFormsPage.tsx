@@ -92,7 +92,9 @@ function strikeOptions(options: string[], selected: string): string {
     .join('/');
 }
 
-function offrHtml(f: Fields): string {
+interface FormSetup { fontSize: number; lineHeight: number }
+
+function offrHtml(f: Fields, setup: FormSetup): string {
   const row = (n: number, label: string, value: string) =>
     `<tr><td style="width:8mm;vertical-align:top;padding:2.2mm 0">${n}.</td>` +
     `<td style="width:62mm;vertical-align:top;padding:2.2mm 0">${label}</td>` +
@@ -102,10 +104,10 @@ function offrHtml(f: Fields): string {
   const sig = (label: string, v: string) =>
     `<div style="display:flex;align-items:flex-end;margin-top:3mm"><span style="width:28mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
   return `
-  <div style="font-family:Arial,sans-serif;font-size:12pt;color:#000">
+  <div style="font-family:Arial,sans-serif;font-size:${setup.fontSize}pt;line-height:${setup.lineHeight};color:#000">
     <div style="text-align:center">CONFIDENTIAL</div>
-    <div style="text-align:right;margin-top:8mm">BAF Form-20201<br/>(Revised 1997)</div>
-    <div style="text-align:center;font-weight:bold;font-size:14pt;text-decoration:underline;margin:6mm 0 8mm">MOVEMENT FORM : BAF OFFICERS</div>
+    <div style="text-align:right;margin-top:6mm">BAF Form-20201<br/>(Revised 1997)</div>
+    <div style="text-align:center;font-weight:bold;font-size:1.17em;text-decoration:underline;margin:5mm 0 6mm">MOVEMENT FORM : BAF OFFICERS</div>
     <table style="width:100%;border-collapse:collapse">
       ${row(1, 'Rank, Name, Svc No &amp; Br', f.personLine)}
       ${row(2, moveLabel, f.backTo)}
@@ -117,23 +119,24 @@ function offrHtml(f: Fields): string {
       ${row(8, 'Reception', f.reception)}
       ${row(9, 'Remarks', f.remarks)}
     </table>
-    <div style="margin-left:52%;margin-top:14mm">
+    <div style="margin-left:52%;margin-top:10mm">
       ${sig('Signature', '')}${sig('Name', '')}${sig('Rank', '')}${sig('Appointment', '')}
     </div>
-    <div style="margin-top:10mm;line-height:2">
+    <div style="margin-top:8mm;line-height:1.8">
       Unit: ${b(f.unit)}<br/>Base: ${esc(f.base)}<br/>Act: ${b(f.act)}<br/>
       Air Secy's Br<br/>${esc(f.base)}<br/>File Copy
     </div>
-    <div style="text-align:center;margin-top:22mm">CONFIDENTIAL</div>
+    <div style="text-align:center;margin-top:16mm">CONFIDENTIAL</div>
   </div>`;
 }
 
 interface AirmenRow { bdNo: string; rank: string; name: string; trade: string; remarks: string }
 
-function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
+function airmenHtml(rawF: Fields, rows: AirmenRow[], setup: FormSetup): string {
+  const filledCount = rows.filter((r) => r.bdNo.trim() || r.rank.trim() || r.name.trim() || r.trade.trim()).length;
   const f: Fields = {
     ...rawF,
-    category: rows.length > 1 ? 'বিমানসেনাদেরকে' : 'বিমানসেনাকে',
+    category: filledCount > 1 ? 'বিমানসেনাদেরকে' : 'বিমানসেনাকে',
     purpose: ["অস্থায়ী ডিউটি'তে", 'ডিটাচমেন্ট', 'পোস্টিং'].includes(rawF.purpose) ? rawF.purpose : "অস্থায়ী ডিউটি'তে",
     authority: !rawF.authority || rawF.authority === 'AOC' ? 'OC 155 UASU BAF' : rawF.authority,
     copy1: rawF.copy1 || 'বিএএফ রেকর্ড অফিস',
@@ -142,13 +145,23 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
   };
   const totalRows = Math.max(14, rows.length);
   const emptyCount = totalRows - rows.length;
-  const cell = 'border-left:1px solid #000;border-bottom:1px solid #000;padding:1.4mm 2mm;vertical-align:middle;height:6.5mm';
+  // Z starts at the first completely empty row below the last row that
+  // holds any person data (a typed BD No counts as filled).
+  let lastFilled = -1;
+  rows.forEach((r, i) => {
+    if (r.bdNo.trim() || r.rank.trim() || r.name.trim() || r.trade.trim()) lastFilled = i;
+  });
+  const zStartRow = lastFilled + 1;
+  const zRows = totalRows - zStartRow;
+  const headerH = 6.5;
+  const rowH = 5.6;
+  const cell = `border-left:1px solid #000;border-bottom:1px solid #000;padding:0.4mm 2mm;vertical-align:middle;height:${rowH}mm;line-height:1.1`;
   const remarksCell =
-    `<td rowspan="${totalRows}" style="${cell};text-align:center;vertical-align:top;padding-top:2mm;font-weight:bold">${esc(f.remarks || '')}</td>`;
+    `<td rowspan="${totalRows}" style="${cell};height:auto;text-align:center;vertical-align:top;padding-top:1.5mm;font-weight:bold">${esc(f.remarks || '')}</td>`;
   const bodyRows = rows
     .map(
       (r, i) =>
-        `<tr style="font-weight:bold"><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
+        `<tr style="font-weight:bold;height:${rowH}mm"><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.rank)}</td>` +
         `<td style="${cell}">${esc(r.name)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.trade)}</td>` +
@@ -157,15 +170,15 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
     )
     .join('');
   const emptyRows = Array.from({ length: emptyCount }, (_, i) =>
-    `<tr>${`<td style="${cell};border-left:none"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td>`}` +
+    `<tr style="height:${rowH}mm">${`<td style="${cell};border-left:none"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td>`}` +
     (rows.length === 0 && i === 0 ? remarksCell : '') +
     `</tr>`,
   ).join('');
   const zLine =
-    emptyCount > 0
-      ? `<svg style="position:absolute;left:33%;top:${((rows.length + 1) / (totalRows + 1)) * 100}%;width:50%;height:${(emptyCount / (totalRows + 1)) * 100}%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="4,1.5 52,1.5 52,98.5 96,98.5" fill="none" stroke="#000" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>`
+    zRows > 0
+      ? `<svg style="position:absolute;left:33%;top:${headerH + zStartRow * rowH}mm;width:50%;height:${zRows * rowH}mm;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="4,0.8 52,0.8 52,99.2 96,99.2" fill="none" stroke="#000" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>`
       : '';
-  const para = 'text-align:justify;line-height:1.95';
+  const para = `text-align:justify;line-height:${(setup.lineHeight * 1.15).toFixed(2)}`;
   const line = (v: string, w: string) =>
     `<span style="display:inline-block;border-bottom:1px solid #000;min-width:${w};text-align:center;font-weight:bold;padding:0 3mm">${esc(v) || '&nbsp;'}</span>`;
   const monthYear = f.formDate
@@ -173,74 +186,74 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
     : '';
   const arrivalText = [fmtDate(f.arrival), f.arrivalTime ? `(${f.arrivalTime})` : ''].filter(Boolean).join(' ');
   return `
-  <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:12.5pt;color:#000">
-    <div style="text-align:right">বি এ এফ ফরম-১০১৪৪<br/>(সংশোধিত)</div>
-    <div style="text-align:center;font-size:18pt;font-weight:bold;margin:5mm 0 7mm">বাংলাদেশ বিমান বাহিনী ভ্রমণ নির্দেশনামা</div>
+  <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:${setup.fontSize}pt;line-height:${setup.lineHeight};color:#000">
+    <div style="text-align:right;line-height:1.15">বি এ এফ ফরম-১০১৪৪<br/>(সংশোধিত)</div>
+    <div style="text-align:center;font-size:1.5em;font-weight:bold;line-height:1.2;margin:2.5mm 0 3.5mm">বাংলাদেশ বিমান বাহিনী ভ্রমণ নির্দেশনামা</div>
     <div>যাহাকে প্রযোজ্য</div>
-    <p style="${para};text-indent:14mm;margin:3mm 0">বাংলাদেশ বিমান বাহিনী নিম্নলিখিত ${strikeOptions(['বিমানসেনাকে', 'বিমানসেনাদেরকে'], f.category)} ${strikeOptions(["অস্থায়ী ডিউটি'তে", 'ডিটাচমেন্ট', 'পোস্টিং'], f.purpose)}-এ প্রস্থান করিতে নির্দেশ দেওয়া হইল।</p>
-    <div style="display:flex;align-items:flex-end;gap:3mm;margin-top:5mm"><span style="flex:none">অধিকার পত্র</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.authority) || '&nbsp;'}</span><span style="flex:none">তারিখ</span><span style="border-bottom:1px solid #000;min-width:34mm;text-align:center;font-weight:bold">${esc(fmtDate(f.authDate)) || '&nbsp;'}</span></div>
-    <p style="${para};margin:4mm 0">এই ভ্রমণ কম খরচে ত্বরান্বিত করার নিমিত্তে প্রয়োজনীয় তথ্যাবলী ও অন্যান্য সুযোগ-সুবিধা প্রদানের জন্য অনুরোধ করা যাইতেছে।</p>
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6mm">
+    <p style="${para};text-indent:14mm;margin:2mm 0">বাংলাদেশ বিমান বাহিনী নিম্নলিখিত ${strikeOptions(['বিমানসেনাকে', 'বিমানসেনাদেরকে'], f.category)} ${strikeOptions(["অস্থায়ী ডিউটি'তে", 'ডিটাচমেন্ট', 'পোস্টিং'], f.purpose)}-এ প্রস্থান করিতে নির্দেশ দেওয়া হইল।</p>
+    <div style="display:flex;align-items:flex-end;gap:3mm;margin-top:3mm"><span style="flex:none">অধিকার পত্র</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.authority) || '&nbsp;'}</span><span style="flex:none">তারিখ</span><span style="border-bottom:1px solid #000;min-width:34mm;text-align:center;font-weight:bold">${esc(fmtDate(f.authDate)) || '&nbsp;'}</span></div>
+    <p style="${para};margin:3mm 0">এই ভ্রমণ কম খরচে ত্বরান্বিত করার নিমিত্তে প্রয়োজনীয় তথ্যাবলী ও অন্যান্য সুযোগ-সুবিধা প্রদানের জন্য অনুরোধ করা যাইতেছে।</p>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:3mm">
       <div>তারিখ${line(monthYear, '30mm')}</div>
-      <div style="line-height:1.65;width:78mm">
+      <div style="line-height:1.55;width:78mm">
         <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">দস্তখত</span><span style="flex:1;border-bottom:1px solid #000">&nbsp;</span></div>
-        <div style="margin-left:16mm;line-height:2.1"><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span></div>
+        <div style="margin-left:16mm"><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span></div>
         <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:1;border-bottom:1px solid #000;margin-left:16mm">&nbsp;</span><span style="flex:none">ঘাঁটি/ইউনিট</span></div>
       </div>
     </div>
-    <div style="position:relative;margin-top:5mm">
-      <table style="width:100%;border-collapse:collapse;border:1px solid #000">
-        <tr style="font-weight:bold;text-align:center">
-          <th style="${cell};border-left:none;width:16%">সার্ভিস নং</th>
-          <th style="${cell};width:17%">পদ মর্যাদা</th>
-          <th style="${cell};width:34%">নাম</th>
-          <th style="${cell};width:16%">পেশা</th>
-          <th style="${cell};width:17%">মন্তব্য</th>
+    <div style="position:relative;margin-top:3.5mm">
+      <table style="width:100%;border-collapse:collapse;border:1px solid #000;table-layout:fixed">
+        <tr style="font-weight:bold;text-align:center;height:${headerH}mm">
+          <th style="${cell};border-left:none;width:16%;height:${headerH}mm">সার্ভিস নং</th>
+          <th style="${cell};width:17%;height:${headerH}mm">পদ মর্যাদা</th>
+          <th style="${cell};width:34%;height:${headerH}mm">নাম</th>
+          <th style="${cell};width:16%;height:${headerH}mm">পেশা</th>
+          <th style="${cell};width:17%;height:${headerH}mm">মন্তব্য</th>
         </tr>
         ${bodyRows}${emptyRows}
       </table>
       ${zLine}
     </div>
-    <div style="line-height:2.2;margin-top:5mm">
+    <div style="line-height:1.7;margin-top:3mm">
       <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">রওয়ানা হইবার তারিখ</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(fmtDate(f.departure)) || '&nbsp;'}</span><span style="flex:none">পৌছিবার তারিখ</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(arrivalText) || '&nbsp;'}</span></div>
       <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">গন্তব্যস্থান (ঘাঁটি/ইউনিট)</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.destination) || '&nbsp;'}</span></div>
       <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">ভ্রমণ পদ্ধতি/মাধ্যম</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.mode) || '&nbsp;'}</span></div>
     </div>
-    <div style="margin-top:5mm;line-height:2">
+    <div style="margin-top:3mm;line-height:1.55">
       <span style="display:inline-block;width:40mm">প্রতিলিপি প্রাপকঃ</span>(১)&nbsp;&nbsp;<strong>${esc(f.copy1)}</strong><br/>
       <span style="display:inline-block;width:40mm"></span>(২)&nbsp;&nbsp;<strong>${esc(f.copy2)}</strong><br/>
       <span style="display:inline-block;width:40mm"></span>(৩)&nbsp;&nbsp;<strong>${esc(f.copy3)}</strong>
     </div>
-    <div style="font-weight:bold;font-size:14pt;margin-top:6mm">অন্যান্য নির্দেশঃ</div>
-    <p style="${para};text-indent:12mm;margin:2mm 0">প্রতিলিপি রেকর্ড অফিস ও গ্রহীতা ঘাঁটি/ইউনিটে পাঠাইতে হইবে।</p>
-    <p style="${para};text-indent:12mm;margin:2mm 0">ভ্রমণ আরম্ভ করিবার পূর্বে বাহককে অবশ্যই ঘাঁটি/ইউনিট ওয়ারেন্ট অফিসার ফ্লাইট হইতে এল আর সি, সংগ্রহ করিতে হইবে এবং গন্তব্যস্থানে পৌছিবার পর ফরমখানি অর্ডালি রুমে হস্তান্তর করিতে হইবে।</p>
-    <div style="font-size:9pt;margin-top:10mm">বিএএফ প্রেস-এ-৩৭১৬-৩,০০০ প্যাড-০৯-১২-২০১৩</div>
+    <div style="font-weight:bold;font-size:1.17em;margin-top:3.5mm">অন্যান্য নির্দেশঃ</div>
+    <p style="${para};text-indent:12mm;margin:1.5mm 0">প্রতিলিপি রেকর্ড অফিস ও গ্রহীতা ঘাঁটি/ইউনিটে পাঠাইতে হইবে।</p>
+    <p style="${para};text-indent:12mm;margin:1.5mm 0">ভ্রমণ আরম্ভ করিবার পূর্বে বাহককে অবশ্যই ঘাঁটি/ইউনিট ওয়ারেন্ট অফিসার ফ্লাইট হইতে এল আর সি, সংগ্রহ করিতে হইবে এবং গন্তব্যস্থানে পৌছিবার পর ফরমখানি অর্ডালি রুমে হস্তান্তর করিতে হইবে।</p>
+    <div style="font-size:0.75em;margin-top:5mm">বিএএফ প্রেস-এ-৩৭১৬-৩,০০০ প্যাড-০৯-১২-২০১৩</div>
   </div>`;
 }
 
-function prottoyonHtml(f: Fields): string {
+function prottoyonHtml(f: Fields, setup: FormSetup): string {
   const days = dayCount(f.from, f.to);
-  const para = 'text-align:justify;line-height:2.05';
+  const para = `text-align:justify;line-height:${(setup.lineHeight * 1.3).toFixed(2)}`;
   const sigLine = (label: string, v: string) =>
     `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
   const sigBlock = (name: string, rank: string) => `
-    <div style="margin-left:55%;line-height:2;margin-top:6mm">
+    <div style="margin-left:55%;line-height:1.75;margin-top:4mm">
       ${sigLine('স্বাক্ষরঃ', '')}${sigLine('নামঃ', name)}${sigLine('পদবীঃ', rank)}
     </div>`;
   const rationClause = f.rationId.trim()
     ? ` আমি অস্থায়ী কর্তব্যে নিয়োজিত সময়কালের জন্য স্বল্পমূল্যে শুকনা রেশন উত্তোলন করেছি যাহার আইভি নং${dots(f.rationId, 40)}।`
     : '';
   return `
-  <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:12.5pt;color:#000">
-    <div style="text-align:center;font-size:16pt;font-weight:bold">প্রত্যয়ন পত্র</div>
-    <div style="text-align:center;margin-bottom:8mm">(অস্থায়ী কর্তব্যের জন্য)</div>
+  <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:${setup.fontSize}pt;line-height:${setup.lineHeight};color:#000">
+    <div style="text-align:center;font-size:1.33em;font-weight:bold">প্রত্যয়ন পত্র</div>
+    <div style="text-align:center;margin-bottom:6mm">(অস্থায়ী কর্তব্যের জন্য)</div>
     <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/${dots(bn(f.bdNo), 26)}পদবীঃ${dots(f.rank, 26)}নামঃ${dots(f.name, 38)}ট্রেডঃ${dots(f.trade, 32)}${strikeOptions(['উইং', 'ফ্লাইট', 'ইউনিট'], f.wingType || 'ইউনিট')}${dots(f.wingUnit, 32)}${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত${dots(fmtDateBn(f.from), 34)}হইতে${dots(fmtDateBn(f.to), 34)}পর্যন্ত${dots(days ? `${bn(days)} দিন` : '', 22)}অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
     ${sigBlock(f.signerName || f.name, f.signerRank || f.rank)}
-    <p style="${para};margin-top:10mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
+    <p style="${para};margin-top:7mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
     ${sigBlock('', '')}
-    <p style="${para};margin-top:10mm">৩।&nbsp;&nbsp;অধিনায়ক/ভারপ্রাপ্ত কর্মকর্তা স্কোয়াড্রন/ফ্লাইট এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উপস্থাপিত তথ্যাদি সঠিক বলে প্রতীয়মান।</p>
+    <p style="${para};margin-top:7mm">৩।&nbsp;&nbsp;অধিনায়ক/ভারপ্রাপ্ত কর্মকর্তা স্কোয়াড্রন/ফ্লাইট এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উপস্থাপিত তথ্যাদি সঠিক বলে প্রতীয়মান।</p>
     ${sigBlock('', '')}
-    <div style="border-top:1px dotted #000;margin-top:12mm;padding-top:4mm">
+    <div style="border-top:1px dotted #000;margin-top:9mm;padding-top:3mm">
       হিসাব রক্ষণ বহর কর্তৃক পূরণীয়ঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উল্লেখিত সময়কালের MLR কর্তন করা হয়েছে।
     </div>
     ${sigBlock('', '')}
@@ -330,18 +343,18 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     margins: { top: number; bottom: number; left: number; right: number };
   }>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('officemate-tdy-page-setup') || 'null');
+      const saved = JSON.parse(localStorage.getItem('officemate-tdy-page-setup-v2') || 'null');
       if (saved?.margins) return saved;
     } catch { /* fall through */ }
-    const v = Number(localStorage.getItem('officemate-tdy-margin-mm'));
-    const m = [10, 15, 20].includes(v) ? v : 15;
-    return { size: 'A4', fontSize: 12, lineHeight: 1.45, margins: { top: m, bottom: m, left: m, right: m } };
+    return { size: 'A4', fontSize: 12, lineHeight: 1.25, margins: { top: 10, bottom: 10, left: 12, right: 12 } };
   });
   useEffect(() => {
-    try { localStorage.setItem('officemate-tdy-page-setup', JSON.stringify(pageSetup)); } catch { /* ignore */ }
+    try { localStorage.setItem('officemate-tdy-page-setup-v2', JSON.stringify(pageSetup)); } catch { /* ignore */ }
   }, [pageSetup]);
   const previewWrapRef = useRef<HTMLDivElement>(null);
+  const previewInnerRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(1);
+  const [previewNaturalHeight, setPreviewNaturalHeight] = useState(0);
 
   useEffect(() => {
     try {
@@ -359,6 +372,16 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     ro.observe(el);
     return () => ro.disconnect();
   }, [pageSetup.size]);
+
+  useEffect(() => {
+    const el = previewInnerRef.current;
+    if (!el) return;
+    const update = () => setPreviewNaturalHeight(el.scrollHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pageSetup]);
 
 
   const TAB_KEYS: Record<TdyView, Record<string, string[]>> = {
@@ -387,10 +410,10 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     return out;
   };
   const html =
-    view === 'offr' ? offrHtml(blankHidden(offr.fields))
+    view === 'offr' ? offrHtml(blankHidden(offr.fields), pageSetup)
     : view === 'airmen'
-      ? airmenHtml(blankHidden(airmen.fields), hiddenTabs.has('airmen:personnel') ? [] : rows)
-    : prottoyonHtml(blankHidden(prottoyon.fields));
+      ? airmenHtml(blankHidden(airmen.fields), hiddenTabs.has('airmen:personnel') ? [] : rows, pageSetup)
+    : prottoyonHtml(blankHidden(prottoyon.fields), pageSetup);
 
   const title =
     view === 'offr' ? 'Movement Form - Offr'
@@ -434,7 +457,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       return;
     }
     w.document.write(
-      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:${pageSetup.size};margin:${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm}body{margin:0}</style></head><body>${html}</body></html>`,
+      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:${pageSetup.size};margin:${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm}body{margin:0;font-size:${pageSetup.fontSize}pt;line-height:${pageSetup.lineHeight}}</style></head><body>${html}</body></html>`,
     );
     w.document.close();
     w.focus();
@@ -507,15 +530,23 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             + Airman/MODC যোগ করো
           </button>
           {rows.map((r, i) => (
-            <div key={i} className="col-span-2 lg:col-span-4 flex items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
-              <input className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="BD No"
+            <div key={i} className="col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
+              <input className="w-24 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="BD No" aria-label="BD No"
                 value={r.bdNo}
                 onChange={(e) => {
                   const v = e.target.value; const p = matchPerson(v);
                   setRows((all) => all.map((x, j) => j === i ? { ...x, bdNo: v, ...(p ? { rank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn), name: p.name, trade: toEnglishTrade(p.trade, settings.trades, settings.tradesBn) } : {}) } : x));
                 }} />
-              <span className="flex-1 truncate">{r.rank} {r.name}{r.trade ? ` · ${r.trade}` : ''}</span>
-              <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400"
+              <input className="w-20 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="Rank" aria-label="Rank"
+                value={r.rank}
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, rank: e.target.value } : x)))} />
+              <input className="flex-1 min-w-[150px] px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="Name" aria-label="Name"
+                value={r.name}
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+              <input className="w-24 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="Trade" aria-label="Trade"
+                value={r.trade}
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, trade: e.target.value } : x)))} />
+              <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400 shrink-0"
                 onClick={() => setRows((all) => all.filter((_, j) => j !== i))}>
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -808,7 +839,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             <div>
               <button
                 type="button"
-                onClick={() => setPageSetup({ size: 'A4', fontSize: 12, lineHeight: 1.45, margins: { top: 15, bottom: 15, left: 15, right: 15 } })}
+                onClick={() => setPageSetup({ size: 'A4', fontSize: 12, lineHeight: 1.25, margins: { top: 10, bottom: 10, left: 12, right: 12 } })}
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white hover:border-slate-600 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -822,19 +853,24 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
           <div className="w-full flex flex-col items-center">
             <div
               style={{
-                width: `${(pageSetup.size === 'Legal' ? 215.9 : 210) * 3.7795 * previewScale * (pageSetup.fontSize / 12)}px`,
-                height: `${(pageSetup.size === 'Legal' ? 355.6 : 297) * 3.7795 * previewScale * (pageSetup.fontSize / 12)}px`,
+                width: `${(pageSetup.size === 'Legal' ? 215.9 : 210) * 3.7795 * previewScale}px`,
+                height:
+                  previewNaturalHeight > 0
+                    ? `${Math.ceil(previewNaturalHeight * previewScale) + 2}px`
+                    : `${(pageSetup.size === 'Legal' ? 355.6 : 297) * 3.7795 * previewScale}px`,
                 overflow: 'hidden',
               }}
             >
               <div
+                ref={previewInnerRef}
                 className="bg-white text-black shadow-xl"
                 style={{
                   width: pageSetup.size === 'Legal' ? '215.9mm' : '210mm',
                   minHeight: pageSetup.size === 'Legal' ? '355.6mm' : '297mm',
                   padding: `${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm`,
+                  fontSize: `${pageSetup.fontSize}pt`,
                   lineHeight: pageSetup.lineHeight,
-                  transform: `scale(${previewScale * (pageSetup.fontSize / 12)})`,
+                  transform: `scale(${previewScale})`,
                   transformOrigin: 'top left',
                 }}
                 dangerouslySetInnerHTML={{ __html: html }}

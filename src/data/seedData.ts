@@ -966,7 +966,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Official 2-page Legal Bangla Leave Application form (বিএএফ ফরম-১০০৯৬) with reverse Address On Leave & Certificate.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2027-01-02T09:00:00.000Z',
+    updatedAt: '2027-01-02T10:00:00.000Z',
     pageSettings: {
       size: 'Legal',
       margins: { top: 12, right: 16, bottom: 10, left: 16 },
@@ -1131,8 +1131,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         </td>
         <td class="om-no-right" style="padding: 1px 2px 0 8px; vertical-align: bottom;">
           <div class="om-10096-sigcell">
-            <p style="margin: auto 0 2px 0; padding-left: 47%; text-align: left;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}</span></p>
-            <table class="om-layout-table om-10096-sigbot" style="width: 100%; margin: 0;"><tbody><tr><td style="width: 47%; text-align: left; vertical-align: bottom;">তারিখ {{application_date_bn}}</td><td class="om-sig-pr" style="width: 53%; text-align: left; padding-right: 26px; vertical-align: bottom;">আবেদনকারীর স্বাক্ষর</td></tr></tbody></table>
+            <table class="om-layout-table om-10096-sigbot" style="width: 100%; margin: 0;"><tbody><tr><td style="width: 47%; text-align: left; vertical-align: bottom;">তারিখ {{application_date_bn}}</td><td class="om-sig-pr" style="width: 53%; text-align: left; padding-right: 26px; vertical-align: bottom; line-height: 1.05;"><div style="margin: 0; padding: 0; line-height: 1.05;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}</span></div><div style="margin: 0; padding: 0; line-height: 1.05;">আবেদনকারীর স্বাক্ষর</div></td></tr></tbody></table>
           </div>
         </td>
       </tr>
