@@ -87,9 +87,9 @@ function useDraft(view: string, defaults: Fields) {
   return { fields, set, setFields };
 }
 
-function strikeOptions(options: string[], selected: string): string {
+function strikeOptions(options: string[], selected: string, boldSelected = true): string {
   return options
-    .map((o) => (o === selected ? `<strong>${esc(o)}</strong>` : `<span style="text-decoration:line-through">${esc(o)}</span>`))
+    .map((o) => (o === selected ? (boldSelected ? `<strong>${esc(o)}</strong>` : esc(o)) : `<span style="text-decoration:line-through">${esc(o)}</span>`))
     .join('/');
 }
 
@@ -266,18 +266,19 @@ function prottoyonHtml(f: Fields, setup: FormSetup): string {
   const para = `text-align:justify;line-height:${(setup.lineHeight * 1.3).toFixed(2)}`;
   const sigLine = (label: string, v: string) =>
     `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
+  const sigWidthMm = Math.min(100, Math.max(52, 30 + (f.name || '').length * 2.4 * (setup.fontSize / 12)));
   const sigBlock = (name: string, rank: string) => `
-    <div style="margin-left:55%;line-height:1.75;margin-top:4mm">
+    <div style="margin-left:auto;width:${sigWidthMm.toFixed(1)}mm;max-width:62%;line-height:1.35;margin-top:3mm">
       ${sigLine('স্বাক্ষরঃ', '')}${sigLine('নামঃ', name)}${sigLine('পদবীঃ', rank)}
     </div>`;
   const rationClause = f.rationId.trim()
-    ? ` আমি অস্থায়ী কর্তব্যে নিয়োজিত সময়কালের জন্য স্বল্পমূল্যে শুকনা রেশন উত্তোলন করেছি যাহার আইভি নং${dots(f.rationId, 40)}।`
+    ? ` আমি অস্থায়ী কর্তব্যে নিয়োজিত সময়কালের জন্য স্বল্পমূল্যে শুকনা রেশন উত্তোলন করেছি যাহার আইভি নং ${dots(f.rationId, 40)} ।`
     : '';
   return `
   <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:${setup.fontSize}pt;line-height:${setup.lineHeight};color:#000">
     <div style="text-align:center;font-size:1.33em;font-weight:bold">প্রত্যয়ন পত্র</div>
     <div style="text-align:center;margin-bottom:6mm">(অস্থায়ী কর্তব্যের জন্য)</div>
-    <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/${dots(bn(f.bdNo), 26)}পদবীঃ${dots(f.rank, 26)}নামঃ${dots(f.name, 38)}ট্রেডঃ${dots(f.trade, 32)}${strikeOptions(['উইং', 'ফ্লাইট', 'ইউনিট'], f.wingType || 'ইউনিট')}${dots(f.wingUnit, 32)}${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত${dots(fmtDateBn(f.from), 34)}হইতে${dots(fmtDateBn(f.to), 34)}পর্যন্ত${dots(days ? `${bn(days)} দিন` : '', 22)}অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
+    <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/ ${dots(bn(f.bdNo), 26)} পদবীঃ ${dots(f.rank, 26)} নামঃ ${dots(f.name, 38)} ট্রেডঃ ${dots(f.trade, 32)} ${strikeOptions(['উইং', 'ফ্লাইট', 'ইউনিট'], f.wingType || 'ইউনিট', false)} ${dots(f.wingUnit, 32)} ${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত ${dots(fmtDateBn(f.from), 34)} হইতে ${dots(fmtDateBn(f.to), 34)} পর্যন্ত ${dots(days ? `${bn(days)} দিন` : '', 22)} অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
     ${sigBlock(f.signerName || f.name, f.signerRank || f.rank)}
     <p style="${para};margin-top:7mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
     ${sigBlock('', '')}
