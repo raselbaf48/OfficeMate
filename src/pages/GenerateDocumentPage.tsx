@@ -832,8 +832,38 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
     const pointers = new Map<number, { x: number; y: number }>();
     let lastPinchDist = 0;
     let panStart: { x: number; y: number; sl: number; wy: number } | null = null;
+    // Momentum: the preview captures touch (touch-action:none for pinch),
+    // so native scroll inertia never runs over it — track release
+    // velocity and decay it gradually instead of stopping abruptly.
+    let velocity = { x: 0, y: 0 };
+    let lastMove = { x: 0, y: 0, t: 0 };
+    let inertiaRaf = 0;
+    const stopInertia = () => {
+      if (inertiaRaf) cancelAnimationFrame(inertiaRaf);
+      inertiaRaf = 0;
+    };
+    const runInertia = () => {
+      stopInertia();
+      let vx = velocity.x;
+      let vy = velocity.y;
+      const step = () => {
+        vx *= 0.94;
+        vy *= 0.94;
+        if (Math.abs(vx) < 0.15 && Math.abs(vy) < 0.15) {
+          inertiaRaf = 0;
+          return;
+        }
+        container.scrollLeft -= vx;
+        window.scrollBy(0, -vy);
+        inertiaRaf = requestAnimationFrame(step);
+      };
+      inertiaRaf = requestAnimationFrame(step);
+    };
 
     const onDown = (e: PointerEvent) => {
+      stopInertia();
+      velocity = { x: 0, y: 0 };
+      lastMove = { x: e.clientX, y: e.clientY, t: performance.now() };
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try {
         container.setPointerCapture(e.pointerId);
@@ -870,18 +900,36 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
       } else if (pointers.size === 1 && panStart) {
         container.scrollLeft = panStart.sl - (e.clientX - panStart.x);
         window.scrollTo(0, panStart.wy - (e.clientY - panStart.y));
+        const now = performance.now();
+        const dt = Math.max(1, now - lastMove.t);
+        velocity = {
+          x: ((e.clientX - lastMove.x) / dt) * 16,
+          y: ((e.clientY - lastMove.y) / dt) * 16,
+        };
+        lastMove = { x: e.clientX, y: e.clientY, t: now };
       }
     };
     const onUp = (e: PointerEvent) => {
+      const wasPanning = pointers.size === 1 && panStart !== null;
       pointers.delete(e.pointerId);
       if (pointers.size < 2) lastPinchDist = 0;
-      if (pointers.size === 0) panStart = null;
+      if (pointers.size === 0) {
+        panStart = null;
+        if (
+          wasPanning &&
+          performance.now() - lastMove.t < 80 &&
+          (Math.abs(velocity.x) > 1 || Math.abs(velocity.y) > 1)
+        ) {
+          runInertia();
+        }
+      }
     };
     container.addEventListener('pointerdown', onDown);
     container.addEventListener('pointermove', onMove);
     container.addEventListener('pointerup', onUp);
     container.addEventListener('pointercancel', onUp);
     return () => {
+      stopInertia();
       container.removeEventListener('wheel', onWheel);
       container.removeEventListener('pointerdown', onDown);
       container.removeEventListener('pointermove', onMove);
@@ -1173,7 +1221,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           {
             id: 'b10096_person',
             title: 'আবেদনকারী',
-            keys: new Set(['bd_no_bn', 'rank_bn', 'name_bn', 'trade_bn', 'unit_bn', 'section_bn', 'resident_bn']),
+            keys: new Set(['bd_no_bn', 'rank_bn', 'name_bn', 'trade_bn', 'unit_bn', 'section_bn', 'resident_bn', 'application_date_bn']),
             icon: 'user',
             subtitle: (vals) =>
               vals.name_bn ? `${vals.rank_bn ? `${vals.rank_bn} ` : ''}${vals.name_bn}` : 'বিডি, পদবী ও নাম',
@@ -1181,23 +1229,15 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
           {
             id: 'b10096_leave',
             title: 'ছুটির বিবরণ',
-            keys: new Set(['leave_nature_bn', 'leave_from_bn', 'leave_to_bn', 'total_days_bn', 'entitled_days_bn', 'leave_reasons_bn']),
+            keys: new Set(['leave_nature_bn', 'leave_from_bn', 'leave_to_bn', 'total_days_bn', 'entitled_days_bn', 'leave_reasons_bn', 'prev_annual_days', 'prev_casual_days']),
             icon: 'calendar',
             subtitle: (vals) =>
               vals.leave_nature_bn ? `${vals.leave_nature_bn} (${vals.total_days_bn || '—'} দিন)` : 'ছুটি প্রকৃতি ও তারিখ',
           },
           {
-            id: 'b10096_travel',
-            title: 'পূর্বের ছুটি (দিন)',
-            keys: new Set(['prev_annual_days', 'prev_casual_days']),
-            icon: 'range',
-            subtitle: countFilled,
-          },
-          {
             id: 'b10096_mov',
             title: 'ঠিকানা ও সংগ্রহ (পাতা ২)',
             keys: new Set([
-              'application_date_bn',
               'collect_date_bn',
               'collect_time_bn',
               'leave_care_of',
@@ -2965,7 +3005,7 @@ export const GenerateDocumentPage: React.FC<GenerateDocumentPageProps> = ({
             ) : null}
           </AnimatePresence>
 
-          <div ref={previewContainerRef} className="w-full overflow-auto p-1 sm:p-2.5 [touch-action:none] cursor-grab active:cursor-grabbing">
+          <div ref={previewContainerRef} className="w-full overflow-x-auto overflow-y-hidden p-1 sm:p-2.5 [touch-action:none] cursor-grab active:cursor-grabbing">
             <div className={`w-full flex flex-col ${previewZoom > 1 ? 'items-start' : 'items-center'}`}>
               <div
                 style={{

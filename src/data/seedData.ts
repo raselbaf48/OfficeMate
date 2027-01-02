@@ -966,7 +966,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Official 2-page Legal Bangla Leave Application form (বিএএফ ফরম-১০০৯৬) with reverse Address On Leave & Certificate.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2027-01-02T08:12:00.000Z',
+    updatedAt: '2027-01-02T09:00:00.000Z',
     pageSettings: {
       size: 'Legal',
       margins: { top: 12, right: 16, bottom: 10, left: 16 },
@@ -1017,8 +1017,8 @@ export const INITIAL_TEMPLATES: Template[] = [
       { id: 'f10096-reasons', key: 'leave_reasons_bn', label: 'ছুটির কারণসমূহ', type: 'textarea', required: false, defaultValue: '' },
       { id: 'f10096-pa-days', key: 'prev_annual_days', label: 'বার্ষিক ছুটি (দিন)', type: 'text', required: false, defaultValue: '৬০' },
       { id: 'f10096-pc-days', key: 'prev_casual_days', label: 'নৈমিত্তিক ছুটি (দিন)', type: 'text', required: false, defaultValue: '২০' },
-      { id: 'f10096-app-date', key: 'application_date_bn', label: 'আবেদনের তারিখ', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-col-date', key: 'collect_date_bn', label: 'সংগ্রহ তারিখ', type: 'text', required: false, defaultValue: '' },
+      { id: 'f10096-app-date', key: 'application_date_bn', label: 'আবেদনের তারিখ', type: 'date', required: false, defaultValue: '' },
+      { id: 'f10096-col-date', key: 'collect_date_bn', label: 'সংগ্রহ তারিখ', type: 'date', required: false, defaultValue: '' },
       { id: 'f10096-col-time', key: 'collect_time_bn', label: 'সংগ্রহ সময়', type: 'text', required: false, defaultValue: '' },
       { id: 'f10096-co', key: 'leave_care_of', label: 'C/O (Page 2)', type: 'text', required: false, defaultValue: '' },
       { id: 'f10096-vill', key: 'leave_vill', label: 'Vill (Page 2)', type: 'text', required: false, defaultValue: '' },
@@ -1131,7 +1131,7 @@ export const INITIAL_TEMPLATES: Template[] = [
         </td>
         <td class="om-no-right" style="padding: 1px 2px 0 8px; vertical-align: bottom;">
           <div class="om-10096-sigcell">
-            <p style="margin: 24px 0 4px 0; padding-left: 132px; text-align: left;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}</span></p>
+            <p style="margin: auto 0 2px 0; padding-left: 47%; text-align: left;">{{name_bn}}<br><span class="om-sig-sub">{{rank_bn}}</span></p>
             <table class="om-layout-table om-10096-sigbot" style="width: 100%; margin: 0;"><tbody><tr><td style="width: 47%; text-align: left; vertical-align: bottom;">তারিখ {{application_date_bn}}</td><td class="om-sig-pr" style="width: 53%; text-align: left; padding-right: 26px; vertical-align: bottom;">আবেদনকারীর স্বাক্ষর</td></tr></tbody></table>
           </div>
         </td>
@@ -1315,7 +1315,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       showCountersigned: false,
     },
     fields: [
-      { id: 'fvp-date', key: 'app_date_bn', label: 'আবেদনের তারিখ', type: 'text', required: false, defaultValue: '' },
+      { id: 'fvp-date', key: 'app_date_bn', label: 'আবেদনের তারিখ', type: 'date', required: false, defaultValue: '' },
       { id: 'fvp-vtype', key: 'vehicle_type_bn', label: 'গাড়ীর ধরন', type: 'text', required: true, defaultValue: 'মোটর সাইকেল' },
       { id: 'fvp-name', key: 'name_bn', label: 'আবেদনকারীর নাম', type: 'text', required: true, defaultValue: '' },
       { id: 'fvp-mob', key: 'mobile_bn', label: 'মোবাইল নং', type: 'text', required: false, defaultValue: '' },

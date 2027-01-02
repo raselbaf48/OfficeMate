@@ -320,8 +320,8 @@ html[data-theme='light'] .shadow-emerald-950\/40 {
 *,
 *::before,
 *::after {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -329,6 +329,8 @@ html,
 body {
   overscroll-behavior-y: auto;
   scroll-behavior: auto;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
 *::-webkit-scrollbar,
@@ -337,6 +339,14 @@ body::-webkit-scrollbar {
   width: 0 !important;
   height: 0 !important;
   display: none !important;
+  background: transparent !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+}
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-track {
+  background: transparent !important;
+  border: none !important;
 }
 
 .tabular-nums {

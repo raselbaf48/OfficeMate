@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, CalendarDays, FileBadge, Plane, RotateCcw, Save, SlidersHorizontal, Trash2, UserRound, Users } from 'lucide-react';
+import { Building2, CalendarDays, ChevronUp, Eye, EyeOff, FileBadge, Plane, RotateCcw, SlidersHorizontal, Trash2, UserRound, Users } from 'lucide-react';
+import { DatePickerField } from '../components/DatePickerModal';
 import type { AppSettings, Person, Template } from '../types/models';
 import { exportHtmlItemsToPdf } from '../utils/exporters';
 import { findPersonByBdNo, toBanglaRank, toBanglaTrade, toEnglishRank, toEnglishTrade } from '../utils/airmenDatabase';
@@ -117,7 +118,7 @@ function offrHtml(f: Fields): string {
       ${row(9, 'Remarks', f.remarks)}
     </table>
     <div style="margin-left:52%;margin-top:14mm">
-      ${sig('Signature', '')}${sig('Name', f.signerName)}${sig('Rank', f.signerRank)}${sig('Appointment', f.signerAppt)}
+      ${sig('Signature', '')}${sig('Name', '')}${sig('Rank', '')}${sig('Appointment', '')}
     </div>
     <div style="margin-top:10mm;line-height:2">
       Unit: ${b(f.unit)}<br/>Base: ${esc(f.base)}<br/>Act: ${b(f.act)}<br/>
@@ -132,7 +133,7 @@ interface AirmenRow { bdNo: string; rank: string; name: string; trade: string; r
 function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
   const f: Fields = {
     ...rawF,
-    category: ['বিমানসেনাকে', 'বিমানসেনাদেরকে'].includes(rawF.category) ? rawF.category : 'বিমানসেনাকে',
+    category: rows.length > 1 ? 'বিমানসেনাদেরকে' : 'বিমানসেনাকে',
     purpose: ["অস্থায়ী ডিউটি'তে", 'ডিটাচমেন্ট', 'পোস্টিং'].includes(rawF.purpose) ? rawF.purpose : "অস্থায়ী ডিউটি'তে",
     authority: !rawF.authority || rawF.authority === 'AOC' ? 'OC 155 UASU BAF' : rawF.authority,
     copy1: rawF.copy1 || 'বিএএফ রেকর্ড অফিস',
@@ -162,7 +163,7 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
   ).join('');
   const zLine =
     emptyCount > 0
-      ? `<svg style="position:absolute;left:16%;top:${((rows.length + 1) / (totalRows + 1)) * 100}%;width:56%;height:${(emptyCount / (totalRows + 1)) * 100}%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="2,3 58,3 58,97 98,97" fill="none" stroke="#000" stroke-width="1.1"/></svg>`
+      ? `<svg style="position:absolute;left:33%;top:${((rows.length + 1) / (totalRows + 1)) * 100}%;width:50%;height:${(emptyCount / (totalRows + 1)) * 100}%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="4,1.5 52,1.5 52,98.5 96,98.5" fill="none" stroke="#000" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>`
       : '';
   const para = 'text-align:justify;line-height:1.95';
   const line = (v: string, w: string) =>
@@ -183,8 +184,8 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
       <div>তারিখ${line(monthYear, '30mm')}</div>
       <div style="line-height:1.65;width:78mm">
         <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">দস্তখত</span><span style="flex:1;border-bottom:1px solid #000">&nbsp;</span></div>
-        <div style="margin-left:16mm;font-weight:bold">${esc(f.signerName)}<br/>${esc(f.signerRank)}<br/>${esc(f.signerAppt)}</div>
-        <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold;margin-left:16mm">${esc(f.signerUnit) || '&nbsp;'}</span><span style="flex:none">ঘাঁটি/ইউনিট</span></div>
+        <div style="margin-left:16mm;line-height:2.1"><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span></div>
+        <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:1;border-bottom:1px solid #000;margin-left:16mm">&nbsp;</span><span style="flex:none">ঘাঁটি/ইউনিট</span></div>
       </div>
     </div>
     <div style="position:relative;margin-top:5mm">
@@ -247,22 +248,46 @@ function prottoyonHtml(f: Fields): string {
 }
 
 const inputCls =
-  'w-full px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-emerald-500';
-const labelCls = 'block text-[11px] font-semibold tracking-wide text-slate-400 mb-1 uppercase';
+  'w-full min-w-0 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500';
+const labelCls = 'block text-[11px] sm:text-xs font-medium text-slate-300 mb-1 truncate';
 
 function Field(props: {
   label: string; value: string; onChange: (v: string) => void; type?: string;
+  bn?: boolean; lang?: 'bn' | 'en'; wide?: boolean;
 }) {
   return (
-    <label className="block">
+    <label className={`block min-w-0 ${props.wide ? 'col-span-2 lg:col-span-2' : ''}`}>
       <span className={labelCls}>{props.label}</span>
       <input
         type={props.type || 'text'}
         value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
+        onChange={(e) =>
+          props.onChange(
+            props.bn && props.lang === 'bn'
+              ? transliterateToBangla(e.target.value)
+              : e.target.value,
+          )
+        }
         className={inputCls}
       />
     </label>
+  );
+}
+
+function DateField(props: {
+  label: string; value: string; onChange: (iso: string) => void; bn?: boolean;
+}) {
+  return (
+    <div className="min-w-0">
+      <span className={labelCls}>{props.label}</span>
+      <DatePickerField
+        value={props.bn ? fmtDateBn(props.value) : fmtDate(props.value)}
+        onChange={(_formatted, iso) => props.onChange(iso)}
+        placeholder={props.bn ? 'তারিখ নির্বাচন করুন' : 'DD MMM YY'}
+        dateFormat="DD MMM YY"
+        ariaLabel={props.label}
+      />
+    </div>
   );
 }
 
@@ -270,11 +295,11 @@ const TABS: Record<TdyView, { id: string; title: string; icon: React.ReactNode }
   offr: [
     { id: 'applicant', title: 'Applicant Info', icon: <UserRound className="w-4 h-4" /> },
     { id: 'movement', title: 'Movement & Auth', icon: <Plane className="w-4 h-4" /> },
-    { id: 'signatory', title: 'Unit & Signatory', icon: <Building2 className="w-4 h-4" /> },
+    { id: 'signatory', title: 'Unit', icon: <Building2 className="w-4 h-4" /> },
   ],
   airmen: [
     { id: 'personnel', title: 'Personnel', icon: <Users className="w-4 h-4" /> },
-    { id: 'authority', title: 'Authority & Signatory', icon: <FileBadge className="w-4 h-4" /> },
+    { id: 'authority', title: 'Authority', icon: <FileBadge className="w-4 h-4" /> },
     { id: 'journey', title: 'Journey', icon: <Plane className="w-4 h-4" /> },
   ],
   prottoyon: [
@@ -298,10 +323,23 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
   const [formExpanded, setFormExpanded] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
-  const [marginMm, setMarginMm] = useState<number>(() => {
+  const [inputLang, setInputLang] = useState<'bn' | 'en'>(view === 'offr' ? 'en' : 'bn');
+  const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(new Set());
+  const [pageSetup, setPageSetup] = useState<{
+    size: 'A4' | 'Legal'; fontSize: number; lineHeight: number;
+    margins: { top: number; bottom: number; left: number; right: number };
+  }>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('officemate-tdy-page-setup') || 'null');
+      if (saved?.margins) return saved;
+    } catch { /* fall through */ }
     const v = Number(localStorage.getItem('officemate-tdy-margin-mm'));
-    return [10, 15, 20].includes(v) ? v : 15;
+    const m = [10, 15, 20].includes(v) ? v : 15;
+    return { size: 'A4', fontSize: 12, lineHeight: 1.45, margins: { top: m, bottom: m, left: m, right: m } };
   });
+  useEffect(() => {
+    try { localStorage.setItem('officemate-tdy-page-setup', JSON.stringify(pageSetup)); } catch { /* ignore */ }
+  }, [pageSetup]);
   const previewWrapRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(1);
 
@@ -314,18 +352,45 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
   useEffect(() => {
     const el = previewWrapRef.current;
     if (!el) return;
-    const update = () => setPreviewScale(Math.min(1, (el.clientWidth - 16) / 794));
+    const paperW = (pageSetup.size === 'Legal' ? 215.9 : 210) * 3.7795;
+    const update = () => setPreviewScale(Math.min(1, (el.clientWidth - 16) / paperW));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [pageSetup.size]);
 
 
+  const TAB_KEYS: Record<TdyView, Record<string, string[]>> = {
+    offr: {
+      applicant: ['bdNo', 'personLine', 'backTo', 'reportTo'],
+      movement: ['departure', 'departureTime', 'auth', 'warrant', 'conveyance', 'reception', 'remarks'],
+      signatory: ['unit', 'base', 'act'],
+    },
+    airmen: {
+      personnel: ['remarks'],
+      authority: ['authority', 'authDate', 'formDate'],
+      journey: ['departure', 'arrival', 'arrivalTime', 'destination', 'mode', 'copy1', 'copy2', 'copy3'],
+    },
+    prottoyon: {
+      applicant: ['bdNo', 'rank', 'name', 'trade', 'wingUnit', 'base', 'signerName', 'signerRank'],
+      duty: ['from', 'to', 'rationId'],
+    },
+  };
+  const blankHidden = (f: Fields): Fields => {
+    const out = { ...f };
+    for (const tab of TABS[view]) {
+      if (hiddenTabs.has(`${view}:${tab.id}`)) {
+        for (const k of TAB_KEYS[view][tab.id] ?? []) out[k] = '';
+      }
+    }
+    return out;
+  };
   const html =
-    view === 'offr' ? offrHtml(offr.fields)
-    : view === 'airmen' ? airmenHtml(airmen.fields, rows)
-    : prottoyonHtml(prottoyon.fields);
+    view === 'offr' ? offrHtml(blankHidden(offr.fields))
+    : view === 'airmen'
+      ? airmenHtml(blankHidden(airmen.fields), hiddenTabs.has('airmen:personnel') ? [] : rows)
+    : prottoyonHtml(blankHidden(prottoyon.fields));
 
   const title =
     view === 'offr' ? 'Movement Form - Offr'
@@ -335,9 +400,9 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
   const blankCount = useMemo(() => {
     const count = (f: Fields, keys: string[]) => keys.filter((k) => !f[k]?.trim()).length;
     if (view === 'offr')
-      return count(offr.fields, ['personLine','backTo','reportTo','departure','auth','warrant','conveyance','reception','remarks','unit','base','act','signerName','signerRank','signerAppt']);
+      return count(offr.fields, ['personLine','backTo','reportTo','departure','auth','warrant','conveyance','reception','remarks','unit','base','act']);
     if (view === 'airmen')
-      return count(airmen.fields, ['authority','authDate','formDate','signerName','signerRank','signerAppt','signerUnit','departure','arrival','destination','mode']) + (rows.length === 0 ? 1 : 0);
+      return count(airmen.fields, ['authority','authDate','formDate','departure','arrival','destination','mode']) + (rows.length === 0 ? 1 : 0);
     return count(prottoyon.fields, ['bdNo','rank','name','trade','wingUnit','base','from','to']);
   }, [view, offr.fields, airmen.fields, prottoyon.fields, rows]);
 
@@ -346,9 +411,9 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     try {
       const template = {
         pageSettings: {
-          size: 'A4',
-          margins: { top: marginMm, right: marginMm, bottom: marginMm, left: marginMm },
-          fontFamily: 'Arial', fontSize: 12, lineHeight: 1.4,
+          size: pageSetup.size,
+          margins: pageSetup.margins,
+          fontFamily: 'Arial', fontSize: pageSetup.fontSize, lineHeight: pageSetup.lineHeight,
           headerText: '', footerText: '', showSignatureBlock: false, showCountersigned: false,
         },
       } as unknown as Template;
@@ -369,7 +434,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       return;
     }
     w.document.write(
-      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:A4;margin:${marginMm}mm}body{margin:0}</style></head><body>${html}</body></html>`,
+      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:${pageSetup.size};margin:${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm}body{margin:0}</style></head><body>${html}</body></html>`,
     );
     w.document.close();
     w.focus();
@@ -383,7 +448,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     });
     return () => registerExportTrigger?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [html, marginMm, title]);
+  }, [html, pageSetup, title]);
 
   const handleClear = () => {
     if (view === 'offr') offr.setFields(OFFR_DEFAULTS);
@@ -405,7 +470,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             offr.setFields((f) => ({ ...f, bdNo: v, ...(p ? { personLine: `${toEnglishRank(p.rank, settings.ranks, settings.ranksBn)} ${p.name} (BD/${p.bd_no}), ${toEnglishTrade(p.trade, settings.trades, settings.tradesBn)}` } : {}) }));
           }} />
           <Field label="1. Rank, Name, Svc No & Br" value={offr.fields.personLine} onChange={(v) => offr.set('personLine', v)} />
-          <label className="block">
+          <label className="block min-w-0">
             <span className={labelCls}>2. Will back from</span>
             <select className={inputCls} value={offr.fields.moveType} onChange={(e) => offr.set('moveType', e.target.value)}>
               <option value="Posting">Posting</option><option value="att">att</option><option value="tdy">tdy</option>
@@ -417,10 +482,8 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       );
       if (activeTab === 'movement') return (
         <>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="4. Departure Date" type="date" value={offr.fields.departure} onChange={(v) => offr.set('departure', v)} />
-            <Field label="Time" value={offr.fields.departureTime} onChange={(v) => offr.set('departureTime', v)} />
-          </div>
+          <DateField label="4. Departure Date" value={offr.fields.departure} onChange={(v) => offr.set('departure', v)} />
+          <Field label="Time" value={offr.fields.departureTime} onChange={(v) => offr.set('departureTime', v)} />
           <Field label="5. Auth for Movement" value={offr.fields.auth} onChange={(v) => offr.set('auth', v)} />
           <Field label="6. Railway Warrant" value={offr.fields.warrant} onChange={(v) => offr.set('warrant', v)} />
           <Field label="7. Mode of Conveyance" value={offr.fields.conveyance} onChange={(v) => offr.set('conveyance', v)} />
@@ -433,21 +496,18 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
           <Field label="Unit" value={offr.fields.unit} onChange={(v) => offr.set('unit', v)} />
           <Field label="Base" value={offr.fields.base} onChange={(v) => offr.set('base', v)} />
           <Field label="Act" value={offr.fields.act} onChange={(v) => offr.set('act', v)} />
-          <Field label="Signer Name" value={offr.fields.signerName} onChange={(v) => offr.set('signerName', v)} />
-          <Field label="Signer Rank" value={offr.fields.signerRank} onChange={(v) => offr.set('signerRank', v)} />
-          <Field label="Signer Appointment" value={offr.fields.signerAppt} onChange={(v) => offr.set('signerAppt', v)} />
         </>
       );
     }
     if (view === 'airmen') {
       if (activeTab === 'personnel') return (
         <>
-          <button type="button" className="px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-300 text-sm font-semibold"
+          <button type="button" className="col-span-2 lg:col-span-4 px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-300 text-sm font-semibold"
             onClick={() => setRows((r) => [...r, { bdNo: '', rank: '', name: '', trade: '', remarks: '' }])}>
             + Airman/MODC যোগ করো
           </button>
           {rows.map((r, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
+            <div key={i} className="col-span-2 lg:col-span-4 flex items-center gap-2 text-sm text-slate-200 rounded-lg border border-slate-800 px-3 py-2">
               <input className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs" placeholder="BD No"
                 value={r.bdNo}
                 onChange={(e) => {
@@ -461,13 +521,8 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
               </button>
             </div>
           ))}
-          <label className="block">
-            <span className={labelCls}>কারা যাবে</span>
-            <select className={inputCls} value={airmen.fields.category} onChange={(e) => airmen.set('category', e.target.value)}>
-              <option>বিমানসেনাকে</option><option>বিমানসেনাদেরকে</option>
-            </select>
-          </label>
-          <label className="block">
+          <Field label="মন্তব্য" bn lang={inputLang} value={airmen.fields.remarks || ''} onChange={(v) => airmen.set('remarks', v)} />
+          <label className="block min-w-0">
             <span className={labelCls}>কাজের ধরন</span>
             <select className={inputCls} value={airmen.fields.purpose} onChange={(e) => airmen.set('purpose', e.target.value)}>
               <option>অস্থায়ী ডিউটি'তে</option><option>ডিটাচমেন্ট</option><option>পোস্টিং</option>
@@ -478,29 +533,20 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       if (activeTab === 'authority') return (
         <>
           <Field label="অধিকার পত্র" value={airmen.fields.authority} onChange={(v) => airmen.set('authority', v)} />
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="অধিকার পত্রের তারিখ" type="date" value={airmen.fields.authDate} onChange={(v) => airmen.set('authDate', v)} />
-            <Field label="তারিখ" type="date" value={airmen.fields.formDate} onChange={(v) => airmen.set('formDate', v)} />
-          </div>
-          <Field label="স্বাক্ষরকারী নাম" value={airmen.fields.signerName} onChange={(v) => airmen.set('signerName', v)} />
-          <Field label="স্বাক্ষরকারী পদবী" value={airmen.fields.signerRank} onChange={(v) => airmen.set('signerRank', v)} />
-          <Field label="স্বাক্ষরকারী Appointment" value={airmen.fields.signerAppt} onChange={(v) => airmen.set('signerAppt', v)} />
-          <Field label="ঘাঁটি/ইউনিট" value={airmen.fields.signerUnit} onChange={(v) => airmen.set('signerUnit', v)} />
+          <DateField label="অধিকার পত্রের তারিখ" value={airmen.fields.authDate} onChange={(v) => airmen.set('authDate', v)} />
+          <DateField label="তারিখ" value={airmen.fields.formDate} onChange={(v) => airmen.set('formDate', v)} />
         </>
       );
       return (
         <>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="রওয়ানা হইবার তারিখ" type="date" value={airmen.fields.departure} onChange={(v) => airmen.set('departure', v)} />
-            <Field label="পৌছিবার তারিখ" type="date" value={airmen.fields.arrival} onChange={(v) => airmen.set('arrival', v)} />
-          </div>
+          <DateField label="রওয়ানা হইবার তারিখ" value={airmen.fields.departure} onChange={(v) => airmen.set('departure', v)} />
+          <DateField label="পৌছিবার তারিখ" value={airmen.fields.arrival} onChange={(v) => airmen.set('arrival', v)} />
           <Field label="পৌছিবার সময় (যেমন 1300 Hrs)" value={airmen.fields.arrivalTime || ''} onChange={(v) => airmen.set('arrivalTime', v)} />
           <Field label="গন্তব্যস্থান (ঘাঁটি/ইউনিট)" value={airmen.fields.destination} onChange={(v) => airmen.set('destination', v)} />
           <Field label="ভ্রমণ পদ্ধতি/মাধ্যম" value={airmen.fields.mode} onChange={(v) => airmen.set('mode', v)} />
-          <Field label="মন্তব্য" value={airmen.fields.remarks || ''} onChange={(v) => airmen.set('remarks', v)} />
-          <Field label="প্রতিলিপি প্রাপক (১)" value={airmen.fields.copy1 || ''} onChange={(v) => airmen.set('copy1', v)} />
-          <Field label="প্রতিলিপি প্রাপক (২)" value={airmen.fields.copy2 || ''} onChange={(v) => airmen.set('copy2', v)} />
-          <Field label="প্রতিলিপি প্রাপক (৩)" value={airmen.fields.copy3 || ''} onChange={(v) => airmen.set('copy3', v)} />
+          <Field label="প্রতিলিপি প্রাপক (১)" bn lang={inputLang} value={airmen.fields.copy1 || ''} onChange={(v) => airmen.set('copy1', v)} />
+          <Field label="প্রতিলিপি প্রাপক (২)" bn lang={inputLang} value={airmen.fields.copy2 || ''} onChange={(v) => airmen.set('copy2', v)} />
+          <Field label="প্রতিলিপি প্রাপক (৩)" bn lang={inputLang} value={airmen.fields.copy3 || ''} onChange={(v) => airmen.set('copy3', v)} />
         </>
       );
     }
@@ -517,10 +563,10 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             signerRank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn),
           } : {}) }));
         }} />
-        <Field label="পদবী" value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
-        <Field label="নাম" value={prottoyon.fields.name} onChange={(v) => prottoyon.set('name', v)} />
-        <Field label="ট্রেড" value={prottoyon.fields.trade} onChange={(v) => prottoyon.set('trade', v)} />
-        <label className="block">
+        <Field label="পদবী" bn lang={inputLang} value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
+        <Field label="নাম" bn lang={inputLang} value={prottoyon.fields.name} onChange={(v) => prottoyon.set('name', v)} />
+        <Field label="ট্রেড" bn lang={inputLang} value={prottoyon.fields.trade} onChange={(v) => prottoyon.set('trade', v)} />
+        <label className="block min-w-0">
           <span className={labelCls}>উইং / ফ্লাইট / ইউনিট (tick)</span>
           <select className={inputCls} value={prottoyon.fields.wingType || 'ইউনিট'} onChange={(e) => prottoyon.set('wingType', e.target.value)}>
             <option value="উইং">উইং</option>
@@ -528,17 +574,15 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             <option value="ইউনিট">ইউনিট</option>
           </select>
         </label>
-        <Field label="উইং/ফ্লাইট/ইউনিট" value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
-        <Field label="ঘাঁটি" value={prottoyon.fields.base} onChange={(v) => prottoyon.set('base', v)} />
+        <Field label="উইং/ফ্লাইট/ইউনিট" bn lang={inputLang} value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
+        <Field label="ঘাঁটি" bn lang={inputLang} value={prottoyon.fields.base} onChange={(v) => prottoyon.set('base', v)} />
       </>
     );
     return (
       <>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="হইতে" type="date" value={prottoyon.fields.from} onChange={(v) => prottoyon.set('from', v)} />
-          <Field label="পর্যন্ত" type="date" value={prottoyon.fields.to} onChange={(v) => prottoyon.set('to', v)} />
-        </div>
-        <p className="text-sm text-emerald-300">মোট: {bn(dayCount(prottoyon.fields.from, prottoyon.fields.to))} দিন</p>
+        <DateField label="হইতে" bn value={prottoyon.fields.from} onChange={(v) => prottoyon.set('from', v)} />
+        <DateField label="পর্যন্ত" bn value={prottoyon.fields.to} onChange={(v) => prottoyon.set('to', v)} />
+        <p className="col-span-2 lg:col-span-4 text-sm text-emerald-300">মোট: {bn(dayCount(prottoyon.fields.from, prottoyon.fields.to))} দিন</p>
         <Field label="শুকনা রেশন আইভি নং" value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
       </>
     );
@@ -567,24 +611,52 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
           <div className={`flex lg:grid ${TABS[view].length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} items-center gap-1 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
             {TABS[view].map((tab) => {
               const isActive = formExpanded && activeTab === tab.id;
+              const isHidden = hiddenTabs.has(`${view}:${tab.id}`);
               return (
-                <button
+                <div
                   key={tab.id}
-                  type="button"
-                  aria-expanded={isActive}
-                  onClick={() => {
-                    if (formExpanded && activeTab === tab.id) setFormExpanded(false);
-                    else { setActiveTab(tab.id); setFormExpanded(true); }
-                  }}
-                  className={`px-3 py-2.5 rounded-lg border text-left transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 lg:min-w-0 ${
+                  className={`rounded-lg border flex items-stretch overflow-hidden whitespace-nowrap shrink-0 lg:min-w-0 transition-colors ${
                     isActive
-                      ? 'bg-emerald-500/15 border-emerald-500/60 text-white'
-                      : 'bg-[#111C31] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                      ? isHidden
+                        ? 'bg-amber-500/10 border-amber-500/50 text-amber-100'
+                        : 'bg-emerald-500/15 border-emerald-500/60 text-white'
+                      : isHidden
+                        ? 'bg-[#0D1628] border-slate-800/80 text-slate-500'
+                        : 'bg-[#111C31] border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
                   }`}
                 >
-                  <span className={isActive ? 'text-emerald-400' : 'text-emerald-400/80'}>{tab.icon}</span>
-                  <span className="text-xs sm:text-sm font-semibold truncate">{tab.title}</span>
-                </button>
+                  <button
+                    type="button"
+                    aria-expanded={isActive}
+                    title={`${tab.title}${isHidden ? ' (Hidden)' : ''}`}
+                    onClick={() => {
+                      if (formExpanded && activeTab === tab.id) setFormExpanded(false);
+                      else { setActiveTab(tab.id); setFormExpanded(true); }
+                    }}
+                    className="px-2.5 py-1.5 text-left flex items-center gap-1.5 min-w-0 flex-1"
+                  >
+                    <span className={`shrink-0 ${isHidden ? 'text-amber-400/70' : isActive ? 'text-emerald-400' : 'text-emerald-400/80'}`}>{tab.icon}</span>
+                    <span className={`text-[11px] sm:text-xs font-semibold truncate ${isHidden ? 'line-through opacity-75' : ''}`}>{tab.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={isHidden ? `Show ${tab.title} in document` : `Hide ${tab.title} from document`}
+                    aria-label={isHidden ? `Show ${tab.title} in document` : `Hide ${tab.title} from document`}
+                    onClick={() =>
+                      setHiddenTabs((prev) => {
+                        const next = new Set(prev);
+                        const k = `${view}:${tab.id}`;
+                        if (next.has(k)) next.delete(k); else next.add(k);
+                        return next;
+                      })
+                    }
+                    className={`px-2 flex items-center justify-center border-l transition-colors shrink-0 ${
+                      isActive ? 'border-emerald-500/30' : 'border-slate-800'
+                    } ${!isHidden ? 'text-emerald-400 hover:bg-emerald-500/15' : 'text-amber-400 hover:bg-amber-500/15'}`}
+                  >
+                    {!isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -603,11 +675,38 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
               <span className="text-xs font-semibold text-emerald-400 truncate">
                 {TABS[view].find((t) => t.id === activeTab)?.title}
               </span>
-              <span className="text-[11px] text-slate-500 flex items-center gap-1 shrink-0">
-                <Save className="w-3 h-3" /> Draft auto-save ({settings.defaultUnit})
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <div
+                  className="inline-flex items-center rounded-md border border-slate-700 bg-[#111C31] p-0.5 text-[11px] font-medium"
+                  role="group"
+                  aria-label="Bangla or English input mode"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setInputLang('bn')}
+                    className={`px-2 py-0.5 rounded transition-colors ${inputLang === 'bn' ? 'bg-emerald-500 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}
+                  >
+                    বাংলা
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInputLang('en')}
+                    className={`px-2 py-0.5 rounded transition-colors ${inputLang === 'en' ? 'bg-emerald-500 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}
+                  >
+                    English
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFormExpanded(false)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white shrink-0"
+                >
+                  <span>Hide</span>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-            <div className="grid gap-2.5 sm:grid-cols-2">{tabContent()}</div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">{tabContent()}</div>
           </div>
         ) : null}
       </div>
@@ -616,7 +715,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       <div className="bg-[#080E1B] border border-slate-800 rounded-xl overflow-hidden flex flex-col">
         <div className="bg-[#0C1526] px-2.5 sm:px-3.5 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0 text-[11px] sm:text-xs">
-            <span className="font-semibold text-white whitespace-nowrap">A4 Preview</span>
+            <span className="font-semibold text-white whitespace-nowrap">{pageSetup.size === 'Legal' ? 'Legal Preview' : 'A4 Preview'}</span>
             <span className="text-slate-600" aria-hidden="true">·</span>
             {blankCount > 0 ? (
               <span className="text-slate-400 truncate tabular-nums">
@@ -656,33 +755,87 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
         </div>
 
         {setupOpen ? (
-          <div className="border-b border-slate-800 bg-[#0F1A2E] px-3 sm:px-4 py-2.5 flex items-end gap-3 text-xs">
+          <div className="border-b border-slate-800 bg-[#0F1A2E] px-3 sm:px-4 py-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 items-end text-xs">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Margin (mm)</label>
+              <label className="block text-[11px] text-slate-400 mb-1">Paper Size</label>
               <select
-                value={marginMm}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMarginMm(v);
-                  localStorage.setItem('officemate-tdy-margin-mm', String(v));
-                }}
-                className="px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                value={pageSetup.size}
+                onChange={(e) => setPageSetup((v) => ({ ...v, size: e.target.value as 'A4' | 'Legal' }))}
+                className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
-                <option value={10}>10</option><option value={15}>15</option><option value={20}>20</option>
+                <option value="A4">A4</option>
+                <option value="Legal">Legal</option>
               </select>
             </div>
-            <p className="text-[11px] text-slate-500 pb-1.5">A4 · PDF export উপরের Export button থেকে</p>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Font (pt)</label>
+              <input
+                type="number" min={9} max={18} value={pageSetup.fontSize}
+                onChange={(e) => setPageSetup((v) => ({ ...v, fontSize: Math.min(18, Math.max(9, Number(e.target.value) || 12)) }))}
+                className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Line Spacing</label>
+              <select
+                value={pageSetup.lineHeight}
+                onChange={(e) => setPageSetup((v) => ({ ...v, lineHeight: Number(e.target.value) }))}
+                className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              >
+                <option value={1.15}>1.15</option>
+                <option value={1.25}>1.25</option>
+                <option value={1.35}>1.35</option>
+                <option value={1.45}>1.45</option>
+                <option value={1.6}>1.60</option>
+                <option value={1.8}>1.80</option>
+              </select>
+            </div>
+            {(['top', 'bottom', 'left', 'right'] as const).map((side) => (
+              <div key={side}>
+                <label className="block text-[11px] text-slate-400 capitalize mb-1">{side} (mm)</label>
+                <input
+                  type="number" step={0.5} min={5} max={45} value={pageSetup.margins[side]}
+                  onChange={(e) =>
+                    setPageSetup((v) => ({
+                      ...v,
+                      margins: { ...v.margins, [side]: Math.min(45, Math.max(5, Number(e.target.value) || 10)) },
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 bg-[#111C31] text-white border border-slate-700 rounded-lg tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+            ))}
+            <div>
+              <button
+                type="button"
+                onClick={() => setPageSetup({ size: 'A4', fontSize: 12, lineHeight: 1.45, margins: { top: 15, bottom: 15, left: 15, right: 15 } })}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 bg-[#111C31] border border-slate-700 rounded-lg hover:text-white hover:border-slate-600 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            </div>
           </div>
         ) : null}
 
-        <div ref={previewWrapRef} className="w-full overflow-auto p-1 sm:p-2.5">
+        <div ref={previewWrapRef} className="w-full overflow-hidden p-1 sm:p-2.5">
           <div className="w-full flex flex-col items-center">
-            <div style={{ width: `${794 * previewScale}px`, height: `${1123 * previewScale}px`, overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${(pageSetup.size === 'Legal' ? 215.9 : 210) * 3.7795 * previewScale * (pageSetup.fontSize / 12)}px`,
+                height: `${(pageSetup.size === 'Legal' ? 355.6 : 297) * 3.7795 * previewScale * (pageSetup.fontSize / 12)}px`,
+                overflow: 'hidden',
+              }}
+            >
               <div
                 className="bg-white text-black shadow-xl"
                 style={{
-                  width: '210mm', minHeight: '297mm', padding: `${marginMm}mm`,
-                  transform: `scale(${previewScale})`, transformOrigin: 'top left',
+                  width: pageSetup.size === 'Legal' ? '215.9mm' : '210mm',
+                  minHeight: pageSetup.size === 'Legal' ? '355.6mm' : '297mm',
+                  padding: `${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm`,
+                  lineHeight: pageSetup.lineHeight,
+                  transform: `scale(${previewScale * (pageSetup.fontSize / 12)})`,
+                  transformOrigin: 'top left',
                 }}
                 dangerouslySetInnerHTML={{ __html: html }}
               />

@@ -39,11 +39,11 @@ export const BANGLA_MONTHS_SHORT = [
   'জানু',
   'ফেব্রু',
   'মার্চ',
-  'এপ্রিল',
+  'এপ্রি',
   'মে',
   'জুন',
-  'জুলাই',
-  'আগস্ট',
+  'জুলা',
+  'আগ',
   'সেপ্টে',
   'অক্টো',
   'নভে',
@@ -60,9 +60,11 @@ const BANGLA_MONTH_ALIASES: Record<string, number> = {
   'ফেব': 1,
   'মার্চ': 2,
   'এপ্রিল': 3,
+  'এপ্রি': 3,
   'মে': 4,
   'জুন': 5,
   'জুলাই': 6,
+  'জুলা': 6,
   'আগস্ট': 7,
   'অগাস্ট': 7,
   'আগ': 7,
@@ -93,7 +95,7 @@ export function formatBanglaDate(dateInput: Date | string): string {
     return typeof dateInput === 'string' ? dateInput : '';
   }
   const dd = toBanglaDigits(String(date.getDate()).padStart(2, '0'));
-  const mon = BANGLA_MONTHS[date.getMonth()] ?? '';
+  const mon = BANGLA_MONTHS_SHORT[date.getMonth()] ?? '';
   const yy = toBanglaDigits(String(date.getFullYear()).slice(-2));
   return `${dd} ${mon} ${yy}`;
 }
