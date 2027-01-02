@@ -265,7 +265,7 @@ function prottoyonHtml(f: Fields, setup: FormSetup): string {
   const days = dayCount(f.from, f.to);
   const para = `text-align:justify;line-height:${(setup.lineHeight * 1.3).toFixed(2)}`;
   const sigLine = (label: string, v: string) =>
-    `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
+    `<div style="display:flex;align-items:flex-end"><span style="width:16mm;flex:none">${label}</span><span style="flex:1;border-bottom:1px dotted #000;text-align:left;padding-left:2mm;font-weight:bold">${esc(v) || '&nbsp;'}</span></div>`;
   const sigWidthMm = Math.min(100, Math.max(52, 30 + (f.name || '').length * 2.4 * (setup.fontSize / 12)));
   const sigBlock = (name: string, rank: string) => `
     <div style="margin-left:auto;width:${sigWidthMm.toFixed(1)}mm;max-width:62%;line-height:1.35;margin-top:3mm">
