@@ -966,7 +966,7 @@ export const INITIAL_TEMPLATES: Template[] = [
       'Official 2-page Legal Bangla Leave Application form (বিএএফ ফরম-১০০৯৬) with reverse Address On Leave & Certificate.',
     isBuiltIn: true,
     createdAt: '2026-11-25T11:00:00.000Z',
-    updatedAt: '2026-11-29T01:25:00.000Z',
+    updatedAt: '2027-01-02T08:12:00.000Z',
     pageSettings: {
       size: 'Legal',
       margins: { top: 12, right: 16, bottom: 10, left: 16 },
@@ -1015,19 +1015,8 @@ export const INITIAL_TEMPLATES: Template[] = [
       { id: 'f10096-to', key: 'leave_to_bn', label: 'পর্যন্ত', type: 'text', required: false, defaultValue: '' },
       { id: 'f10096-entitled', key: 'entitled_days_bn', label: 'চলতি বছরের প্রাপ্য ছুটি (দিন)', type: 'text', required: false, defaultValue: '' },
       { id: 'f10096-reasons', key: 'leave_reasons_bn', label: 'ছুটির কারণসমূহ', type: 'textarea', required: false, defaultValue: '' },
-      { id: 'f10096-tr-from', key: 'travel_from_1', label: 'ভ্রমণ হইতে', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-tr-to', key: 'travel_to_1', label: 'ভ্রমণ পর্যন্ত', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-tr-for', key: 'travel_for_1', label: 'কাহার জন্য', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-self', key: 'travel_self', label: 'নিজ', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-wife', key: 'travel_wife', label: 'স্ত্রী', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-o12', key: 'travel_child_o12', label: '১২ বছরের উর্দ্ধে', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-u12', key: 'travel_child_u12', label: '১২ বছরের নিম্নে', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-pa-from', key: 'prev_annual_from', label: 'বার্ষিক ছুটি (হইতে)', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-pa-to', key: 'prev_annual_to', label: 'বার্ষিক ছুটি (পর্যন্ত)', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-pa-days', key: 'prev_annual_days', label: 'বার্ষিক ছুটি (দিন)', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-pc-from', key: 'prev_casual_from', label: 'নৈমিত্তিক ছুটি (হইতে)', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-pc-to', key: 'prev_casual_to', label: 'নৈমিত্তিক ছুটি (পর্যন্ত)', type: 'text', required: false, defaultValue: '' },
-      { id: 'f10096-pc-days', key: 'prev_casual_days', label: 'নৈমিত্তিক ছুটি (দিন)', type: 'text', required: false, defaultValue: '' },
+      { id: 'f10096-pa-days', key: 'prev_annual_days', label: 'বার্ষিক ছুটি (দিন)', type: 'text', required: false, defaultValue: '৬০' },
+      { id: 'f10096-pc-days', key: 'prev_casual_days', label: 'নৈমিত্তিক ছুটি (দিন)', type: 'text', required: false, defaultValue: '২০' },
       { id: 'f10096-app-date', key: 'application_date_bn', label: 'আবেদনের তারিখ', type: 'text', required: false, defaultValue: '' },
       { id: 'f10096-col-date', key: 'collect_date_bn', label: 'সংগ্রহ তারিখ', type: 'text', required: false, defaultValue: '' },
       { id: 'f10096-col-time', key: 'collect_time_bn', label: 'সংগ্রহ সময়', type: 'text', required: false, defaultValue: '' },
@@ -1080,9 +1069,9 @@ export const INITIAL_TEMPLATES: Template[] = [
             <tbody>
               <tr>
                 <td rowspan="3" class="om-no-left om-no-bottom om-no-right" style="width: 46%; padding: 2px 6px 2px 0;">
-                  <div class="om-295-row"><span class="om-295-dot">{{travel_from_1}}</span><span class="om-295-lbl">হইতে</span></div>
-                  <div class="om-295-row"><span class="om-295-dot">{{travel_to_1}}</span><span class="om-295-lbl">পর্যন্ত</span></div>
-                  <div class="om-295-row"><span class="om-295-dot">{{travel_for_1}}</span><span class="om-295-lbl">কাহার জন্য</span></div>
+                  <div class="om-295-row"><span class="om-295-dot">&nbsp;</span><span class="om-295-lbl">হইতে</span></div>
+                  <div class="om-295-row"><span class="om-295-dot">&nbsp;</span><span class="om-295-lbl">পর্যন্ত</span></div>
+                  <div class="om-295-row"><span class="om-295-dot">&nbsp;</span><span class="om-295-lbl">কাহার জন্য</span></div>
                   <div class="om-295-row"><span class="om-295-dot">&nbsp;</span><span class="om-295-lbl">হইতে</span></div>
                   <div class="om-295-row"><span class="om-295-dot">&nbsp;</span><span class="om-295-lbl">পর্যন্ত</span></div>
                   <div class="om-295-row"><span class="om-295-dot">&nbsp;</span><span class="om-295-lbl">কাহার জন্য</span></div>
@@ -1093,10 +1082,10 @@ export const INITIAL_TEMPLATES: Template[] = [
                 <td class="om-no-right" style="width: 18%; text-align: center;">১২ বছরের নিম্নে</td>
               </tr>
               <tr>
-                <td style="text-align: center; height: 30px;">{{travel_self}}</td>
-                <td style="text-align: center;">{{travel_wife}}</td>
-                <td style="text-align: center;">{{travel_child_o12}}</td>
-                <td class="om-no-right" style="text-align: center;">{{travel_child_u12}}</td>
+                <td style="text-align: center; height: 30px;">&nbsp;</td>
+                <td style="text-align: center;">&nbsp;</td>
+                <td style="text-align: center;">&nbsp;</td>
+                <td class="om-no-right" style="text-align: center;">&nbsp;</td>
               </tr>
               <tr>
                 <td class="om-no-bottom" style="height: 30px;">&nbsp;</td>
@@ -1119,14 +1108,14 @@ export const INITIAL_TEMPLATES: Template[] = [
               </tr>
               <tr>
                 <td class="om-no-left" style="height: 32px; text-align: center; vertical-align: middle;">বার্ষিক</td>
-                <td style="text-align: center; vertical-align: middle;">{{prev_annual_from}}</td>
-                <td style="text-align: center; vertical-align: middle;">{{prev_annual_to}}</td>
+                <td style="text-align: center; vertical-align: middle;">-</td>
+                <td style="text-align: center; vertical-align: middle;">-</td>
                 <td class="om-no-right" style="text-align: center; vertical-align: middle;">{{prev_annual_days}}</td>
               </tr>
               <tr>
                 <td class="om-no-left" style="height: 32px; text-align: center; vertical-align: middle;">নৈমিত্তিক</td>
-                <td style="text-align: center; vertical-align: middle;">{{prev_casual_from}}</td>
-                <td style="text-align: center; vertical-align: middle;">{{prev_casual_to}}</td>
+                <td style="text-align: center; vertical-align: middle;">-</td>
+                <td style="text-align: center; vertical-align: middle;">-</td>
                 <td class="om-no-right" style="text-align: center; vertical-align: middle;">{{prev_casual_days}}</td>
               </tr>
             </tbody>

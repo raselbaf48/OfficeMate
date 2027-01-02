@@ -55,9 +55,10 @@ const OFFR_DEFAULTS: Fields = {
   unit: '', base: '', act: '', signerName: '', signerRank: '', signerAppt: '',
 };
 const AIRMEN_DEFAULTS: Fields = {
-  category: 'বিমানসেনাকে', purpose: 'অস্থায়ী কর্তব্য', authority: 'AOC', authDate: '', formDate: '',
-  signerName: '', signerRank: '', signerAppt: '', signerUnit: '',
-  departure: '', arrival: '', destination: '', mode: 'By Road',
+  category: 'বিমানসেনাকে', purpose: "অস্থায়ী ডিউটি'তে", authority: 'OC 155 UASU BAF', authDate: '', formDate: '',
+  signerName: '', signerRank: '', signerAppt: '', signerUnit: '155 UASU BAF',
+  departure: '', arrival: '', arrivalTime: '', destination: '', mode: 'By Road', remarks: '',
+  copy1: 'বিএএফ রেকর্ড অফিস', copy2: 'বাবিবা জহরুল হক', copy3: 'ফাইল কপি',
 };
 const PROTTOYON_DEFAULTS: Fields = {
   bdNo: '', rank: '', name: '', trade: '', wingType: 'ইউনিট', wingUnit: '', base: 'বি বা ঘাঁটি জহুরুল হক',
@@ -128,68 +129,91 @@ function offrHtml(f: Fields): string {
 
 interface AirmenRow { bdNo: string; rank: string; name: string; trade: string; remarks: string }
 
-function airmenHtml(f: Fields, rows: AirmenRow[]): string {
-  const totalRows = Math.max(12, rows.length);
+function airmenHtml(rawF: Fields, rows: AirmenRow[]): string {
+  const f: Fields = {
+    ...rawF,
+    category: ['বিমানসেনাকে', 'বিমানসেনাদেরকে'].includes(rawF.category) ? rawF.category : 'বিমানসেনাকে',
+    purpose: ["অস্থায়ী ডিউটি'তে", 'ডিটাচমেন্ট', 'পোস্টিং'].includes(rawF.purpose) ? rawF.purpose : "অস্থায়ী ডিউটি'তে",
+    authority: !rawF.authority || rawF.authority === 'AOC' ? 'OC 155 UASU BAF' : rawF.authority,
+    copy1: rawF.copy1 || 'বিএএফ রেকর্ড অফিস',
+    copy2: rawF.copy2 || 'বাবিবা জহরুল হক',
+    copy3: rawF.copy3 || 'ফাইল কপি',
+  };
+  const totalRows = Math.max(14, rows.length);
   const emptyCount = totalRows - rows.length;
-  const cell = 'border-left:1px solid #000;border-bottom:1px solid #000;padding:1.6mm 2mm;vertical-align:middle';
+  const cell = 'border-left:1px solid #000;border-bottom:1px solid #000;padding:1.4mm 2mm;vertical-align:middle;height:6.5mm';
+  const remarksCell =
+    `<td rowspan="${totalRows}" style="${cell};text-align:center;vertical-align:top;padding-top:2mm;font-weight:bold">${esc(f.remarks || '')}</td>`;
   const bodyRows = rows
     .map(
-      (r) =>
+      (r, i) =>
         `<tr style="font-weight:bold"><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.rank)}</td>` +
         `<td style="${cell}">${esc(r.name)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.trade)}</td>` +
-        `<td style="${cell};text-align:center">${esc(r.remarks)}</td></tr>`,
+        (i === 0 ? remarksCell : '') +
+        `</tr>`,
     )
     .join('');
-  const emptyRows = Array.from({ length: emptyCount }, () =>
-    `<tr>${'<td style="' + cell + ';height:7mm"></td>'.repeat(5)}</tr>`,
+  const emptyRows = Array.from({ length: emptyCount }, (_, i) =>
+    `<tr>${`<td style="${cell};border-left:none"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td>`}` +
+    (rows.length === 0 && i === 0 ? remarksCell : '') +
+    `</tr>`,
   ).join('');
   const zLine =
     emptyCount > 0
-      ? `<svg style="position:absolute;left:38%;top:0;width:38%;height:100%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="2,4 98,4 8,96" fill="none" stroke="#000" stroke-width="0.7"/></svg>`
+      ? `<svg style="position:absolute;left:16%;top:${((rows.length + 1) / (totalRows + 1)) * 100}%;width:56%;height:${(emptyCount / (totalRows + 1)) * 100}%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="2,3 58,3 58,97 98,97" fill="none" stroke="#000" stroke-width="1.1"/></svg>`
       : '';
-  const para = 'text-align:justify;line-height:1.9';
+  const para = 'text-align:justify;line-height:1.95';
+  const line = (v: string, w: string) =>
+    `<span style="display:inline-block;border-bottom:1px solid #000;min-width:${w};text-align:center;font-weight:bold;padding:0 3mm">${esc(v) || '&nbsp;'}</span>`;
+  const monthYear = f.formDate
+    ? new Date(`${f.formDate}T00:00:00`).toLocaleDateString('en-GB', { month: 'short', year: '2-digit' })
+    : '';
+  const arrivalText = [fmtDate(f.arrival), f.arrivalTime ? `(${f.arrivalTime})` : ''].filter(Boolean).join(' ');
   return `
   <div style="font-family:'Noto Serif Bengali','Tiro Bangla',serif;font-size:12.5pt;color:#000">
-    <div style="text-align:right">বিএএফ ফরম-১০১৪৪<br/>(সংশোধিত)</div>
-    <div style="text-align:center;font-size:17pt;font-weight:bold;margin:4mm 0 6mm">বাংলাদেশ বিমান বাহিনী ভ্রমণ নির্দেশমালা</div>
+    <div style="text-align:right">বি এ এফ ফরম-১০১৪৪<br/>(সংশোধিত)</div>
+    <div style="text-align:center;font-size:18pt;font-weight:bold;margin:5mm 0 7mm">বাংলাদেশ বিমান বাহিনী ভ্রমণ নির্দেশনামা</div>
     <div>যাহাকে প্রযোজ্য</div>
-    <p style="${para};text-indent:12mm;margin:2mm 0">বাংলাদেশ বিমান বাহিনী নিম্নলিখিত ${strikeOptions(['বিমানসেনাকে', 'সেনাদেরকে', 'এমওডিসি (এয়ার)'], f.category)} ${strikeOptions(['অস্থায়ী কর্তব্য', 'ডিটাচমেন্ট', 'পোস্টিং'], f.purpose)}-এ প্রস্থান করিতে নির্দেশ দেওয়া হইল।</p>
-    <p style="${para};margin:2mm 0">অধিকার পত্র${dots(f.authority, 30)}তারিখ${dots(fmtDate(f.authDate), 30)}এই ভ্রমণ কম খরচে ত্বরান্বিত করার নিমিত্তে প্রয়োজনীয় তথ্যাবলি ও অন্যান্য সুযোগ-সুবিধা প্রদানের জন্য অনুরোধ করা যাইতেছে।</p>
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8mm">
-      <div>তারিখ${dots(fmtDate(f.formDate), 28)}</div>
-      <div style="text-align:left;line-height:1.7;width:72mm">
-        <div style="display:flex;align-items:flex-end">স্বাক্ষর<span style="flex:1;border-bottom:1px dotted #000">&nbsp;</span></div>
-        ${b(f.signerName)}<br/>${b(f.signerRank)}<br/>${b(f.signerAppt)}<br/>
-        <div style="display:flex;align-items:flex-end"><span style="flex:1;border-bottom:1px dotted #000;text-align:center;font-weight:bold">${esc(f.signerUnit) || '&nbsp;'}</span>ঘাঁটি/ইউনিট</div>
+    <p style="${para};text-indent:14mm;margin:3mm 0">বাংলাদেশ বিমান বাহিনী নিম্নলিখিত ${strikeOptions(['বিমানসেনাকে', 'বিমানসেনাদেরকে'], f.category)} ${strikeOptions(["অস্থায়ী ডিউটি'তে", 'ডিটাচমেন্ট', 'পোস্টিং'], f.purpose)}-এ প্রস্থান করিতে নির্দেশ দেওয়া হইল।</p>
+    <div style="display:flex;align-items:flex-end;gap:3mm;margin-top:5mm"><span style="flex:none">অধিকার পত্র</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.authority) || '&nbsp;'}</span><span style="flex:none">তারিখ</span><span style="border-bottom:1px solid #000;min-width:34mm;text-align:center;font-weight:bold">${esc(fmtDate(f.authDate)) || '&nbsp;'}</span></div>
+    <p style="${para};margin:4mm 0">এই ভ্রমণ কম খরচে ত্বরান্বিত করার নিমিত্তে প্রয়োজনীয় তথ্যাবলী ও অন্যান্য সুযোগ-সুবিধা প্রদানের জন্য অনুরোধ করা যাইতেছে।</p>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6mm">
+      <div>তারিখ${line(monthYear, '30mm')}</div>
+      <div style="line-height:1.65;width:78mm">
+        <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">দস্তখত</span><span style="flex:1;border-bottom:1px solid #000">&nbsp;</span></div>
+        <div style="margin-left:16mm;font-weight:bold">${esc(f.signerName)}<br/>${esc(f.signerRank)}<br/>${esc(f.signerAppt)}</div>
+        <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold;margin-left:16mm">${esc(f.signerUnit) || '&nbsp;'}</span><span style="flex:none">ঘাঁটি/ইউনিট</span></div>
       </div>
     </div>
-    <div style="position:relative;margin-top:6mm">
-      <table style="width:100%;border-collapse:collapse;border-top:1px solid #000;border-bottom:1px solid #000">
-        <tr>
-          <th style="${cell};border-left:none;width:17%">সার্ভিস নং</th>
-          <th style="${cell};width:19%">পদ মর্যাদা</th>
-          <th style="${cell};width:32%">নাম</th>
-          <th style="${cell};width:15%">পেশা</th>
+    <div style="position:relative;margin-top:5mm">
+      <table style="width:100%;border-collapse:collapse;border:1px solid #000">
+        <tr style="font-weight:bold;text-align:center">
+          <th style="${cell};border-left:none;width:16%">সার্ভিস নং</th>
+          <th style="${cell};width:17%">পদ মর্যাদা</th>
+          <th style="${cell};width:34%">নাম</th>
+          <th style="${cell};width:16%">পেশা</th>
           <th style="${cell};width:17%">মন্তব্য</th>
         </tr>
         ${bodyRows}${emptyRows}
       </table>
       ${zLine}
     </div>
-    <div style="line-height:2.1;margin-top:6mm">
-      রওয়ানা হইবার তারিখ${dots(fmtDate(f.departure), 30)}পৌছিবার তারিখ${dots(fmtDate(f.arrival), 30)}<br/>
-      গন্তব্যস্থান (ঘাঁটি/ইউনিট)${dots(f.destination, 70)}<br/>
-      ভ্রমণ পদ্ধতি/মাধ্যম${dots(f.mode, 70)}
+    <div style="line-height:2.2;margin-top:5mm">
+      <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">রওয়ানা হইবার তারিখ</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(fmtDate(f.departure)) || '&nbsp;'}</span><span style="flex:none">পৌছিবার তারিখ</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(arrivalText) || '&nbsp;'}</span></div>
+      <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">গন্তব্যস্থান (ঘাঁটি/ইউনিট)</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.destination) || '&nbsp;'}</span></div>
+      <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">ভ্রমণ পদ্ধতি/মাধ্যম</span><span style="flex:1;border-bottom:1px solid #000;text-align:center;font-weight:bold">${esc(f.mode) || '&nbsp;'}</span></div>
     </div>
-    <div style="margin-top:6mm;line-height:1.9">
-      <span style="display:inline-block;width:42mm">প্রতিলিপি প্রাপক :</span>(১)&nbsp;&nbsp;বিএএফ রেকর্ড অফিস<br/>
-      <span style="display:inline-block;width:42mm"></span>(২)&nbsp;&nbsp;প্রভোস্ট মার্শাল পরিদপ্তর<br/>
-      <span style="display:inline-block;width:42mm"></span>(৩)&nbsp;&nbsp;ফাইল কপি
+    <div style="margin-top:5mm;line-height:2">
+      <span style="display:inline-block;width:40mm">প্রতিলিপি প্রাপকঃ</span>(১)&nbsp;&nbsp;<strong>${esc(f.copy1)}</strong><br/>
+      <span style="display:inline-block;width:40mm"></span>(২)&nbsp;&nbsp;<strong>${esc(f.copy2)}</strong><br/>
+      <span style="display:inline-block;width:40mm"></span>(৩)&nbsp;&nbsp;<strong>${esc(f.copy3)}</strong>
     </div>
-    <div style="font-weight:bold;font-size:14pt;margin-top:8mm">অন্যান্য নির্দেশ</div>
-    <p style="${para};text-indent:10mm;margin:2mm 0">প্রতিলিপি রেকর্ড অফিস ও গ্রহিতা ঘাঁটি/ইউনিটে পাঠাইতে হইবে। ভ্রমণ আরম্ভ করিবার পূর্বে বাহককে অবশ্যই ঘাঁটি/ইউনিট এয়ারম্যান্স ফ্লাইট হইতে এলআরসি সংগ্রহ করিতে হইবে এবং গন্তব্যস্থানে পৌছিবার পর ফরমখানি অর্ডালি রুমে হস্তান্তর করিতে হইবে।</p>
+    <div style="font-weight:bold;font-size:14pt;margin-top:6mm">অন্যান্য নির্দেশঃ</div>
+    <p style="${para};text-indent:12mm;margin:2mm 0">প্রতিলিপি রেকর্ড অফিস ও গ্রহীতা ঘাঁটি/ইউনিটে পাঠাইতে হইবে।</p>
+    <p style="${para};text-indent:12mm;margin:2mm 0">ভ্রমণ আরম্ভ করিবার পূর্বে বাহককে অবশ্যই ঘাঁটি/ইউনিট ওয়ারেন্ট অফিসার ফ্লাইট হইতে এল আর সি, সংগ্রহ করিতে হইবে এবং গন্তব্যস্থানে পৌছিবার পর ফরমখানি অর্ডালি রুমে হস্তান্তর করিতে হইবে।</p>
+    <div style="font-size:9pt;margin-top:10mm">বিএএফ প্রেস-এ-৩৭১৬-৩,০০০ প্যাড-০৯-১২-২০১৩</div>
   </div>`;
 }
 
@@ -431,12 +455,6 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
                   setRows((all) => all.map((x, j) => j === i ? { ...x, bdNo: v, ...(p ? { rank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn), name: p.name, trade: toEnglishTrade(p.trade, settings.trades, settings.tradesBn) } : {}) } : x));
                 }} />
               <span className="flex-1 truncate">{r.rank} {r.name}{r.trade ? ` · ${r.trade}` : ''}</span>
-              <input
-                className="w-24 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs"
-                placeholder="মন্তব্য"
-                value={r.remarks}
-                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, remarks: e.target.value } : x)))}
-              />
               <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400"
                 onClick={() => setRows((all) => all.filter((_, j) => j !== i))}>
                 <Trash2 className="w-4 h-4" />
@@ -446,13 +464,13 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
           <label className="block">
             <span className={labelCls}>কারা যাবে</span>
             <select className={inputCls} value={airmen.fields.category} onChange={(e) => airmen.set('category', e.target.value)}>
-              <option>বিমানসেনাকে</option><option>সেনাদেরকে</option><option>এমওডিসি (এয়ার)</option>
+              <option>বিমানসেনাকে</option><option>বিমানসেনাদেরকে</option>
             </select>
           </label>
           <label className="block">
             <span className={labelCls}>কাজের ধরন</span>
             <select className={inputCls} value={airmen.fields.purpose} onChange={(e) => airmen.set('purpose', e.target.value)}>
-              <option>অস্থায়ী কর্তব্য</option><option>ডিটাচমেন্ট</option><option>পোস্টিং</option>
+              <option>অস্থায়ী ডিউটি'তে</option><option>ডিটাচমেন্ট</option><option>পোস্টিং</option>
             </select>
           </label>
         </>
@@ -476,8 +494,13 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             <Field label="রওয়ানা হইবার তারিখ" type="date" value={airmen.fields.departure} onChange={(v) => airmen.set('departure', v)} />
             <Field label="পৌছিবার তারিখ" type="date" value={airmen.fields.arrival} onChange={(v) => airmen.set('arrival', v)} />
           </div>
+          <Field label="পৌছিবার সময় (যেমন 1300 Hrs)" value={airmen.fields.arrivalTime || ''} onChange={(v) => airmen.set('arrivalTime', v)} />
           <Field label="গন্তব্যস্থান (ঘাঁটি/ইউনিট)" value={airmen.fields.destination} onChange={(v) => airmen.set('destination', v)} />
           <Field label="ভ্রমণ পদ্ধতি/মাধ্যম" value={airmen.fields.mode} onChange={(v) => airmen.set('mode', v)} />
+          <Field label="মন্তব্য" value={airmen.fields.remarks || ''} onChange={(v) => airmen.set('remarks', v)} />
+          <Field label="প্রতিলিপি প্রাপক (১)" value={airmen.fields.copy1 || ''} onChange={(v) => airmen.set('copy1', v)} />
+          <Field label="প্রতিলিপি প্রাপক (২)" value={airmen.fields.copy2 || ''} onChange={(v) => airmen.set('copy2', v)} />
+          <Field label="প্রতিলিপি প্রাপক (৩)" value={airmen.fields.copy3 || ''} onChange={(v) => airmen.set('copy3', v)} />
         </>
       );
     }

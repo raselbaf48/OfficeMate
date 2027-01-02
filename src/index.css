@@ -322,6 +322,13 @@ html[data-theme='light'] .shadow-emerald-950\/40 {
 *::after {
   scrollbar-width: none;
   -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+html,
+body {
+  overscroll-behavior-y: auto;
+  scroll-behavior: auto;
 }
 
 *::-webkit-scrollbar,
