@@ -159,15 +159,18 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[], setup: FormSetup): string {
   });
   const zStartRow = lastFilled + 1;
   const zRows = totalRows - zStartRow;
-  const headerH = 6.5;
-  const rowH = 5.6;
-  const cell = `border-left:1px solid #000;border-bottom:1px solid #000;padding:0.4mm 2mm;vertical-align:middle;height:${rowH}mm;line-height:1.1`;
+  // Row heights in em so they scale with the setup font size; the Z
+  // overlay is anchored to the table box by row fractions, so font,
+  // margin and paper changes never move it off the rows.
+  const headerEm = 1.55;
+  const rowEm = 1.32;
+  const cell = `border-left:1px solid #000;border-bottom:1px solid #000;padding:0.08em 0.5em;vertical-align:middle;height:${rowEm}em;line-height:1.1;white-space:nowrap;overflow:hidden`;
   const remarksCell =
-    `<td rowspan="${totalRows}" style="${cell};height:auto;text-align:center;vertical-align:top;padding-top:1.5mm;font-weight:bold">${esc(f.remarks || '')}</td>`;
+    `<td rowspan="${totalRows}" style="${cell};height:auto;text-align:center;vertical-align:top;padding-top:0.35em;font-weight:bold;white-space:normal">${esc(f.remarks || '')}</td>`;
   const bodyRows = rows
     .map(
       (r, i) =>
-        `<tr style="font-weight:bold;height:${rowH}mm"><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
+        `<tr style="font-weight:bold;height:${rowEm}em"><td style="${cell};border-left:none;text-align:center">${esc(r.bdNo)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.rank)}</td>` +
         `<td style="${cell}">${esc(r.name)}</td>` +
         `<td style="${cell};text-align:center">${esc(r.trade)}</td>` +
@@ -176,32 +179,34 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[], setup: FormSetup): string {
     )
     .join('');
   const emptyRows = Array.from({ length: emptyCount }, (_, i) =>
-    `<tr style="height:${rowH}mm">${`<td style="${cell};border-left:none"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td>`}` +
+    `<tr style="height:${rowEm}em">${`<td style="${cell};border-left:none"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td>`}` +
     (rows.length === 0 && i === 0 ? remarksCell : '') +
     `</tr>`,
   ).join('');
-  // True Z: top horizontal at the middle of the first empty row, a 45°
-  // diagonal down to the middle of the last row, then the bottom
-  // horizontal. Geometry in mm against the real content width so the
-  // angle stays exactly 45° in preview, PDF and print.
+  // True Z anchored by row fractions of the whole table box: top bar at
+  // the middle of the first empty row, 45\u00b0 diagonal to the middle of
+  // the last row, bottom bar there. X run is computed from the real
+  // content width and font-scaled table height so the angle stays 45\u00b0
+  // at any font size, margin or paper size.
   const contentW =
     (setup.size === 'Legal' ? 215.9 : 210) - (setup.margins?.left ?? 12) - (setup.margins?.right ?? 12);
-  const tableH = headerH + totalRows * rowH;
-  const zYTop = headerH + zStartRow * rowH + rowH / 2;
-  const zYBot = headerH + (totalRows - 1) * rowH + rowH / 2;
-  const zDrop = Math.max(0, zYBot - zYTop);
-  const zRun = zDrop; // 45°: horizontal run equals vertical drop
-  const zBar = Math.max(zRun, 36);
-  const zCx = contentW / 2;
-  const zTopRight = zCx + zRun / 2;
-  const zBotLeft = zCx - zRun / 2;
+  const totalUnits = headerEm + totalRows * rowEm;
+  const yTop = ((headerEm + (zStartRow + 0.5) * rowEm) / totalUnits) * 1000;
+  const yBot = ((headerEm + (totalRows - 0.5) * rowEm) / totalUnits) * 1000;
+  const tableHmm = totalUnits * setup.fontSize * 0.35278;
+  const dropMm = ((yBot - yTop) / 1000) * tableHmm;
+  const runX = (dropMm / contentW) * 1000;
+  const barX = Math.min(920, Math.max(runX, (36 / contentW) * 1000));
+  const cx = 500;
+  const topRight = cx + runX / 2;
+  const botLeft = cx - runX / 2;
   const zPoints =
     zRows === 1
-      ? `${(zCx - zBar / 2).toFixed(2)},${zYTop.toFixed(2)} ${(zCx + zBar / 2).toFixed(2)},${zYTop.toFixed(2)}`
-      : `${(zTopRight - zBar).toFixed(2)},${zYTop.toFixed(2)} ${zTopRight.toFixed(2)},${zYTop.toFixed(2)} ${zBotLeft.toFixed(2)},${zYBot.toFixed(2)} ${(zBotLeft + zBar).toFixed(2)},${zYBot.toFixed(2)}`;
+      ? `${(cx - barX / 2).toFixed(1)},${yTop.toFixed(1)} ${(cx + barX / 2).toFixed(1)},${yTop.toFixed(1)}`
+      : `${(topRight - barX).toFixed(1)},${yTop.toFixed(1)} ${topRight.toFixed(1)},${yTop.toFixed(1)} ${botLeft.toFixed(1)},${yBot.toFixed(1)} ${(botLeft + barX).toFixed(1)},${yBot.toFixed(1)}`;
   const zLine =
     zRows > 0
-      ? `<svg style="position:absolute;left:0;top:0;width:100%;height:${tableH}mm;pointer-events:none" viewBox="0 0 ${contentW} ${tableH}" preserveAspectRatio="none"><polyline points="${zPoints}" fill="none" stroke="#000" stroke-width="0.55"/></svg>`
+      ? `<svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none" viewBox="0 0 1000 1000" preserveAspectRatio="none"><polyline points="${zPoints}" fill="none" stroke="#000" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`
       : '';
   const para = `text-align:justify;line-height:${(setup.lineHeight * 1.15).toFixed(2)}`;
   const line = (v: string, w: string) =>
@@ -222,18 +227,18 @@ function airmenHtml(rawF: Fields, rows: AirmenRow[], setup: FormSetup): string {
       <div>তারিখ${line(monthYear, '30mm')}</div>
       <div style="line-height:1.55;width:78mm">
         <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:none">দস্তখত</span><span style="flex:1;border-bottom:1px solid #000">&nbsp;</span></div>
-        <div style="margin-left:16mm"><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span><span style="display:block;border-bottom:1px solid #000">&nbsp;</span></div>
+        <div style="height:4.65em"></div>
         <div style="display:flex;align-items:flex-end;gap:3mm"><span style="flex:1;border-bottom:1px solid #000;margin-left:16mm">&nbsp;</span><span style="flex:none">ঘাঁটি/ইউনিট</span></div>
       </div>
     </div>
     <div style="position:relative;margin-top:3.5mm">
       <table style="width:100%;border-collapse:collapse;border:1px solid #000;table-layout:fixed">
-        <tr style="font-weight:bold;text-align:center;height:${headerH}mm">
-          <th style="${cell};border-left:none;width:16%;height:${headerH}mm">সার্ভিস নং</th>
-          <th style="${cell};width:17%;height:${headerH}mm">পদ মর্যাদা</th>
-          <th style="${cell};width:34%;height:${headerH}mm">নাম</th>
-          <th style="${cell};width:16%;height:${headerH}mm">পেশা</th>
-          <th style="${cell};width:17%;height:${headerH}mm">মন্তব্য</th>
+        <tr style="font-weight:bold;text-align:center;height:${headerEm}em">
+          <th style="${cell};border-left:none;width:16%;height:${headerEm}em">সার্ভিস নং</th>
+          <th style="${cell};width:17%;height:${headerEm}em">পদ মর্যাদা</th>
+          <th style="${cell};width:34%;height:${headerEm}em">নাম</th>
+          <th style="${cell};width:16%;height:${headerEm}em">পেশা</th>
+          <th style="${cell};width:17%;height:${headerEm}em">মন্তব্য</th>
         </tr>
         ${bodyRows}${emptyRows}
       </table>
