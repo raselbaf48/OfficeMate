@@ -761,7 +761,8 @@ body::-webkit-scrollbar {
 }
 
 .a4-paper table.om-10096-box table.om-layout-table td.om-sig-pr {
-  padding-right: 30px !important;
+  padding-right: 0 !important;
+  white-space: nowrap;
 }
 
 .a4-paper .om-10096-sigcell {

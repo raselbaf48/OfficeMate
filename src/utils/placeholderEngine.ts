@@ -677,13 +677,20 @@ export function renderTemplateBody(
 
     let formatted = raw;
     const fieldDef = fieldMap.get(key);
-    if (!filterExpr && fieldDef?.type === 'date') {
+    // Old templates/drafts may store Bangla dates in text fields (e.g.
+    // leave_to_bn "০৬ জানুয়ারি ২৭"); normalize to short DD MMM YY on render.
+    const isBnDateLikeText =
+      fieldDef?.type !== 'date' &&
+      key.endsWith('_bn') &&
+      /(?:date|_from_|_to_bn$)/.test(key) &&
+      parseFlexibleDate(raw) !== null;
+    if (!filterExpr && (fieldDef?.type === 'date' || isBnDateLikeText)) {
       const isMonYrBn =
         (template.id === 'tpl-living-out-bn' ||
           template.id === 'tpl-baf-10097' ||
           template.id === 'tpl-baf-10097-marriage') &&
-        fieldDef.key === 'date_bn';
-      formatted = fieldDef.key.endsWith('_bn')
+        key === 'date_bn';
+      formatted = key.endsWith('_bn')
         ? isMonYrBn
           ? formatBanglaMonthYear(raw)
           : formatBanglaDate(raw)
