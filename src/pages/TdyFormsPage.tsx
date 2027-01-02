@@ -3,10 +3,15 @@ import { Building2, CalendarDays, ChevronUp, Eye, EyeOff, FileBadge, Plane, Rota
 import { DatePickerField } from '../components/DatePickerModal';
 import { SetupNumberInput } from '../components/SetupNumberInput';
 import type { AppSettings, Person, Template } from '../types/models';
-import { exportHtmlItemsToPdf } from '../utils/exporters';
+import { exportHtmlItemsToPdf, exportSingleDocx } from '../utils/exporters';
 import { findPersonByBdNo, toBanglaRank, toBanglaTrade, toEnglishRank, toEnglishTrade } from '../utils/airmenDatabase';
 import { BANGLA_MONTHS_SHORT } from '../utils/placeholderEngine';
-import { transliterateToBangla } from '../utils/bengaliPhonetic';
+import {
+  applyBanglaPhoneticChange,
+  filterEnglishOnlyInput,
+  filterNumericOnlyInput,
+  transliterateToBangla,
+} from '../utils/bengaliPhonetic';
 
 export type TdyView = 'offr' | 'airmen' | 'prottoyon';
 
@@ -15,8 +20,8 @@ interface Props {
   personnel: Person[];
   settings: AppSettings;
   onNotify: (kind: 'success' | 'error' | 'info', message: string) => void;
-  registerExportTrigger?: (fn: ((kind: 'pdf' | 'print') => void) | null) => void;
-  onExportingChange?: (kind: 'pdf' | null) => void;
+  registerExportTrigger?: (fn: ((kind: 'pdf' | 'docx' | 'print') => void) | null) => void;
+  onExportingChange?: (kind: 'pdf' | 'docx' | null) => void;
 }
 
 const bn = (v: string | number) => String(v).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
@@ -65,6 +70,7 @@ const AIRMEN_DEFAULTS: Fields = {
 const PROTTOYON_DEFAULTS: Fields = {
   bdNo: '', rank: '', name: '', trade: '', wingType: 'ইউনিট', wingUnit: '', base: 'বি বা ঘাঁটি জহুরুল হক',
   from: '', to: '', rationId: '', signerName: '', signerRank: '',
+  campName: '', campRank: '', ocName: '', ocRank: '', mlrName: '', mlrRank: '',
 };
 
 function useDraft(view: string, defaults: Fields) {
@@ -281,13 +287,13 @@ function prottoyonHtml(f: Fields, setup: FormSetup): string {
     <p style="${para};margin:0">১।&nbsp;&nbsp;আমি বিডি/ ${dots(bn(f.bdNo), 26)} পদবীঃ ${dots(f.rank, 26)} নামঃ ${dots(f.name, 38)} ট্রেডঃ ${dots(f.trade, 32)} ${strikeOptions(['উইং', 'ফ্লাইট', 'ইউনিট'], f.wingType || 'ইউনিট', false)} ${dots(f.wingUnit, 32)} ${esc(f.base)} এই মর্মে প্রত্যয়ন করিতেছি যে, আমি গত ${dots(fmtDateBn(f.from), 34)} হইতে ${dots(fmtDateBn(f.to), 34)} পর্যন্ত ${dots(days ? `${bn(days)} দিন` : '', 22)} অস্থায়ী কর্তব্যে নিয়োজিত ছিলাম। অস্থায়ী কর্তব্যে নিয়োজিত থাকা কালীন সময়ে আমাকে সরকারী ভাবে কোন প্রকার আহার/ বাসস্থান/অভ্যন্তরীণ যাতায়াত সুবিধা প্রদান করা হয়নি এবং উক্ত সময়কালের সমস্ত খরচ নিজে বহন করেছি।${rationClause} উক্ত কর্তব্যকালীন সময়ে আমি কোন প্রকার ছুটি উপভোগ করি নাই এবং সরকারী ছুটির দিনেও কর্তব্য পালন করেছি। আমি ইতিপূর্বে এই কর্তব্যের ভ্রমন/দৈনিক ভাতার বিলটি পূর্বে দাবী করি নাই এবং কোন প্রকার সরকারী আর্থিক সুবিধাদিও গ্রহণ করি নাই।</p>
     ${sigBlock(f.signerName || f.name, f.signerRank || f.rank)}
     <p style="${para};margin-top:7mm">২।&nbsp;&nbsp;ক্যাম্প ইনচার্জ /Adjt (Unit/Wing)/ JCOIC SECTION এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনা এ উল্লেখিত স্থানে অস্থায়ী কর্তব্য পালন করেছেন এবং উক্ত সময়ে উক্ত বিমানসেনাকে কোন প্রকার ছুটি প্রদান করা হয়নি।</p>
-    ${sigBlock('', '')}
+    ${sigBlock(f.campName || '', f.campRank || '')}
     <p style="${para};margin-top:7mm">৩।&nbsp;&nbsp;অধিনায়ক/ভারপ্রাপ্ত কর্মকর্তা স্কোয়াড্রন/ফ্লাইট এর মন্তব্যঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উপস্থাপিত তথ্যাদি সঠিক বলে প্রতীয়মান।</p>
-    ${sigBlock('', '')}
+    ${sigBlock(f.ocName || '', f.ocRank || '')}
     <div style="border-top:1px dotted #000;margin-top:9mm;padding-top:3mm">
       হিসাব রক্ষণ বহর কর্তৃক পূরণীয়ঃ&nbsp;&nbsp;&nbsp;বিমানসেনার উল্লেখিত সময়কালের MLR কর্তন করা হয়েছে।
     </div>
-    ${sigBlock('', '')}
+    ${sigBlock(f.mlrName || '', f.mlrRank || '')}
   </div>`;
 }
 
@@ -297,21 +303,31 @@ const labelCls = 'block text-[11px] sm:text-xs font-medium text-slate-300 mb-1 t
 
 function Field(props: {
   label: string; value: string; onChange: (v: string) => void; type?: string;
-  bn?: boolean; lang?: 'bn' | 'en'; wide?: boolean;
+  // Script of the field in the printed form, mirroring GenerateDocumentPage:
+  // 'bn' fields transliterate typed English to Bangla in বাংলা mode and
+  // accept English only in English mode; 'en' fields (English form text,
+  // e.g. authority/destination) always stay English; numeric fields keep
+  // digits only. No field accepts raw mixed script.
+  bn?: boolean; script?: 'bn' | 'en' | 'numeric'; lang?: 'bn' | 'en'; wide?: boolean;
 }) {
+  const script = props.script ?? (props.bn ? 'bn' : 'en');
   return (
     <label className={`block min-w-0 ${props.wide ? 'col-span-2 lg:col-span-2' : ''}`}>
       <span className={labelCls}>{props.label}</span>
       <input
         type={props.type || 'text'}
+        inputMode={script === 'numeric' ? 'numeric' : undefined}
         value={props.value}
-        onChange={(e) =>
-          props.onChange(
-            props.bn && props.lang === 'bn'
-              ? transliterateToBangla(e.target.value)
-              : e.target.value,
-          )
-        }
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (script === 'numeric') {
+            props.onChange(filterNumericOnlyInput(raw, 'en'));
+          } else if (script === 'bn' && props.lang === 'bn') {
+            props.onChange(applyBanglaPhoneticChange(props.value, raw));
+          } else {
+            props.onChange(filterEnglishOnlyInput(raw));
+          }
+        }}
         className={inputCls}
       />
     </label>
@@ -349,6 +365,7 @@ const TABS: Record<TdyView, { id: string; title: string; icon: React.ReactNode }
   prottoyon: [
     { id: 'applicant', title: 'Applicant Info', icon: <UserRound className="w-4 h-4" /> },
     { id: 'duty', title: 'Duty Period', icon: <CalendarDays className="w-4 h-4" /> },
+    { id: 'signature', title: 'Signature', icon: <FileBadge className="w-4 h-4" /> },
   ],
 };
 
@@ -368,6 +385,12 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
   const [setupOpen, setSetupOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [inputLang, setInputLang] = useState<'bn' | 'en'>(view === 'offr' ? 'en' : 'bn');
+  // Language mode follows the form, like GenerateDocumentPage resets to
+  // বাংলা for Bangla templates: Bangla forms start in বাংলা, the English
+  // Offr form in English, whenever the view changes.
+  useEffect(() => {
+    setInputLang(view === 'offr' ? 'en' : 'bn');
+  }, [view]);
   const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(new Set());
   const [pageSetup, setPageSetup] = useState<{
     size: 'A4' | 'Legal'; fontSize: number; lineHeight: number;
@@ -427,8 +450,9 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
       journey: ['departure', 'arrival', 'arrivalTime', 'destination', 'mode', 'copy1', 'copy2', 'copy3'],
     },
     prottoyon: {
-      applicant: ['bdNo', 'rank', 'name', 'trade', 'wingUnit', 'base', 'signerName', 'signerRank'],
+      applicant: ['bdNo', 'rank', 'name', 'trade', 'wingUnit', 'base'],
       duty: ['from', 'to', 'rationId'],
+      signature: ['signerName', 'signerRank', 'campName', 'campRank', 'ocName', 'ocRank', 'mlrName', 'mlrRank'],
     },
   };
   const blankHidden = (f: Fields): Fields => {
@@ -444,7 +468,24 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     view === 'offr' ? offrHtml(blankHidden(offr.fields), pageSetup)
     : view === 'airmen'
       ? airmenHtml(blankHidden(airmen.fields), hiddenTabs.has('airmen:personnel') ? [] : rows, pageSetup)
-    : prottoyonHtml(blankHidden(prottoyon.fields), pageSetup);
+    : prottoyonHtml(
+        // Normalize drafts saved before the signer rank was Bangla:
+        // signature পদবী must match the paragraph rank (এলএসি, not LAC).
+        (() => {
+          const f = blankHidden(prottoyon.fields);
+          return {
+            ...f,
+            signerRank: f.signerRank
+              ? toBanglaRank(f.signerRank, settings.ranks, settings.ranksBn)
+              : f.signerRank,
+            signerName:
+              f.signerName && !/[\u0980-\u09FF]/.test(f.signerName)
+                ? transliterateToBangla(f.signerName)
+                : f.signerName,
+          };
+        })(),
+        pageSetup,
+      );
 
   const title =
     view === 'offr' ? 'Movement Form - Offr'
@@ -460,19 +501,21 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     return count(prottoyon.fields, ['bdNo','rank','name','trade','wingUnit','base','from','to']);
   }, [view, offr.fields, airmen.fields, prottoyon.fields, rows]);
 
+  const exportTemplate = () =>
+    ({
+      pageSettings: {
+        size: pageSetup.size,
+        margins: pageSetup.margins,
+        fontFamily: 'Arial', fontSize: pageSetup.fontSize, lineHeight: pageSetup.lineHeight,
+        headerText: '', footerText: '', showSignatureBlock: false, showCountersigned: false,
+      },
+    }) as unknown as Template;
+
   const handlePdf = async () => {
     onExportingChange?.('pdf');
     try {
-      const template = {
-        pageSettings: {
-          size: pageSetup.size,
-          margins: pageSetup.margins,
-          fontFamily: 'Arial', fontSize: pageSetup.fontSize, lineHeight: pageSetup.lineHeight,
-          headerText: '', footerText: '', showSignatureBlock: false, showCountersigned: false,
-        },
-      } as unknown as Template;
       const stamp = new Date().toISOString().slice(0, 10);
-      await exportHtmlItemsToPdf(template, [html], `${title.replace(/\s+/g, '-')}-${stamp}.pdf`);
+      await exportHtmlItemsToPdf(exportTemplate(), [html], `${title.replace(/\s+/g, '-')}-${stamp}.pdf`);
       onNotify('success', `${title} PDF Downloads-এ save হয়েছে।`);
     } catch {
       onNotify('error', 'PDF তৈরি করা যায়নি, আবার চেষ্টা করো।');
@@ -481,23 +524,68 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     }
   };
 
-  const handlePrint = () => {
-    const w = window.open('', '_blank');
-    if (!w) {
-      onNotify('info', 'Print window খোলা যায়নি — PDF export ব্যবহার করো।');
-      return;
+  const handleWord = async () => {
+    onExportingChange?.('docx');
+    try {
+      const stamp = new Date().toISOString().slice(0, 10);
+      // Same Word export as Generate page; routes through
+      // triggerFileDownload so it records in Downloads.
+      await exportSingleDocx(exportTemplate(), html, `${title.replace(/\s+/g, '-')}-${stamp}.docx`);
+      onNotify('success', `${title} Word Downloads-এ save হয়েছে।`);
+    } catch {
+      onNotify('error', 'Word তৈরি করা যায়নি, আবার চেষ্টা করো।');
+    } finally {
+      onExportingChange?.(null);
     }
-    w.document.write(
-      `<!doctype html><html><head><title>${esc(title)}</title><style>@page{size:${pageSetup.size};margin:${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm}body{margin:0;font-size:${pageSetup.fontSize}pt;line-height:${pageSetup.lineHeight}}</style></head><body>${html}</body></html>`,
-    );
-    w.document.close();
-    w.focus();
-    w.print();
+  };
+
+  const handlePrint = () => {
+    // Print the exact preview sheet through a hidden iframe. The old
+    // window.open document had no app fonts and content-box sizing, so
+    // the printout never matched the A4 preview (and blanked in the
+    // Android WebView). Here the sheet box is identical to the preview:
+    // same paper width, margin padding, font size and line height, with
+    // @page margin 0 so the browser adds no extra scaling/margins.
+    const paperW = pageSetup.size === 'Legal' ? '215.9mm' : '210mm';
+    const paperH = pageSetup.size === 'Legal' ? '355.6mm' : '297mm';
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    // Iframe viewport is exactly the paper size (offscreen), so the
+    // browser/system print preview lays out at 100% with no scaling.
+    iframe.style.cssText = `position:fixed;left:-10000px;top:0;width:${paperW};height:${paperH};border:0;visibility:hidden`;
+    iframe.srcdoc =
+      `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>` +
+      `<link rel="preconnect" href="https://fonts.googleapis.com">` +
+      `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>` +
+      `<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700&family=Noto+Serif+Bengali:wght@400;600;700&family=Tiro+Bangla:ital@0;1&display=swap" rel="stylesheet">` +
+      `<style>@page{size:${pageSetup.size} portrait;margin:0}` +
+      `*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
+      `html,body{margin:0;padding:0;background:#fff;width:${paperW}}` +
+      `.sheet{width:${paperW};min-height:${paperH};padding:${pageSetup.margins.top}mm ${pageSetup.margins.right}mm ${pageSetup.margins.bottom}mm ${pageSetup.margins.left}mm;font-size:${pageSetup.fontSize}pt;line-height:${pageSetup.lineHeight};background:#fff;color:#000}` +
+      `</style></head><body><div class="sheet">${html}</div></body></html>`;
+    iframe.onload = () => {
+      const win = iframe.contentWindow;
+      if (!win) return;
+      const cleanup = () => window.setTimeout(() => iframe.remove(), 500);
+      win.addEventListener('afterprint', cleanup, { once: true });
+      const doPrint = () => {
+        win.focus();
+        win.print();
+        window.setTimeout(cleanup, 60000);
+      };
+      if (win.document.fonts?.ready) {
+        void win.document.fonts.ready.then(doPrint).catch(doPrint);
+      } else {
+        doPrint();
+      }
+    };
+    document.body.appendChild(iframe);
   };
 
   useEffect(() => {
     registerExportTrigger?.((kind) => {
       if (kind === 'pdf') void handlePdf();
+      else if (kind === 'docx') void handleWord();
       else handlePrint();
     });
     return () => registerExportTrigger?.(null);
@@ -519,7 +607,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     if (view === 'offr') {
       if (activeTab === 'applicant') return (
         <>
-          <Field label="BD No" value={offr.fields.bdNo} onChange={(v) => {
+          <Field label="BD No" script="numeric" value={offr.fields.bdNo} onChange={(v) => {
             const p = matchPerson(v);
             offr.setFields((f) => ({ ...f, bdNo: v, ...(p ? { personLine: `${toEnglishRank(p.rank, settings.ranks, settings.ranksBn)} ${p.name} (BD/${p.bd_no}), ${toEnglishTrade(p.trade, settings.trades, settings.tradesBn)}` } : {}) }));
           }} />
@@ -574,18 +662,18 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
               <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="BD No" aria-label="BD No"
                 value={r.bdNo}
                 onChange={(e) => {
-                  const v = e.target.value; const p = matchPerson(v);
+                  const v = filterNumericOnlyInput(e.target.value, 'en'); const p = matchPerson(v);
                   setRows((all) => all.map((x, j) => j === i ? { ...x, bdNo: v, ...(p ? { rank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn), name: p.name, trade: toEnglishTrade(p.trade, settings.trades, settings.tradesBn) } : {}) } : x));
                 }} />
               <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="Rank" aria-label="Rank"
                 value={r.rank}
-                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, rank: e.target.value } : x)))} />
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, rank: filterEnglishOnlyInput(e.target.value) } : x)))} />
               <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="Name" aria-label="Name"
                 value={r.name}
-                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, name: filterEnglishOnlyInput(e.target.value) } : x)))} />
               <input className="w-full min-w-0 px-1.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] sm:text-xs" placeholder="Trade" aria-label="Trade"
                 value={r.trade}
-                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, trade: e.target.value } : x)))} />
+                onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, trade: filterEnglishOnlyInput(e.target.value) } : x)))} />
               <button type="button" aria-label="Remove person" className="text-slate-400 hover:text-red-400 shrink-0"
                 onClick={() => setRows((all) => all.filter((_, j) => j !== i))}>
                 <Trash2 className="w-4 h-4" />
@@ -623,7 +711,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
     }
     if (activeTab === 'applicant') return (
       <>
-        <Field label="বিডি নং" value={prottoyon.fields.bdNo} onChange={(v) => {
+        <Field label="বিডি নং" script="numeric" value={prottoyon.fields.bdNo} onChange={(v) => {
           const p = matchPerson(v);
           prottoyon.setFields((f) => ({ ...f, bdNo: v, ...(p ? {
             rank: toBanglaRank(p.rank, settings.ranks, settings.ranksBn),
@@ -631,7 +719,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
             trade: toBanglaTrade(p.trade, settings.trades, settings.tradesBn),
             wingUnit: bnUnit(p),
             signerName: bnName(p),
-            signerRank: toEnglishRank(p.rank, settings.ranks, settings.ranksBn),
+            signerRank: toBanglaRank(p.rank, settings.ranks, settings.ranksBn),
           } : {}) }));
         }} />
         <Field label="পদবী" bn lang={inputLang} value={prottoyon.fields.rank} onChange={(v) => prottoyon.set('rank', v)} />
@@ -647,6 +735,20 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
         </label>
         <Field label="উইং/ফ্লাইট/ইউনিট" bn lang={inputLang} value={prottoyon.fields.wingUnit} onChange={(v) => prottoyon.set('wingUnit', v)} />
         <Field label="ঘাঁটি" bn lang={inputLang} value={prottoyon.fields.base} onChange={(v) => prottoyon.set('base', v)} />
+        <Field label="স্বাক্ষরকারী নাম" bn lang={inputLang} value={prottoyon.fields.signerName} onChange={(v) => prottoyon.set('signerName', v)} />
+        <Field label="স্বাক্ষরকারী পদবী" bn lang={inputLang} value={prottoyon.fields.signerRank} onChange={(v) => prottoyon.set('signerRank', v)} />
+      </>
+    );
+    if (activeTab === 'signature') return (
+      <>
+        <Field label="আবেদনকারী স্বাক্ষর নাম" bn lang={inputLang} value={prottoyon.fields.signerName} onChange={(v) => prottoyon.set('signerName', v)} />
+        <Field label="আবেদনকারী স্বাক্ষর পদবী" bn lang={inputLang} value={prottoyon.fields.signerRank} onChange={(v) => prottoyon.set('signerRank', v)} />
+        <Field label="ক্যাম্প ইনচার্জ নাম" bn lang={inputLang} value={prottoyon.fields.campName || ''} onChange={(v) => prottoyon.set('campName', v)} />
+        <Field label="ক্যাম্প ইনচার্জ পদবী" bn lang={inputLang} value={prottoyon.fields.campRank || ''} onChange={(v) => prottoyon.set('campRank', v)} />
+        <Field label="অধিনায়ক/ভারপ্রাপ্ত নাম" bn lang={inputLang} value={prottoyon.fields.ocName || ''} onChange={(v) => prottoyon.set('ocName', v)} />
+        <Field label="অধিনায়ক/ভারপ্রাপ্ত পদবী" bn lang={inputLang} value={prottoyon.fields.ocRank || ''} onChange={(v) => prottoyon.set('ocRank', v)} />
+        <Field label="হিসাব রক্ষণ নাম" bn lang={inputLang} value={prottoyon.fields.mlrName || ''} onChange={(v) => prottoyon.set('mlrName', v)} />
+        <Field label="হিসাব রক্ষণ পদবী" bn lang={inputLang} value={prottoyon.fields.mlrRank || ''} onChange={(v) => prottoyon.set('mlrRank', v)} />
       </>
     );
     return (
@@ -654,7 +756,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
         <DateField label="হইতে" bn value={prottoyon.fields.from} onChange={(v) => prottoyon.set('from', v)} />
         <DateField label="পর্যন্ত" bn value={prottoyon.fields.to} onChange={(v) => prottoyon.set('to', v)} />
         <p className="col-span-2 lg:col-span-4 text-sm text-emerald-300">মোট: {bn(dayCount(prottoyon.fields.from, prottoyon.fields.to))} দিন</p>
-        <Field label="শুকনা রেশন আইভি নং" value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
+        <Field label="শুকনা রেশন আইভি নং" bn lang={inputLang} value={prottoyon.fields.rationId} onChange={(v) => prottoyon.set('rationId', v)} />
       </>
     );
   };
@@ -747,6 +849,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
                 {TABS[view].find((t) => t.id === activeTab)?.title}
               </span>
               <div className="flex items-center gap-2 shrink-0">
+                {view !== 'offr' ? (
                 <div
                   className="inline-flex items-center rounded-md border border-slate-700 bg-[#111C31] p-0.5 text-[11px] font-medium"
                   role="group"
@@ -767,6 +870,7 @@ export const TdyFormsPage: React.FC<Props> = ({ view, personnel, settings, onNot
                     English
                   </button>
                 </div>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => setFormExpanded(false)}

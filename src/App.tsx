@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Download, FileSpreadsheet, FileText, Lock, LogOut, Menu, Shield } from 'lucide-react';
+import { ChevronDown, Download, FileSpreadsheet, FileText, Lock, LogOut, Menu, Printer, Shield } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   ConfirmModal,
@@ -158,7 +158,7 @@ export default function App() {
 
   // Header Export dropdown state for Generate page
   const exportTriggerRef = useRef<((kind: 'pdf' | 'docx') => void) | null>(null);
-  const tdyExportTriggerRef = useRef<((kind: 'pdf' | 'print') => void) | null>(null);
+  const tdyExportTriggerRef = useRef<((kind: 'pdf' | 'docx' | 'print') => void) | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingKind, setExportingKind] = useState<'pdf' | 'docx' | null>(null);
@@ -1574,17 +1574,35 @@ export default function App() {
                         role="menuitem"
                         onClick={() => {
                           setExportMenuOpen(false);
-                          if (route.startsWith('tdy-')) tdyExportTriggerRef.current?.('print');
+                          if (route.startsWith('tdy-')) tdyExportTriggerRef.current?.('docx');
                           else exportTriggerRef.current?.('docx');
                         }}
                         className="w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 text-xs font-medium text-slate-100 hover:bg-emerald-500/15 hover:text-emerald-300 transition-colors"
                       >
                         <FileSpreadsheet className="w-4 h-4 text-sky-400 shrink-0" />
                         <div>
-                          <div className="font-semibold">{route.startsWith('tdy-') ? 'Print' : 'DOCX'}</div>
-                          <div className="text-[10px] text-slate-400">{route.startsWith('tdy-') ? 'Print A4 form' : 'Export editable Word file'}</div>
+                          <div className="font-semibold">{route.startsWith('tdy-') ? 'Word' : 'DOCX'}</div>
+                          <div className="text-[10px] text-slate-400">Export editable Word file</div>
                         </div>
                       </button>
+
+                      {route.startsWith('tdy-') ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            tdyExportTriggerRef.current?.('print');
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 text-xs font-medium text-slate-100 hover:bg-emerald-500/15 hover:text-emerald-300 transition-colors"
+                        >
+                          <Printer className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <div>
+                            <div className="font-semibold">Print</div>
+                            <div className="text-[10px] text-slate-400">Print A4 form</div>
+                          </div>
+                        </button>
+                      ) : null}
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
